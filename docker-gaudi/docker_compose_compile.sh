@@ -21,7 +21,7 @@ _base_image='chraac/llama-cpp-gaudi-builder:base'
 _rebuild=0
 _build_type='Release'
 _user_id=$(id -u)
-_enable_ggml_gaudi=0
+_enable_ggml_gaudi=1
 _build_targets='test-backend-ops llama-cli'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
@@ -40,10 +40,6 @@ while (("$#")); do
         --repo-dir)
             _llama_cpp_repo_dir="$2"
             shift 2
-        ;;
-        --gaudi)
-            _enable_ggml_gaudi=1
-            shift
         ;;
         --targets)
             _build_targets="$2"
