@@ -17,7 +17,7 @@
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 _llama_cpp_repo_dir="$_script_dir/../../llama.cpp"
 _llama_cpp_output_dir="$_script_dir/../build_gaudi"
-_base_image='chraac/llama-cpp-gaudi-builder:base'
+_base_image='chraac/llama-cpp-gaudi-builder:latest'
 _rebuild=0
 _build_type='Release'
 _user_id=$(id -u)
@@ -79,7 +79,7 @@ echo "build_targets: $_build_targets"
 echo "rebuild: $_rebuild"
 echo "enable_ggml_gaudi: $_enable_ggml_gaudi"
 echo "cmake_options: $_build_options"
-echo "base_image: $_base_image"
+echo "gaudi_image: $_base_image"
 echo "------------------------------------------------------------"
 
 _start_time=$(date +%s)
@@ -87,9 +87,6 @@ _start_time=$(date +%s)
 set -e
 
 pushd "$_script_dir"
-
-# 1) builder images (base + route variant) — see build_image.sh
-bash "$_script_dir/build_image.sh"
 
 # 2) route image (Dockerfile.hlthunk) + run the compile service
 export LLAMA_CPP_REPO=$_llama_cpp_repo_dir
