@@ -1,12 +1,8 @@
 services:
   gaudi-build:
     platform: linux/x86_64
+    # image is produced by build_image.sh (docker_compose_compile.sh runs it)
     image: chraac/llama-cpp-gaudi-builder:latest
-    build:
-      context: .
-      dockerfile: Dockerfile.hlthunk
-      args:
-        GAUDI_SUITE_VERSION: ${GAUDI_SUITE_VERSION:-1.24.2-481}
     environment:
       BUILD_TYPE: ${BUILD_TYPE}
       BUILD_TARGETS: ${BUILD_TARGETS}

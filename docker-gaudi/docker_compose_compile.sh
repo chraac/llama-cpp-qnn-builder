@@ -106,8 +106,7 @@ export BUILD_TARGETS=$_build_targets
 export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
 
 _compose_command='docker compose -f docker-compose-compile.yml'
-$_compose_command build
-$_compose_command up --build --exit-code-from gaudi-build
+$_compose_command up --exit-code-from gaudi-build
 _build_end=$(date +%s)
 
 set +e
