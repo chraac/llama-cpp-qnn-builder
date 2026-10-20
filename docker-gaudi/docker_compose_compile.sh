@@ -1,0 +1,127 @@
+#!/bin/bash
+# Host-side wrapper: builds the gaudi builder images and runs the compile service.
+#
+# Usage:
+#   ./docker_compose_compile.sh [--rebuild] [--debug] [--gaudi] [--repo-dir <dir>]
+#                               [--targets <targets>] [--cmake-options <opts>] [--run-tests]
+#
+#   --rebuild         clean rebuild of the llama.cpp build dir
+#   --debug           Debug build type (default Release)
+#   --gaudi           pass -DGGML_GAUDI=on (once the backend exists in the dev repo)
+#   --repo-dir        llama.cpp checkout to build (default: ../../llama.cpp — the
+#                     gaudi dev repo, NOT this wrapper repo's submodule)
+#   --targets         cmake --build targets (default: "test-backend-ops llama-cli")
+#   --cmake-options   extra cmake defines, e.g. "-DLLAMA_SANITIZE_ADDRESS=on"
+#   --run-tests       after building, run docker_compose_run_test.sh -b CPU
+
+_script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+_llama_cpp_repo_dir="$_script_dir/../../llama.cpp"
+_llama_cpp_output_dir="$_script_dir/../build_gaudi"
+_base_image='chraac/llama-cpp-gaudi-builder:base'
+_rebuild=0
+_build_type='Release'
+_user_id=$(id -u)
+_enable_ggml_gaudi=0
+_build_targets='test-backend-ops llama-cli'
+_build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
+_run_backend_tests=0
+
+# Parse command-line arguments
+while (("$#")); do
+    case "$1" in
+        -r | --rebuild)
+            _rebuild=1
+            shift
+        ;;
+        -d | --debug)
+            _build_type='Debug'
+            shift
+        ;;
+        --repo-dir)
+            _llama_cpp_repo_dir="$2"
+            shift 2
+        ;;
+        --gaudi)
+            _enable_ggml_gaudi=1
+            shift
+        ;;
+        --targets)
+            _build_targets="$2"
+            shift 2
+        ;;
+        --cmake-options)
+            _build_options="$2"
+            shift 2
+        ;;
+        --run-tests)
+            _run_backend_tests=1
+            shift
+        ;;
+        *) # preserve positional arguments
+            echo "Invalid option $1"
+            exit 1
+        ;;
+    esac
+done
+
+if [ ! -d "$_llama_cpp_repo_dir" ]; then
+    echo "repo dir '$_llama_cpp_repo_dir' does not exist (override with --repo-dir)"
+    exit 1
+fi
+_llama_cpp_repo_dir="$(cd "$_llama_cpp_repo_dir" && pwd)"
+_repo_git_hash=$(git -C "$_llama_cpp_repo_dir" rev-parse --short HEAD)
+
+mkdir -p "$_llama_cpp_output_dir"
+
+echo "------------------------------------------------------------"
+echo "script_dir: $_script_dir"
+echo "repo_dir: $_llama_cpp_repo_dir"
+echo "repo_revision: $_repo_git_hash"
+echo "output_dir: $_llama_cpp_output_dir"
+echo "build_type: $_build_type"
+echo "build_targets: $_build_targets"
+echo "rebuild: $_rebuild"
+echo "enable_ggml_gaudi: $_enable_ggml_gaudi"
+echo "cmake_options: $_build_options"
+echo "base_image: $_base_image"
+echo "------------------------------------------------------------"
+
+_start_time=$(date +%s)
+
+set -e
+
+pushd "$_script_dir"
+
+# 1) base image (Dockerfile.build) — shared by both route variants
+docker build -f Dockerfile.build -t "$_base_image" .
+
+# 2) route image (Dockerfile.hlthunk) + run the compile service
+export LLAMA_CPP_REPO=$_llama_cpp_repo_dir
+export OUTPUT_PATH=$_llama_cpp_output_dir
+export BUILD_TYPE=$_build_type
+export SHOULD_REBUILD=$_rebuild
+export HOST_USER_ID=$_user_id
+export GGML_GAUDI=$_enable_ggml_gaudi
+export BUILD_TARGETS=$_build_targets
+export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
+
+_compose_command='docker compose -f docker-compose-compile.yml'
+$_compose_command build
+$_compose_command up --build --exit-code-from gaudi-build
+_build_end=$(date +%s)
+
+set +e
+
+popd
+
+if [ $_run_backend_tests -eq 1 ]; then
+    bash "$_script_dir/docker_compose_run_test.sh" -b CPU
+fi
+
+_run_test_end=$(date +%s)
+
+_total_build_time=$((($_build_end - $_start_time)))
+_total_test_time=$((($_run_test_end - $_build_end)))
+echo "Total build time: $(($_total_build_time / 60)) min $(($_total_build_time % 60)) sec"
+echo "Total test time: $(($_total_test_time / 60)) min $(($_total_test_time % 60)) sec"
+echo "All succeeded, build: ${_build_type}, gaudi: $_enable_ggml_gaudi, revision: $_repo_git_hash"

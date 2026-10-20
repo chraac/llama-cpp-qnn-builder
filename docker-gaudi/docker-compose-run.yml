@@ -1,0 +1,46 @@
+services:
+  gaudi-run:
+    platform: linux/x86_64
+    image: chraac/llama-cpp-gaudi-builder:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.hlthunk
+    environment:
+      EXEC_MOUNT_POINT: /mnt/build_gaudi
+      LD_LIBRARY_PATH: /mnt/build_gaudi
+      RUN_LOG_PATH: /mnt/run_logs
+      TEST_BACKEND: ${TEST_BACKEND:-CPU}
+      TEST_OPS: ${TEST_OPS:-}
+    volumes:
+      - ../build_gaudi:/mnt/build_gaudi:rx
+      - ../run_logs:/mnt/run_logs:w
+      - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+    command: bash -c /mnt/run_in_container.sh
+    restart: "no"
+
+  # ── Future device stage (design-notes §9.3) — NOT runnable today ──────────────
+  # No card yet, and Docker Desktop cannot pass /dev/accel devices. When a Linux
+  # host with the habanalabs driver exists, register the habana runtime:
+  #   /etc/docker/daemon.json:
+  #     {"runtimes": {"habana": {"path": "habana-container-runtime",
+  #                              "runtimeArgs": [], "env": ["HABANA_VISIBLE_DEVICES=all"]}}}
+  # then: docker compose -f docker-compose-run.yml --profile device run gaudi-device
+  # Rule of thumb: driver version >= image version (suite train pinned below).
+  gaudi-device:
+    profiles: ["device"]
+    image: vault.habana.ai/gaudi-docker/1.24.2/ubuntu24.04/habanalabs/pytorch-installer-2.13.0:latest
+    runtime: habana
+    environment:
+      HABANA_VISIBLE_DEVICES: all
+      OMPI_MCA_btl_vader_single_copy_mechanism: none
+    devices:
+      - /dev/accel/accel0
+      - /dev/accel/accelControlDcp0
+    cap_add:
+      - sys_nice
+    network_mode: host
+    ipc: host
+    volumes:
+      - ../build_gaudi:/mnt/build_gaudi:rx
+    # hl-smi smoke test first, then the backend once it registers GAUDI0
+    command: bash -c "hl-smi && cd /mnt/build_gaudi && LD_LIBRARY_PATH=/mnt/build_gaudi ./test-backend-ops test -b GAUDI0"

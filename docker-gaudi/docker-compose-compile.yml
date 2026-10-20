@@ -1,0 +1,26 @@
+services:
+  gaudi-build:
+    platform: linux/x86_64
+    image: chraac/llama-cpp-gaudi-builder:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.hlthunk
+    environment:
+      BUILD_TYPE: ${BUILD_TYPE}
+      BUILD_TARGETS: ${BUILD_TARGETS}
+      HOST_USER_ID: ${HOST_USER_ID}
+      OUTPUT_DIR: /mnt/output
+      CMAKE_EXTRA_BUILD_OPTIONS: ${CMAKE_EXTRA_BUILD_OPTIONS}
+      GGML_GAUDI: ${GGML_GAUDI:-0}
+      SHOULD_REBUILD: ${SHOULD_REBUILD:-0}
+      CCACHE_DIR: /ccache
+    volumes:
+      - ${LLAMA_CPP_REPO}:/mnt/llama_cpp_mount:ro
+      - ${OUTPUT_PATH}:/mnt/output:rw
+      - ./build_in_container.sh:/mnt/build_in_container.sh:rx
+      - gaudi-ccache:/ccache
+    command: bash -c /mnt/build_in_container.sh
+    restart: "no"
+
+volumes:
+  gaudi-ccache:

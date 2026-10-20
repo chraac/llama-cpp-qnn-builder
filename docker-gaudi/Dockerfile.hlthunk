@@ -1,0 +1,48 @@
+# Route HLTHUNK variant (design-notes §9.2):
+#   - pinned hl-thunk-open build -> /usr/local/lib/libhlthunk.so (MIT, mainline-KMD
+#     ioctl shim; HL_CB/HL_CS/HL_MEMORY/HL_WAIT_CS/HL_INFO)
+#   - builds with ZERO hardware; only *running* it needs /dev/accel on a device host.
+# The backend will dlopen libhlthunk via the shim; the link check below keeps the
+# image honest.
+FROM chraac/llama-cpp-gaudi-builder:base
+
+# master HEAD as of 2026-10-19 — see README "Version pins"
+ARG HLTHUNK_REF=2a0673214b7ac03fefac5639b53d63fc3206ec49
+# Vendor KMD UAPI: hl-thunk-open's hlthunk.h does #include "drm/habanalabs_accel.h"
+# and compiles against the FULL vendor UAPI (HL_NIC_*, HL_INFO_MEMORY_CONSUMPTION,
+# soft_reset_stall, ...) — which exists neither in mainline torvalds/linux nor in
+# the lagging public KMD mirror (1.19-era), nor in ubuntu 24.04's linux-libc-dev.
+# Source: the version-matched DKMS driver deb (same 1.24.2-481 train as the
+# habanalabs-tools pin in Dockerfile.build). Installed into /usr/local/include
+# (searched before /usr/include) so it shadows the stale system copy; the linux/
+# copy covers <linux/habanalabs_accel.h> includes.
+ARG HABANA_DKMS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-dkms/habanalabs-dkms_1.24.2-481_all.deb
+ENV HLTHUNK_ROOT=/opt/hl-thunk
+
+# Upstream CMakeLists hardcodes -Werror into CMAKE_C_FLAGS, which gcc-13 (noble)
+# trips over in libhlthunk_nic.c (-Werror=return-type). build.sh expands
+# EXTRA_CMAKE_FLAGS unquoted, so the override must be a single word; config flags
+# land AFTER the hardcoded ones, so -Wno-error there wins.
+RUN set -eux; \
+    mkdir -p /usr/local/include/drm /usr/local/include/linux; \
+    wget -q "${HABANA_DKMS_URL}" -O /tmp/habanalabs-dkms.deb; \
+    dpkg-deb -x /tmp/habanalabs-dkms.deb /tmp/habanalabs-dkms; \
+    uapi="$(find /tmp/habanalabs-dkms -type f -name habanalabs_accel.h -path '*uapi*' | head -n 1)"; \
+    test -n "$uapi"; \
+    grep -q HL_INFO_MEMORY_CONSUMPTION "$uapi"; \
+    grep -q HL_INFO_MAC_ADDR_MAX_NUM "$uapi"; \
+    cp "$uapi" /usr/local/include/drm/habanalabs_accel.h; \
+    cp "$uapi" /usr/local/include/linux/habanalabs_accel.h; \
+    rm -rf /tmp/habanalabs-dkms /tmp/habanalabs-dkms.deb; \
+    git clone https://github.com/HabanaAI/hl-thunk-open /opt/hl-thunk; \
+    cd /opt/hl-thunk; \
+    git checkout "${HLTHUNK_REF}"; \
+    EXTRA_CMAKE_FLAGS='-DCMAKE_C_FLAGS_RELEASE=-Wno-error' bash build.sh; \
+    so_path="$(find /opt/hl-thunk -type f \( -name 'libhl-thunk.so*' -o -name 'libhlthunk.so*' \) | head -n 1)"; \
+    test -n "$so_path"; \
+    cp -L "$so_path" /usr/local/lib/libhl-thunk.so; \
+    ln -sf /usr/local/lib/libhl-thunk.so /usr/local/lib/libhlthunk.so; \
+    ldconfig; \
+    echo 'int main(void) { return 0; }' > /tmp/link_check.c; \
+    gcc /tmp/link_check.c -lhl-thunk -o /tmp/link_check; \
+    rm -f /tmp/link_check /tmp/link_check.c

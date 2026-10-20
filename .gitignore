@@ -2,6 +2,7 @@ build_qnn/*
 *.log
 *.gguf
 build_qnn_*
+build_gaudi*
 .vscode/settings.json
 temp/*
 *.txt

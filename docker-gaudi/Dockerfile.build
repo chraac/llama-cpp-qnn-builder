@@ -1,0 +1,45 @@
+# ggml-gaudi base build image (route-shared, design-notes §9.0):
+#   - Linux toolchain for the host backend + test binaries (cmake/ninja/ccache)
+#   - Intel TPC tools .deb: tpc-clang cross-compiler (x86 host -> TPC ELF),
+#     tpc-llvm-objdump, libtpcsim (cycle-accurate TPC simulator), test core,
+#     glue headers (gc_interface.h, tpc_kernel_lib_interface.h)
+# Hardware-free: everything built with this image runs without a Gaudi card.
+# Route variants (Dockerfile.hlthunk, later Dockerfile.synapse) build FROM this base.
+FROM ubuntu:24.04
+
+ARG HABANA_TOOLS_VERSION=1.24.2-481
+# Artifactory "debian" repo, noble (24.04) pool — see README "Version pins"
+ARG HABANA_TOOLS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-tools/habanalabs-tools_${HABANA_TOOLS_VERSION}_amd64.deb
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        ninja-build \
+        git \
+        python3 \
+        ccache \
+        rsync \
+        wget \
+        ca-certificates \
+        libcmocka-dev \
+        libboost-dev \
+    && wget -q "$HABANA_TOOLS_URL" -O /tmp/habanalabs-tools.deb \
+    && dpkg -i /tmp/habanalabs-tools.deb \
+    && rm -f /tmp/habanalabs-tools.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+# TPC simulator / test-core libs live here (needed at link/run time of sim tests)
+ENV LD_LIBRARY_PATH=/usr/lib/habanatools:${LD_LIBRARY_PATH}
+
+# Toolchain assertions — fail the image build early if the cross-compiler or the
+# simulator library is missing/broken. The tiny kernel only exercises scalar C +
+# one vector MAC intrinsic; real kernels + sim runs land with the backend (H2).
+RUN tpc-clang --version \
+    && tpc-llvm-objdump --version \
+    && test -f /usr/lib/habanatools/libtpcsim_shared.so \
+    && test -f /usr/lib/habanatools/libtpc_tests_core_ext.so \
+    && test -f /usr/lib/habanatools/include/gc_interface.h \
+    && printf 'void main() {\n    float64 acc = 0.0f;\n    acc = v_f32_mac_b(acc, acc, acc, 0, 0);\n    v_f32_reduce_add(acc);\n}\n' > /tmp/smoke.c \
+    && tpc-clang -march=gaudi2 -c /tmp/smoke.c -o /tmp/smoke.o \
+    && tpc-llvm-objdump -d /tmp/smoke.o \
+    && rm -f /tmp/smoke.c /tmp/smoke.o

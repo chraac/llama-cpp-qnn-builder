@@ -1,0 +1,40 @@
+#!/bin/bash
+# In-container run/test driver: executes test-backend-ops from the mounted build dir.
+# TEST_BACKEND selects the ggml backend (CPU today, GAUDI0 once the backend lands);
+# TEST_OPS optionally filters ops, e.g. TEST_OPS="ADD MUL_MAT".
+
+echo "EXEC_MOUNT_POINT: $EXEC_MOUNT_POINT"
+echo "RUN_LOG_PATH: $RUN_LOG_PATH"
+echo "TEST_BACKEND: $TEST_BACKEND"
+echo "TEST_OPS: $TEST_OPS"
+
+cd "$EXEC_MOUNT_POINT"
+
+export LD_LIBRARY_PATH="${EXEC_MOUNT_POINT}:${LD_LIBRARY_PATH}"
+
+# Stage to container-local storage: the bind mount may not carry the executable
+# bit (Docker Desktop/Windows), and the log name is gaudi-prefixed to avoid
+# colliding with the QNN stack's logs on case-insensitive filesystems.
+_op_args=""
+if [ -n "$TEST_OPS" ]; then
+    for _op in $TEST_OPS; do
+        _op_args="${_op_args} -o ${_op}"
+    done
+fi
+
+_log_file="$RUN_LOG_PATH/test-backend-ops-gaudi-${TEST_BACKEND}.log"
+echo "log file: $_log_file"
+
+cp ./test-backend-ops /tmp/test-backend-ops
+chmod +x /tmp/test-backend-ops
+/tmp/test-backend-ops test -b "$TEST_BACKEND" $_op_args >"$_log_file" 2>&1
+_status=$?
+
+tail -n 20 "$_log_file"
+
+if [ $_status -ne 0 ]; then
+    echo "test-backend-ops failed (exit $_status), see $_log_file"
+    exit $_status
+fi
+
+echo "test passed, log: $_log_file"

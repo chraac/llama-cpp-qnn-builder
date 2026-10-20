@@ -1,0 +1,100 @@
+# docker-gaudi — Intel Gaudi build & test environment
+
+Docker compose environment for the **ggml-gaudi** backend effort (HLTHUNK route).
+Implements the container strategy of the design notes (§9): *the container is the
+canonical build environment* — the dev host is Windows; Synapse/TPC tooling is
+Linux-only. Backend development happens in the separate llama.cpp checkout
+(`h:/code/cpp/ml/llama.cpp`), which gets mounted into the containers; this wrapper
+repo holds only the builder.
+
+**No Gaudi hardware needed** for everything below: builds, TPC-kernel
+cross-compilation, and (once kernels exist) the cycle-accurate TPC simulator all
+run hardware-free in Docker Desktop / WSL2.
+
+Design docs: `h:/code/cpp/ml/agent-plans/llama.cpp/gaudi/` —
+[ggml-gaudi-design-notes.md](../../agent-plans) ·
+[ggml-gaudi-plan-hlthunk.md](../../agent-plans) ·
+[intel-gaudi-exploration.md](../../agent-plans)
+
+## Layout
+
+| File | Purpose |
+|---|---|
+| `Dockerfile.build` | base image (both routes): ubuntu 24.04 + build toolchain + Intel TPC tools .deb (tpc-clang, tpc-llvm-objdump, libtpcsim, test core, glue headers) |
+| `Dockerfile.hlthunk` | route variant: + pinned [hl-thunk-open](https://github.com/HabanaAI/hl-thunk-open) build → `/usr/local/lib/libhlthunk.so` (`$HLTHUNK_ROOT=/opt/hl-thunk`) |
+| `docker-compose-compile.yml` | `gaudi-build` service: cmake/ninja build of the mounted llama.cpp repo → `../build_gaudi` (ccache volume) |
+| `docker-compose-run.yml` | `gaudi-run` service (test-backend-ops from `../build_gaudi`, logs → `../run_logs`) + `gaudi-device` stub behind the `device` profile |
+| `docker_compose_compile.sh` | host wrapper — entry point for builds |
+| `docker_compose_run_test.sh` | host wrapper — entry point for tests |
+| `build_in_container.sh` / `run_in_container.sh` | in-container drivers (mounted in) |
+
+## Usage
+
+```bash
+# build (defaults: Release, CPU-only smoke build, ../../llama.cpp)
+bash docker-gaudi/docker_compose_compile.sh
+
+# clean rebuild, Debug
+bash docker-gaudi/docker_compose_compile.sh --rebuild --debug
+
+# once the backend lands in the dev repo:
+bash docker-gaudi/docker_compose_compile.sh --gaudi
+
+# run test-backend-ops (CPU for now; -b GAUDI0 later)
+bash docker-gaudi/docker_compose_run_test.sh -b CPU
+bash docker-gaudi/docker_compose_run_test.sh -b CPU -o "ADD MUL_MAT"
+```
+
+## Env knobs
+
+| Knob | Default | Meaning |
+|---|---|---|
+| `GGML_GAUDI` | `0` | `1` → `-DGGML_GAUDI=on` (backend doesn't exist yet) |
+| `BUILD_TYPE` | `Release` | cmake build type |
+| `BUILD_TARGETS` | `test-backend-ops llama-cli` | cmake --build targets |
+| `CMAKE_EXTRA_BUILD_OPTIONS` | `-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off` | extra cmake defines |
+| `SHOULD_REBUILD` | `0` | `1` → wipe build dir first |
+| `TEST_BACKEND` / `TEST_OPS` | `CPU` / all | run-service filters |
+
+## Version pins
+
+| Component | Pin | Notes |
+|---|---|---|
+| Ubuntu | 24.04 (noble) | base image |
+| habanalabs-tools | `1.24.2-481` | [vault .deb](https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-tools/habanalabs-tools_1.24.2-481_amd64.deb) — Intel Gaudi Software Suite train 1.24.2 (2026-10-08); ships `tpc-clang`, `tpc-llvm-objdump`, `/usr/lib/habanatools/{libtpcsim_shared.so, libtpc_tests_core_ext.so, include/}` |
+| habanalabs-dkms | `1.24.2-481` (noble, `_all.deb`) | source of the **vendor KMD UAPI** (`habanalabs_accel.h`) that hl-thunk compiles against — NOT in mainline kernels (NIC UAPI is out-of-tree), not in the lagging public KMD mirror (1.19-era), not in ubuntu 24.04's linux-libc-dev; installed to `/usr/local/include/{drm,linux}/` to shadow the stale system copy |
+| hl-thunk-open | `2a06732` (master @ 2026-10-19) | MIT; builds hardware-free; product is `libhl-thunk.so` (dash!), installed to `/usr/local/lib/` with a `libhlthunk.so` alias; needs `-Wno-error` (gcc-13 hits `-Werror=return-type` in `libhlthunk_nic.c` — workaround baked into the Dockerfile) |
+| llama.cpp dev repo | whatever `../../llama.cpp` HEAD is | mounted read-only |
+
+Version rule for any future suite components (device stage): **driver ≥ image ≥ tools**,
+SPI FW window 1.20.1–1.24.0; G2 kernel driver is mainline since 6.0, G3 is DKMS-only.
+Bump pins by editing the `ARG`s at the top of the two Dockerfiles.
+
+## Device stage (future — no card yet)
+
+The `gaudi-device` service in `docker-compose-run.yml` is a ready-made stub behind
+the `device` profile: vault suite image, `habana` runtime, `/dev/accel/accel0` +
+`/dev/accel/accelControlDcp0`, `sys_nice`, host net/ipc. To activate on a real Linux
+Gaudi host:
+
+1. Install the driver (`habanalabs-installer.sh install --type base`; kernel ≥ 6.8
+   needs `iommu=pt intel_iommu=on` on the kernel cmdline — 1.24.x host-resident PMMU
+   page tables kernel-panic without it).
+2. Register `habana-container-runtime` in `/etc/docker/daemon.json` (snippet in the
+   compose file).
+3. `docker compose -f docker-compose-run.yml --profile device run gaudi-device`
+
+Until then the profile is inert. The device host needs no repo/toolchain — only the
+built `.so` set + binaries from `../build_gaudi` (design-notes §9.3).
+
+## Troubleshooting
+
+- **vault.habana.ai slow/timeout during image build** — retry; the .deb is ~100 MB.
+  The pinned URL is versioned, so a re-pull is deterministic.
+- **`tpc-clang` smoke line fails the image build** — TPC-C rejects the trivial kernel;
+  check the [TPC-C Language Spec](https://docs.habana.ai/en/latest/TPC/TPC_C_Language_Spec/index.html)
+  for syntax drift in the tools release, adjust the assertion in `Dockerfile.build`.
+- **Windows path mounts** — run the wrappers from Git Bash; compose handles
+  drive-letter paths the same way the existing `docker/` stack does.
+- **ccache not effective** — first build populates `docker-gaudi_gaudi-ccache`; the
+  second build should drop noticeably.
