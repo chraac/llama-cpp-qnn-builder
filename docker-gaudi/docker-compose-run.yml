@@ -1,7 +1,7 @@
 services:
   gaudi-run:
     platform: linux/x86_64
-    # image is produced by build_image.sh (docker_compose_compile.sh runs it)
+    # image is built manually via build_image.sh (nothing here rebuilds it)
     image: chraac/llama-cpp-gaudi-builder:latest
     environment:
       EXEC_MOUNT_POINT: /mnt/build_gaudi

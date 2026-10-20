@@ -32,11 +32,13 @@ Design docs: `h:/code/cpp/ml/agent-plans/llama.cpp/gaudi/` —
 ## Usage
 
 ```bash
-# (re)build just the builder images; --push publishes both tags to the registry
+# (re)build just the builder images — MANUAL step, run after editing the
+# Dockerfiles or bumping the suite version; --push publishes all tags
 bash docker-gaudi/build_image.sh
 bash docker-gaudi/build_image.sh --no-cache --pull --push
 
-# build (defaults: Release, CPU-only smoke build, ../../llama.cpp)
+# build (defaults: Debug, GGML_GAUDI=on, ../../llama.cpp) — consumes the
+# prebuilt image, never rebuilds it
 bash docker-gaudi/docker_compose_compile.sh
 
 # clean rebuild, Debug
