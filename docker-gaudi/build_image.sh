@@ -86,8 +86,10 @@ docker build -f Dockerfile.hlthunk \
     -t "$_route_image" -t "${_image_repo}:latest" $_flags .
 
 # 3) sanity checks: the toolchain and thunk library are actually in the image
+# NOTE: the file check runs via bash -c — a bare /absolute/path argument would
+# be rewritten by Git Bash MSYS path conversion before docker.exe sees it
 docker run --rm "$_route_image" tpc-clang --version | head -n 2
-docker run --rm "$_route_image" test -f /usr/local/lib/libhl-thunk.so
+docker run --rm "$_route_image" bash -c 'test -f /usr/local/lib/libhl-thunk.so'
 
 if [ $_push -eq 1 ]; then
     docker push "$_base_image"
