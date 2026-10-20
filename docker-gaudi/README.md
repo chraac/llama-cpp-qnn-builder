@@ -26,11 +26,16 @@ Design docs: `h:/code/cpp/ml/agent-plans/llama.cpp/gaudi/` —
 | `docker-compose-run.yml` | `gaudi-run` service (test-backend-ops from `../build_gaudi`, logs → `../run_logs`) + `gaudi-device` stub behind the `device` profile |
 | `docker_compose_compile.sh` | host wrapper — entry point for builds |
 | `docker_compose_run_test.sh` | host wrapper — entry point for tests |
+| `build_image.sh` | builds (and optionally `--push`es) the `chraac/llama-cpp-gaudi-builder:{base,latest}` images without running the compile service |
 | `build_in_container.sh` / `run_in_container.sh` | in-container drivers (mounted in) |
 
 ## Usage
 
 ```bash
+# (re)build just the builder images; --push publishes both tags to the registry
+bash docker-gaudi/build_image.sh
+bash docker-gaudi/build_image.sh --no-cache --pull --push
+
 # build (defaults: Release, CPU-only smoke build, ../../llama.cpp)
 bash docker-gaudi/docker_compose_compile.sh
 

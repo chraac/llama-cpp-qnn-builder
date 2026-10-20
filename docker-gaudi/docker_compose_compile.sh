@@ -92,8 +92,8 @@ set -e
 
 pushd "$_script_dir"
 
-# 1) base image (Dockerfile.build) — shared by both route variants
-docker build -f Dockerfile.build -t "$_base_image" .
+# 1) builder images (base + route variant) — see build_image.sh
+bash "$_script_dir/build_image.sh"
 
 # 2) route image (Dockerfile.hlthunk) + run the compile service
 export LLAMA_CPP_REPO=$_llama_cpp_repo_dir
