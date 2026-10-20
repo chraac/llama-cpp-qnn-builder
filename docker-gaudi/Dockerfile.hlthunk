@@ -4,7 +4,15 @@
 #   - builds with ZERO hardware; only *running* it needs /dev/accel on a device host.
 # The backend will dlopen libhlthunk via the shim; the link check below keeps the
 # image honest.
-FROM chraac/llama-cpp-gaudi-builder:base
+#
+# FROM the versioned base image; GAUDI_SUITE_VERSION is the single version knob
+# for the whole stack (tools deb in Dockerfile.build, DKMS UAPI deb below, image
+# tags) — build_image.sh passes it and the BASE_IMAGE tag explicitly.
+ARG GAUDI_SUITE_VERSION=1.24.2-481
+ARG BASE_IMAGE=chraac/llama-cpp-gaudi-builder:base-${GAUDI_SUITE_VERSION}
+FROM ${BASE_IMAGE}
+
+ARG GAUDI_SUITE_VERSION=1.24.2-481
 
 # master HEAD as of 2026-10-19 — see README "Version pins"
 ARG HLTHUNK_REF=2a0673214b7ac03fefac5639b53d63fc3206ec49
@@ -12,11 +20,11 @@ ARG HLTHUNK_REF=2a0673214b7ac03fefac5639b53d63fc3206ec49
 # and compiles against the FULL vendor UAPI (HL_NIC_*, HL_INFO_MEMORY_CONSUMPTION,
 # soft_reset_stall, ...) — which exists neither in mainline torvalds/linux nor in
 # the lagging public KMD mirror (1.19-era), nor in ubuntu 24.04's linux-libc-dev.
-# Source: the version-matched DKMS driver deb (same 1.24.2-481 train as the
+# Source: the version-matched DKMS driver deb (same suite train as the
 # habanalabs-tools pin in Dockerfile.build). Installed into /usr/local/include
 # (searched before /usr/include) so it shadows the stale system copy; the linux/
 # copy covers <linux/habanalabs_accel.h> includes.
-ARG HABANA_DKMS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-dkms/habanalabs-dkms_1.24.2-481_all.deb
+ARG HABANA_DKMS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-dkms/habanalabs-dkms_${GAUDI_SUITE_VERSION}_all.deb
 ENV HLTHUNK_ROOT=/opt/hl-thunk
 
 # Upstream CMakeLists hardcodes -Werror into CMAKE_C_FLAGS, which gcc-13 (noble)

@@ -7,9 +7,11 @@
 # Route variants (Dockerfile.hlthunk, later Dockerfile.synapse) build FROM this base.
 FROM ubuntu:24.04
 
-ARG HABANA_TOOLS_VERSION=1.24.2-481
+# Single version knob for the whole stack: tools deb, DKMS UAPI deb, image tags
+# (see build_image.sh — tags chraac/llama-cpp-gaudi-builder:base-<version>)
+ARG GAUDI_SUITE_VERSION=1.24.2-481
 # Artifactory "debian" repo, noble (24.04) pool — see README "Version pins"
-ARG HABANA_TOOLS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-tools/habanalabs-tools_${HABANA_TOOLS_VERSION}_amd64.deb
+ARG HABANA_TOOLS_URL=https://vault.habana.ai/artifactory/debian/noble/pool/main/h/habanalabs-tools/habanalabs-tools_${GAUDI_SUITE_VERSION}_amd64.deb
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \

@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.hlthunk
+      args:
+        GAUDI_SUITE_VERSION: ${GAUDI_SUITE_VERSION:-1.24.2-481}
     environment:
       BUILD_TYPE: ${BUILD_TYPE}
       BUILD_TARGETS: ${BUILD_TARGETS}

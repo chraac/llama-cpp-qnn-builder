@@ -26,7 +26,7 @@ Design docs: `h:/code/cpp/ml/agent-plans/llama.cpp/gaudi/` —
 | `docker-compose-run.yml` | `gaudi-run` service (test-backend-ops from `../build_gaudi`, logs → `../run_logs`) + `gaudi-device` stub behind the `device` profile |
 | `docker_compose_compile.sh` | host wrapper — entry point for builds |
 | `docker_compose_run_test.sh` | host wrapper — entry point for tests |
-| `build_image.sh` | builds (and optionally `--push`es) the `chraac/llama-cpp-gaudi-builder:{base,latest}` images without running the compile service |
+| `build_image.sh` | builds (and optionally `--push`es) the versioned builder images `chraac/llama-cpp-gaudi-builder:{base-<ver>, <ver>}` plus rolling `:base`/`:latest` aliases, without running the compile service |
 | `build_in_container.sh` / `run_in_container.sh` | in-container drivers (mounted in) |
 
 ## Usage
@@ -73,7 +73,14 @@ bash docker-gaudi/docker_compose_run_test.sh -b CPU -o "ADD MUL_MAT"
 
 Version rule for any future suite components (device stage): **driver ≥ image ≥ tools**,
 SPI FW window 1.20.1–1.24.0; G2 kernel driver is mainline since 6.0, G3 is DKMS-only.
-Bump pins by editing the `ARG`s at the top of the two Dockerfiles.
+
+**Versioning:** `GAUDI_SUITE_VERSION` (default `1.24.2-481`) is the single knob for the
+whole stack — it drives both deb URLs, the versioned image tags
+(`base-1.24.2-481`, `1.24.2-481`), and the `FROM` in `Dockerfile.hlthunk`. It lives in
+`build_image.sh` (`_suite_version`, overridable via `--version`); the ARG defaults in
+the Dockerfiles are fallbacks for building outside the script. Bump the script var (and
+the two ARG defaults + compose `args:` defaults for consistency) when moving to a new
+suite train.
 
 ## Device stage (future — no card yet)
 

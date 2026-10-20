@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.hlthunk
+      args:
+        GAUDI_SUITE_VERSION: ${GAUDI_SUITE_VERSION:-1.24.2-481}
     environment:
       EXEC_MOUNT_POINT: /mnt/build_gaudi
       LD_LIBRARY_PATH: /mnt/build_gaudi
