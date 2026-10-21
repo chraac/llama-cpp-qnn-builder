@@ -25,6 +25,17 @@ fi
 _log_file="$RUN_LOG_PATH/test-backend-ops-gaudi-${TEST_BACKEND}.log"
 echo "log file: $_log_file"
 
+# GAUDI backends run against the CI stub (no hardware): point the shim at it
+# and let the mock launcher CPU-compute the claimed ops (design-notes §6)
+case "$TEST_BACKEND" in
+    GAUDI*)
+        export GGML_GAUDI_FAKE="$EXEC_MOUNT_POINT/libggml-gaudi-stub.so"
+        export GGML_GAUDI_STUB_COMPUTE=1
+        echo "GGML_GAUDI_FAKE: $GGML_GAUDI_FAKE"
+        echo "GGML_GAUDI_STUB_COMPUTE: $GGML_GAUDI_STUB_COMPUTE"
+        ;;
+esac
+
 cp ./test-backend-ops /tmp/test-backend-ops
 chmod +x /tmp/test-backend-ops
 /tmp/test-backend-ops test -b "$TEST_BACKEND" $_op_args >"$_log_file" 2>&1

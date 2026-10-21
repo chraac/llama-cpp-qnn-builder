@@ -39,6 +39,9 @@ _extra_options="$CMAKE_EXTRA_BUILD_OPTIONS"
 if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     echo "Enabling ggml-gaudi backend"
     _extra_options="${_extra_options} -DGGML_GAUDI=on"
+    # the hlthunk test stub is not a dependency of any default target — build
+    # it explicitly so it gets staged for the GAUDI* run-container tests
+    BUILD_TARGETS="${BUILD_TARGETS} ggml-gaudi-stub"
 else
     echo "ggml-gaudi backend disabled (toolchain/CPU smoke build)"
 fi
