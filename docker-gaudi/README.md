@@ -56,12 +56,16 @@ bash docker-gaudi/docker_compose_run_test.sh -b CPU -o "ADD MUL_MAT"
 
 | Knob | Default | Meaning |
 |---|---|---|
-| `GGML_GAUDI` | `0` | `1` → `-DGGML_GAUDI=on` (backend doesn't exist yet) |
+| `GGML_GAUDI` | `1` | `1` → `-DGGML_GAUDI=on` (builds backend + stub) |
 | `BUILD_TYPE` | `Release` | cmake build type |
-| `BUILD_TARGETS` | `test-backend-ops llama-cli` | cmake --build targets |
+| `BUILD_TARGETS` | `test-backend-ops llama-cli` (+ `ggml-gaudi-stub` when gaudi on) | cmake --build targets |
 | `CMAKE_EXTRA_BUILD_OPTIONS` | `-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off` | extra cmake defines |
 | `SHOULD_REBUILD` | `0` | `1` → wipe build dir first |
-| `TEST_BACKEND` / `TEST_OPS` | `CPU` / all | run-service filters |
+| `TEST_BACKEND` / `TEST_OPS` | `CPU` / all | run-service filters; `GAUDI0` runs against the stub (env below set automatically) |
+| `GGML_GAUDI_FAKE` | *(unset)* | path to a hlthunk-shaped `.so` — normally the CI stub `libggml-gaudi-stub.so`; the shim prefers it over the real `libhlthunk.so` |
+| `GGML_GAUDI_STUB_COMPUTE` | *(unset)* | `1` → mock launcher CPU-computes claimed ops (ADD) over the stub pool |
+| `GGML_GAUDI_LIBRARY` | *(unset)* | override path/name for the real hlthunk library |
+| `GGML_GAUDI_LAUNCH` | *(unset)* | launcher selection (H1: `mock` only) |
 
 ## Version pins
 
