@@ -24,7 +24,8 @@ if [ ! -d "$LOCAL_REPO_DIR" ]; then
 fi
 
 git config --global --add safe.directory "$LOCAL_REPO_DIR"
-echo "compiling git revision: $(git -C "$LOCAL_REPO_DIR" rev-parse --short HEAD)"
+_repo_rev="$(git -C "$LOCAL_REPO_DIR" rev-parse --short HEAD)"
+echo "compiling git revision: $_repo_rev"
 
 if [ "${SHOULD_REBUILD:-0}" -eq 1 ]; then
     echo "Performing a clean rebuild"
@@ -42,6 +43,15 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     # the hlthunk test stub is not a dependency of any default target — build
     # it explicitly so it gets staged for the GAUDI* run-container tests
     BUILD_TARGETS="${BUILD_TARGETS} ggml-gaudi-stub"
+    # H2: TPC kernels + sim gtests + CB golden-byte tests. GAUDI_KERNELS=0
+    # skips the habanatools-dependent targets (plain backend/stub build).
+    if [ "${GAUDI_KERNELS:-1}" -eq 1 ] && command -v tpc-clang >/dev/null 2>&1; then
+        echo "Enabling gaudi kernels + sim/CB tests (GAUDI_KERNELS=1)"
+        _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb ggml_gaudi_kernels_glue sim-add_f32 sim-gemv_f32 sim-gemv_bf16 test-tpc-elf-extract"
+    else
+        echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
+    fi
 else
     echo "ggml-gaudi backend disabled (toolchain/CPU smoke build)"
 fi
@@ -56,6 +66,10 @@ cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
 
 # Copy the output files to the output directory
 chmod -R u+rw "$OUTPUT_DIR"
+
+# revision attribution for the run-container's commit-named logs (run container
+# does not mount the repo — this file is the source of truth)
+echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
 
 rsync -av ./bin/llama-cli "$OUTPUT_DIR"
 rsync -av ./bin/test-backend-ops "$OUTPUT_DIR"
@@ -72,6 +86,52 @@ for _lib_dir in ./bin ./ggml/src; do
         rsync -avL "${_lib_dir}"/libllama*.so* "$OUTPUT_DIR"
     fi
 done
+
+# H2 stage: kernels artifacts + run every gaudi gtest in-container; a failing
+# test fails the build. GAUDI_CB_GOLDEN_OUT (regen mode) maps to the output dir
+# so regeneration never touches the read-only source mount.
+if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggml/src/ggml-gaudi/kernels ]; then
+    _kernels_dir="./ggml/src/ggml-gaudi/kernels"
+    mkdir -p "$OUTPUT_DIR/kernels" "$OUTPUT_DIR/logs"
+    rsync -avL "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avL "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    if ls "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
+        rsync -avL "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
+    fi
+    if ls ./bin/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
+        rsync -avL ./bin/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
+    fi
+
+    # regen mode (intentional emitter change): GAUDI_CB_GOLDEN_REGEN=1 makes
+    # test-gaudi-cb write the vectors to the output dir instead of comparing
+    # — copy them over the repo's tests/cb_golden/ on the host and commit
+    if [ "${GAUDI_CB_GOLDEN_REGEN:-0}" -eq 1 ]; then
+        export GAUDI_CB_GOLDEN_OUT="$OUTPUT_DIR/logs/cb_golden_regen"
+        mkdir -p "$GAUDI_CB_GOLDEN_OUT"
+        echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
+    fi
+    _gtest_failed=0
+    for _t in test-gaudi-cb test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16; do
+        if [ ! -f "./bin/$_t" ]; then
+            echo "gtest binary ./bin/$_t missing — build incomplete"
+            _gtest_failed=1
+            continue
+        fi
+        # ./bin is container-local (no bind-mount exec-bit issue); the sim
+        # tests find libggml_gaudi_kernels_glue.so + habanatools libs beside
+        # them / via LD_LIBRARY_PATH
+        echo "=== gtest: $_t ==="
+        if ! "./bin/$_t" 2>&1 | tee "$OUTPUT_DIR/logs/$_t.log"; then
+            echo "gtest $_t FAILED"
+            _gtest_failed=1
+        fi
+    done
+    if [ "$_gtest_failed" -ne 0 ]; then
+        echo "gaudi gtests failed — see $OUTPUT_DIR/logs/"
+        exit 1
+    fi
+    echo "gaudi gtests all green (logs in $OUTPUT_DIR/logs/)"
+fi
 
 if [ -n "$HOST_USER_ID" ]; then
     chown -R "$HOST_USER_ID" "$OUTPUT_DIR" || true

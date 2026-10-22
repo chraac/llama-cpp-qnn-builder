@@ -37,19 +37,35 @@ Design docs: `h:/code/cpp/ml/agent-plans/llama.cpp/gaudi/` —
 bash docker-gaudi/build_image.sh
 bash docker-gaudi/build_image.sh --no-cache --pull --push
 
-# build (defaults: Debug, GGML_GAUDI=on, ../../llama.cpp) — consumes the
-# prebuilt image, never rebuilds it
+# build (defaults: Release, GGML_GAUDI=on, GAUDI_KERNELS=on, ../../llama.cpp)
+# — consumes the prebuilt image, never rebuilds it. With GAUDI_KERNELS=on the
+# build also compiles the TPC kernels (tpc-clang), the sim-harness glue .so and
+# every gaudi gtest, then RUNS the gtests in-container (test-gaudi-cb,
+# test-tpc-elf-extract, sim-add_f32, sim-gemv_f32, sim-gemv_bf16); a failing
+# gtest fails the build. Logs + kernel artifacts land in ../build_gaudi/logs
+# and ../build_gaudi/kernels.
 bash docker-gaudi/docker_compose_compile.sh
 
 # clean rebuild, Debug
 bash docker-gaudi/docker_compose_compile.sh --rebuild --debug
 
-# once the backend lands in the dev repo:
-bash docker-gaudi/docker_compose_compile.sh --gaudi
+# gaudi off entirely (gating proof / CPU-only smoke)
+bash docker-gaudi/docker_compose_compile.sh --no-gaudi
 
-# run test-backend-ops (CPU for now; -b GAUDI0 later)
+# kernels off (backend + stub only, no tpc-clang targets)
+bash docker-gaudi/docker_compose_compile.sh --no-kernels
+
+# regenerate the gaudi-cb golden vectors after an intentional emitter change:
+# vectors land in build_gaudi/logs/cb_golden_regen/ — copy them over the dev
+# repo's ggml/src/ggml-gaudi/tests/cb_golden/ and commit, naming the cause
+GAUDI_CB_GOLDEN_REGEN=1 bash docker-gaudi/docker_compose_compile.sh
+
+# run test-backend-ops (CPU, or -b GAUDI0 against the stub)
 bash docker-gaudi/docker_compose_run_test.sh -b CPU
-bash docker-gaudi/docker_compose_run_test.sh -b CPU -o "ADD MUL_MAT"
+bash docker-gaudi/docker_compose_run_test.sh -b GAUDI0 -o ADD
+# logs: run_logs/gaudi/test-backend-ops-gaudi-<BACKEND>.<commit>.log
+# (commit = build_rev.txt written at build time; same convention as the
+# Hexagon/Vulkan run_logs trees)
 ```
 
 ## Env knobs
@@ -57,8 +73,10 @@ bash docker-gaudi/docker_compose_run_test.sh -b CPU -o "ADD MUL_MAT"
 | Knob | Default | Meaning |
 |---|---|---|
 | `GGML_GAUDI` | `1` | `1` → `-DGGML_GAUDI=on` (builds backend + stub) |
+| `GAUDI_KERNELS` | `1` | `0` → skip the TPC kernels/sim/CB-gtest targets (backend + stub only); requires habanatools in the image |
+| `GAUDI_CB_GOLDEN_REGEN` | `0` | `1` → `test-gaudi-cb` writes golden vectors to `build_gaudi/logs/cb_golden_regen/` instead of comparing |
 | `BUILD_TYPE` | `Release` | cmake build type |
-| `BUILD_TARGETS` | `test-backend-ops llama-cli` (+ `ggml-gaudi-stub` when gaudi on) | cmake --build targets |
+| `BUILD_TARGETS` | `test-backend-ops llama-cli` (+ `ggml-gaudi-stub` when gaudi on; + the 5 kernels/gtest targets when kernels on) | cmake --build targets |
 | `CMAKE_EXTRA_BUILD_OPTIONS` | `-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off` | extra cmake defines |
 | `SHOULD_REBUILD` | `0` | `1` → wipe build dir first |
 | `TEST_BACKEND` / `TEST_OPS` | `CPU` / all | run-service filters; `GAUDI0` runs against the stub (env below set automatically) |

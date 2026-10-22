@@ -13,8 +13,11 @@ cd "$EXEC_MOUNT_POINT"
 export LD_LIBRARY_PATH="${EXEC_MOUNT_POINT}:${LD_LIBRARY_PATH}"
 
 # Stage to container-local storage: the bind mount may not carry the executable
-# bit (Docker Desktop/Windows), and the log name is gaudi-prefixed to avoid
-# colliding with the QNN stack's logs on case-insensitive filesystems.
+# bit (Docker Desktop/Windows). Logs are commit-attributed (build_rev.txt from
+# the build container — the run container does not mount the repo) under a
+# gaudi/ subdir, matching the Hexagon/Vulkan run_logs convention; the file name
+# keeps the gaudi- prefix to avoid colliding with the QNN stack's logs on
+# case-insensitive filesystems.
 _op_args=""
 if [ -n "$TEST_OPS" ]; then
     for _op in $TEST_OPS; do
@@ -22,7 +25,9 @@ if [ -n "$TEST_OPS" ]; then
     done
 fi
 
-_log_file="$RUN_LOG_PATH/test-backend-ops-gaudi-${TEST_BACKEND}.log"
+_build_rev="$(cat "$EXEC_MOUNT_POINT/build_rev.txt" 2>/dev/null || echo unknown)"
+mkdir -p "$RUN_LOG_PATH/gaudi"
+_log_file="$RUN_LOG_PATH/gaudi/test-backend-ops-gaudi-${TEST_BACKEND}.${_build_rev}.log"
 echo "log file: $_log_file"
 
 # GAUDI backends run against the CI stub (no hardware): point the shim at it

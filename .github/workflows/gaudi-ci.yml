@@ -1,0 +1,79 @@
+name: Gaudi backend CI
+
+# HLTHUNK-route container CI (design-notes §9.2, milestone H2+): build the
+# ggml-gaudi backend + TPC kernels + glue in the builder image, run the
+# simulator gtests + CB golden-byte tests in-container (build stage), then the
+# stub e2e run (test-backend-ops -b GAUDI0 -o ADD). Zero hardware needed.
+#
+# The backend code lives in the separate dev repo (github.com/chraac/llama.cpp,
+# branch dev-gaudi-backend) — NOT in this repo's submodule — so dev-repo
+# changes flow through the nightly/dispatch runs; image/script changes in this
+# repo (docker-gaudi/**, this file) trigger immediately.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dev_ref:
+        description: "dev-repo ref to build (branch or SHA)"
+        required: false
+        default: dev-gaudi-backend
+  schedule:
+    - cron: "0 3 * * *" # nightly, default branch
+  push:
+    branches:
+      - dev-intel-gaudi-support
+    paths:
+      - docker-gaudi/**
+      - .github/workflows/gaudi-ci.yml
+  pull_request:
+    branches:
+      - dev-intel-gaudi-support
+    paths:
+      - docker-gaudi/**
+      - .github/workflows/gaudi-ci.yml
+
+env:
+  GAUDI_IMAGE: chraac/llama-cpp-gaudi-builder:latest
+  GAUDI_DEV_REPO_URL: https://github.com/chraac/llama.cpp.git
+  GAUDI_DEV_BRANCH: dev-gaudi-backend
+
+jobs:
+  gaudi-hlthunk:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Clone gaudi dev repo
+        run: |
+          _ref="${{ github.event.inputs.dev_ref || env.GAUDI_DEV_BRANCH }}"
+          echo "building dev-repo ref: $_ref"
+          git clone --depth 1 -b "$_ref" "$GAUDI_DEV_REPO_URL" llama.cpp
+
+      - name: Pull builder image (fallback: build it)
+        run: |
+          if ! docker pull "$GAUDI_IMAGE"; then
+            echo "pull failed — building the image locally (~15 min)"
+            bash docker-gaudi/build_image.sh
+          fi
+
+      - name: Build backend + kernels + glue, run sim/CB gtests
+        run: bash docker-gaudi/docker_compose_compile.sh --repo-dir "$PWD/llama.cpp"
+
+      - name: Stub e2e — test-backend-ops GAUDI0 ADD
+        run: bash docker-gaudi/docker_compose_run_test.sh -b GAUDI0 -o ADD
+
+      - name: CPU regression — full suite
+        run: bash docker-gaudi/docker_compose_run_test.sh -b CPU
+
+      - name: Upload logs and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gaudi-ci-logs
+          path: |
+            run_logs/gaudi/
+            build_gaudi/logs/
+            build_gaudi/build_rev.txt
+          if-no-files-found: warn

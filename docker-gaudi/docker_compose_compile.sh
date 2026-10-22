@@ -2,12 +2,15 @@
 # Host-side wrapper: builds the gaudi builder images and runs the compile service.
 #
 # Usage:
-#   ./docker_compose_compile.sh [--rebuild] [--debug] [--gaudi] [--repo-dir <dir>]
-#                               [--targets <targets>] [--cmake-options <opts>] [--run-tests]
+#   ./docker_compose_compile.sh [--rebuild] [--debug] [--gaudi] [--no-gaudi]
+#                               [--no-kernels] [--repo-dir <dir>] [--targets <targets>]
+#                               [--cmake-options <opts>] [--run-tests]
 #
 #   --rebuild         clean rebuild of the llama.cpp build dir
 #   --debug           Debug build type (default Release)
-#   --gaudi           pass -DGGML_GAUDI=on (once the backend exists in the dev repo)
+#   --gaudi           pass -DGGML_GAUDI=on (default; gaudi is on unless --no-gaudi)
+#   --no-gaudi        build without -DGGML_GAUDI (gating proof / CPU-only smoke)
+#   --no-kernels      skip the TPC kernels + sim/CB gtest targets (GAUDI_KERNELS=0)
 #   --repo-dir        llama.cpp checkout to build (default: ../../llama.cpp — the
 #                     gaudi dev repo, NOT this wrapper repo's submodule)
 #   --targets         cmake --build targets (default: "test-backend-ops llama-cli")
@@ -22,6 +25,7 @@ _rebuild=0
 _build_type='Release'
 _user_id=$(id -u)
 _enable_ggml_gaudi=1
+_enable_gaudi_kernels=1
 _build_targets='test-backend-ops llama-cli'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
@@ -35,6 +39,18 @@ while (("$#")); do
         ;;
         -d | --debug)
             _build_type='Debug'
+            shift
+        ;;
+        --gaudi)
+            _enable_ggml_gaudi=1
+            shift
+        ;;
+        --no-gaudi)
+            _enable_ggml_gaudi=0
+            shift
+        ;;
+        --no-kernels)
+            _enable_gaudi_kernels=0
             shift
         ;;
         --repo-dir)
@@ -96,6 +112,7 @@ export BUILD_TYPE=$_build_type
 export SHOULD_REBUILD=$_rebuild
 export HOST_USER_ID=$_user_id
 export GGML_GAUDI=$_enable_ggml_gaudi
+export GAUDI_KERNELS=$_enable_gaudi_kernels
 export BUILD_TARGETS=$_build_targets
 export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
 

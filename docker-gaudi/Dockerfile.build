@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         libcmocka-dev \
         libboost-dev \
+        libgtest-dev \
     && wget -q "$HABANA_TOOLS_URL" -O /tmp/habanalabs-tools.deb \
     && dpkg -i /tmp/habanalabs-tools.deb \
     && rm -f /tmp/habanalabs-tools.deb \
@@ -35,7 +36,8 @@ ENV LD_LIBRARY_PATH=/usr/lib/habanatools:${LD_LIBRARY_PATH}
 
 # Toolchain assertions — fail the image build early if the cross-compiler or the
 # simulator library is missing/broken. The tiny kernel only exercises scalar C +
-# one vector MAC intrinsic; real kernels + sim runs land with the backend (H2).
+# one vector MAC intrinsic; the real kernels + sim gtests are built by
+# build_in_container.sh (GGML_GAUDI_KERNELS, dev-repo ggml/src/ggml-gaudi/kernels).
 RUN tpc-clang --version \
     && tpc-llvm-objdump --version \
     && test -f /usr/lib/habanatools/libtpcsim_shared.so \

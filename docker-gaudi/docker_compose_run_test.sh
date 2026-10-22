@@ -36,7 +36,7 @@ if [ ! -f "$_script_dir/../build_gaudi/test-backend-ops" ]; then
     exit 1
 fi
 
-mkdir -p "$_run_logs_dir"
+mkdir -p "$_run_logs_dir/gaudi"
 pushd "$_script_dir"
 
 export TEST_BACKEND="$_test_backend"
