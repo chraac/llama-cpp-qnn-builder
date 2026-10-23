@@ -16,29 +16,35 @@ services:
     command: bash -c /mnt/run_in_container.sh
     restart: "no"
 
-  # ── Future device stage (design-notes §9.3) — NOT runnable today ──────────────
-  # No card yet, and Docker Desktop cannot pass /dev/accel devices. When a Linux
-  # host with the habanalabs driver exists, register the habana runtime:
-  #   /etc/docker/daemon.json:
-  #     {"runtimes": {"habana": {"path": "habana-container-runtime",
-  #                              "runtimeArgs": [], "env": ["HABANA_VISIBLE_DEVICES=all"]}}}
-  # then: docker compose -f docker-compose-run.yml --profile device run gaudi-device
-  # Rule of thumb: driver version >= image version (suite train pinned below).
+  # ── Device stage (design-notes §9.3, H3) — runs on the Linux card host only ───
+  # Driven by run_device.sh (rsync artifacts + ssh + compose run). The hlthunk
+  # route needs NO habana container runtime and no toolchain on the host: the
+  # builder image already carries the real libhl-thunk.so + tpc-clang kernels
+  # toolchain; the card host needs only the habanalabs KMD (suite 1.24.x DKMS).
+  # The vault pytorch image (vault.habana.ai/gaudi-docker/1.24.2/ubuntu24.04/
+  # habanalabs/pytorch-installer-2.13.0) is kept as the SynapseAI reference-CB
+  # oracle only — never shipped against.
+  # debugfs readbacks (bring-up rungs 2-3) need root: use `run_device.sh --shell`
+  # and run those probes with sudo, or run gaudi-bringup on the host directly.
   gaudi-device:
     profiles: ["device"]
-    image: vault.habana.ai/gaudi-docker/1.24.2/ubuntu24.04/habanalabs/pytorch-installer-2.13.0:latest
-    runtime: habana
-    environment:
-      HABANA_VISIBLE_DEVICES: all
-      OMPI_MCA_btl_vader_single_copy_mechanism: none
+    image: chraac/llama-cpp-gaudi-builder:latest
     devices:
       - /dev/accel/accel0
       - /dev/accel/accelControlDcp0
     cap_add:
       - sys_nice
-    network_mode: host
-    ipc: host
+    environment:
+      EXEC_MOUNT_POINT: /mnt/build_gaudi
+      LD_LIBRARY_PATH: /mnt/build_gaudi:/usr/local/lib
+      RUN_LOG_PATH: /mnt/run_logs
+      TEST_BACKEND: ${TEST_BACKEND:-GAUDI0}
+      TEST_OPS: ${TEST_OPS:-ADD}
+      GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
+      GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
+      GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
-    # hl-smi smoke test first, then the backend once it registers GAUDI0
-    command: bash -c "hl-smi && cd /mnt/build_gaudi && LD_LIBRARY_PATH=/mnt/build_gaudi ./test-backend-ops test -b GAUDI0"
+      - ../run_logs:/mnt/run_logs:w
+      - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+    command: bash -c /mnt/run_in_container.sh
