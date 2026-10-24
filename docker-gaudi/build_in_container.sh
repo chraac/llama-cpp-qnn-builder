@@ -48,7 +48,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     if [ "${GAUDI_KERNELS:-1}" -eq 1 ] && command -v tpc-clang >/dev/null 2>&1; then
         echo "Enabling gaudi kernels + sim/CB tests (GAUDI_KERNELS=1)"
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk ggml_gaudi_kernels_glue sim-add_f32 sim-gemv_f32 sim-gemv_bf16 test-tpc-elf-extract"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue sim-add_f32 sim-gemv_f32 sim-gemv_bf16 test-tpc-elf-extract"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -136,6 +136,19 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         exit 1
     fi
     echo "gaudi gtests all green (logs in $OUTPUT_DIR/logs/)"
+
+    # H3 A7: the bring-up ladder end-to-end against the stub (structure-only
+    # pass/fail; the same binary runs the real card host via run_device.sh)
+    echo "=== gaudi-bringup full (stub) ==="
+    if GGML_GAUDI_FAKE="$PWD/bin/libggml-gaudi-stub.so" \
+       GGML_GAUDI_KERNEL_PATH="$PWD/ggml/src/ggml-gaudi/kernels" \
+       ./bin/gaudi-bringup full > "$OUTPUT_DIR/logs/gaudi-bringup-stub.log" 2>&1; then
+        tail -n 8 "$OUTPUT_DIR/logs/gaudi-bringup-stub.log"
+    else
+        cat "$OUTPUT_DIR/logs/gaudi-bringup-stub.log"
+        echo "gaudi-bringup (stub) FAILED"
+        exit 1
+    fi
 fi
 
 if [ -n "$HOST_USER_ID" ]; then
