@@ -31,7 +31,8 @@ services:
     image: chraac/llama-cpp-gaudi-builder:latest
     devices:
       - /dev/accel/accel0
-      - /dev/accel/accelControlDcp0
+      - /dev/accel/accel_controlD0   # control node name per the 1.24.x driver on the card host
+                                     # (observed 2026-10-24; older docs say accelControlDcp0)
     cap_add:
       - sys_nice
     environment:
