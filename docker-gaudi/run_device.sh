@@ -81,7 +81,7 @@ echo "backend    : $_backend (ops: $_ops)"
 #    mounts, so no /tmp staging dance is needed there)
 echo "--- syncing build_gaudi + docker-gaudi to the card host ---"
 $_ssh "mkdir -p $_remote_dir/docker-gaudi $_remote_logs"
-rsync -av --delete --delete-excluded '.*.swp' "$_build_dir/" "$_host:$_remote_dir/build_gaudi/"
+rsync -av --delete --exclude='.*.swp' "$_build_dir/" "$_host:$_remote_dir/build_gaudi/"
 rsync -av \
     "$_script_dir/docker-compose-run.yml" \
     "$_script_dir/run_in_container.sh" \
