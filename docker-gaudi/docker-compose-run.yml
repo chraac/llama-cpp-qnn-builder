@@ -13,6 +13,9 @@ services:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
       - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+      # production ARC firmware images the FW bring-up (plan H4) loads;
+      # present on any host with the habanalabs suite installed
+      - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
     command: bash -c /mnt/run_in_container.sh
     restart: "no"
 
@@ -49,4 +52,6 @@ services:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
       - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+      # production ARC firmware images the FW bring-up (plan H4) loads
+      - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
     command: bash -c /mnt/run_in_container.sh
