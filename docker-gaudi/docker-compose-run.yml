@@ -48,6 +48,7 @@ services:
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GAUDI_SUBMIT: ${GAUDI_SUBMIT:-}
+      GAUDI_SCAL_CFG_STAGES: ${GAUDI_SCAL_CFG_STAGES:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
