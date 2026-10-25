@@ -72,6 +72,28 @@ fi
 _ssh="ssh $_host"
 _remote_logs="$_remote_dir/run_logs"
 
+# sync over ssh; the dev box (Git Bash) has no rsync, so fall back to a
+# tar-pipe. NB: remote paths expand ~ remotely (unquoted); Windows tar drops
+# exec bits — chmod the extracted tree afterwards.
+_sync_to() { # _sync_to <local-path/> <remote-path/>
+    local src="${1%/}" dst="${2%/}"
+    if command -v rsync >/dev/null 2>&1; then
+        rsync -av --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
+        return
+    fi
+    local dst_parent="$(dirname "$dst")" dst_name="$(basename "$dst")"
+    tar -C "$(dirname "$src")" -cf - "$(basename "$src")"         | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf - && chmod -R +x $dst_parent/$dst_name"
+}
+_sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
+    local rmt="${1%/}"
+    if command -v rsync >/dev/null 2>&1; then
+        rsync -av "$_host:$rmt/" "$2/"
+        return
+    fi
+    local rmt_parent="$(dirname "$rmt")" rmt_name="$(basename "$rmt")"
+    $_ssh "tar -C $rmt_parent -cf - $rmt_name" | tar -C "$2" --strip-components=1 -xf -
+}
+
 echo "host       : $_host"
 echo "remote dir : $_remote_dir"
 echo "backend    : $_backend (ops: $_ops)"
@@ -81,12 +103,10 @@ echo "backend    : $_backend (ops: $_ops)"
 #    mounts, so no /tmp staging dance is needed there)
 echo "--- syncing build_gaudi + docker-gaudi to the card host ---"
 $_ssh "mkdir -p $_remote_dir/docker-gaudi $_remote_logs"
-rsync -av --delete --exclude='.*.swp' "$_build_dir/" "$_host:$_remote_dir/build_gaudi/"
-rsync -av \
-    "$_script_dir/docker-compose-run.yml" \
-    "$_script_dir/run_in_container.sh" \
-    "$_host:$_remote_dir/docker-gaudi/"
-
+_sync_to "$_build_dir/" "$_remote_dir/build_gaudi/"
+for _f in docker-compose-run.yml run_in_container.sh; do
+    _sync_to "$_script_dir/$_f" "$_remote_dir/docker-gaudi/$_f"
+done
 # 2) make sure the builder image is present (it is public on Docker Hub; CI
 #    pulls the same tag — a fresh host pulls once, ~1.5 GB)
 $_ssh "docker pull chraac/llama-cpp-gaudi-builder:latest >/dev/null 2>&1 || \
@@ -124,7 +144,7 @@ fi
 #    run_in_container.sh; device runs land under run_logs/gaudi/device/)
 echo "--- fetching logs ---"
 mkdir -p "$_logs_dir/gaudi/device"
-rsync -av "$_host:$_remote_logs/gaudi/" "$_logs_dir/gaudi/device/" 2>/dev/null || \
+_sync_from "$_remote_logs/gaudi/" "$_logs_dir/gaudi/device/" || \
     echo "no remote logs to fetch"
 
 if [ "${_status:-0}" -ne 0 ]; then
