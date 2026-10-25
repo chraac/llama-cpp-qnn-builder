@@ -117,7 +117,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
     fi
     _gtest_failed=0
-    for _t in test-gaudi-cb test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16; do
+    for _t in test-gaudi-cb test-gaudi-arc-cmds test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16; do
         if [ ! -f "./bin/$_t" ]; then
             echo "gtest binary ./bin/$_t missing — build incomplete"
             _gtest_failed=1
