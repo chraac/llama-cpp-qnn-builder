@@ -44,6 +44,7 @@ services:
       GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
+      GAUDI_SUBMIT: ${GAUDI_SUBMIT:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
