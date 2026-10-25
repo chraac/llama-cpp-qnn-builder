@@ -130,8 +130,15 @@ fi
 
 if [ -n "$_cmd" ]; then
     echo "--- running: $_cmd ---"
+    # rung output is evidence: tee it to a commit-attributed log the fetch step
+    # can pick up (run_in_container.sh only writes logs for its own test path)
+    _cmd_log_name="$(printf '%s' "$_cmd" | tr ' /' '__')"
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
-           --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi && LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd'"
+           --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi && \
+           _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown) && \
+           mkdir -p \$RUN_LOG_PATH/gaudi && \
+           _log=\$RUN_LOG_PATH/gaudi/${_cmd_log_name}.\$_rev.log && echo log file: \$_log && \
+           LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd 2>&1 | tee \$_log; exit \${PIPESTATUS[0]}'"
     _status=$?
 else
     echo "--- running test-backend-ops on the device host ---"
@@ -144,8 +151,12 @@ fi
 #    run_in_container.sh; device runs land under run_logs/gaudi/device/)
 echo "--- fetching logs ---"
 mkdir -p "$_logs_dir/gaudi/device"
-_sync_from "$_remote_logs/gaudi/" "$_logs_dir/gaudi/device/" || \
+if $_ssh "test -d $_remote_logs/gaudi" 2>/dev/null; then
+    _sync_from "$_remote_logs/gaudi/" "$_logs_dir/gaudi/device/" || \
+        echo "no remote logs to fetch"
+else
     echo "no remote logs to fetch"
+fi
 
 if [ "${_status:-0}" -ne 0 ]; then
     echo "device run failed (exit $_status) — see run_logs/gaudi/device/"
