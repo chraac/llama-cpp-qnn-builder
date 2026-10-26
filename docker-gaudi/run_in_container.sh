@@ -3,7 +3,7 @@
 # TEST_BACKEND selects the ggml backend (CPU today, GAUDI0 once the backend lands);
 # TEST_OPS optionally filters ops, e.g. TEST_OPS="ADD MUL_MAT";
 # TEST_MODE picks the test-backend-ops subcommand (default "test"; "perf" for
-# the §26 Phase C bandwidth claim — perf is a subcommand, not a flag).
+# the §27.6 bandwidth claim — perf is a subcommand, not a flag).
 
 echo "EXEC_MOUNT_POINT: $EXEC_MOUNT_POINT"
 echo "RUN_LOG_PATH: $RUN_LOG_PATH"

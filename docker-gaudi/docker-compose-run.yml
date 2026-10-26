@@ -100,7 +100,7 @@ services:
       GAUDI_TPC_PULSES: ${GAUDI_TPC_PULSES:-}
       GAUDI_TPC_SO: ${GAUDI_TPC_SO:-}
       GAUDI_TPC_SLEEP: ${GAUDI_TPC_SLEEP:-}
-      # H4 GEMV probe (gaudi-bringup gemv_probe, notes §26)
+      # H4 GEMV probe (gaudi-bringup gemv_probe, notes §27.5)
       GAUDI_GEMV_K: ${GAUDI_GEMV_K:-}
       GAUDI_GEMV_N: ${GAUDI_GEMV_N:-}
       GAUDI_GEMV_KERNEL: ${GAUDI_GEMV_KERNEL:-}
