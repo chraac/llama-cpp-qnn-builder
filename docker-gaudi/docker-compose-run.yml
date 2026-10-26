@@ -59,6 +59,16 @@ services:
       GAUDI_DUMP_DCCM: ${GAUDI_DUMP_DCCM:-}
       GAUDI_SCAL_AUX: ${GAUDI_SCAL_AUX:-}
       GAUDI_SCAL_CFG_SUBMIT: ${GAUDI_SCAL_CFG_SUBMIT:-}
+      # H4 M4: the combined FW bring-up (also on the gaudi-run service above)
+      GAUDI_FW_STEPS: ${GAUDI_FW_STEPS:-}
+      GAUDI_FW_SCHED_ARC: ${GAUDI_FW_SCHED_ARC:-}
+      GAUDI_FW_SCHED_CFG: ${GAUDI_FW_SCHED_CFG:-}
+      GAUDI_FW_SCHED_RAW: ${GAUDI_FW_SCHED_RAW:-}
+      GAUDI_FW_NOP: ${GAUDI_FW_NOP:-}
+      GAUDI_FW_NOP_FIELD: ${GAUDI_FW_NOP_FIELD:-}
+      GAUDI_SM_DCORE: ${GAUDI_SM_DCORE:-}
+      GAUDI_SM_QID: ${GAUDI_SM_QID:-}
+      GGML_GAUDI_TPC: ${GGML_GAUDI_TPC:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
