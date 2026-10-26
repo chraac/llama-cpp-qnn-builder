@@ -48,7 +48,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     if [ "${GAUDI_KERNELS:-1}" -eq 1 ] && command -v tpc-clang >/dev/null 2>&1; then
         echo "Enabling gaudi kernels + sim/CB tests (GAUDI_KERNELS=1)"
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue sim-add_f32 sim-gemv_f32 sim-gemv_bf16 test-tpc-elf-extract"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue sim-add_f32 sim-gemv_f32 sim-gemv_bf16 test-tpc-elf-extract"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -117,7 +117,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
     fi
     _gtest_failed=0
-    for _t in test-gaudi-cb test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16; do
+    for _t in test-gaudi-cb test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16; do
         if [ ! -f "./bin/$_t" ]; then
             echo "gtest binary ./bin/$_t missing — build incomplete"
             _gtest_failed=1
