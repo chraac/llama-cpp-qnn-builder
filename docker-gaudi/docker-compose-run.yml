@@ -45,7 +45,7 @@ services:
       RUN_LOG_PATH: /mnt/run_logs
       TEST_BACKEND: ${TEST_BACKEND:-GAUDI0}
       TEST_OPS: ${TEST_OPS:-ADD}
-      # test-backend-ops subcommand: test (default) | perf (§26 Phase C)
+      # test-backend-ops subcommand: test (default) | perf (notes §27.6)
       TEST_MODE: ${TEST_MODE:-}
       GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
