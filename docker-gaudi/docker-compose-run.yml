@@ -73,6 +73,9 @@ services:
       GAUDI_FW_SM_REPLAY: ${GAUDI_FW_SM_REPLAY:-}
       GAUDI_FW_SM_SNAP: ${GAUDI_FW_SM_SNAP:-}
       GAUDI_FW_SCHED_NO_TAIL: ${GAUDI_FW_SCHED_NO_TAIL:-}
+      GAUDI_FW_SCHED_ALL: ${GAUDI_FW_SCHED_ALL:-}
+      GAUDI_FW_SCHED_MME: ${GAUDI_FW_SCHED_MME:-}
+      GAUDI_FW_SCHED_STRICT: ${GAUDI_FW_SCHED_STRICT:-}
       GGML_GAUDI_TPC: ${GGML_GAUDI_TPC:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
