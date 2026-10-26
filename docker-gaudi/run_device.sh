@@ -75,13 +75,23 @@ _remote_logs="$_remote_dir/run_logs"
 # sync over ssh; the dev box (Git Bash) has no rsync, so fall back to a
 # tar-pipe. NB: remote paths expand ~ remotely (unquoted); Windows tar drops
 # exec bits — chmod the extracted tree afterwards.
-_sync_to() { # _sync_to <local-path/> <remote-path/>
+#
+# Handles single files too: the compose/script files are synced one at a time.
+# A file must NOT get the directory forms (`src/`, `dst/`, `--delete`) — rsync
+# then treats it as a directory and fails with "Not a directory". This path is
+# only reachable where rsync exists (WSL/Linux); Git Bash silently used the
+# tar fallback, which is why it went unnoticed.
+_sync_to() { # _sync_to <local-path> <remote-path>
     local src="${1%/}" dst="${2%/}"
     if command -v rsync >/dev/null 2>&1; then
-        rsync -av --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
+        if [ -d "$src" ]; then
+            rsync -av --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
+        else
+            rsync -av "$src" "$_host:$dst"
+        fi
         return
     fi
-    local dst_parent="$(dirname "$dst")" dst_name="$(basename "$dst")"
+    local dst_parent="$(dirname "$dst")" dst_name="$(basename "$src")"
     tar -C "$(dirname "$src")" -cf - "$(basename "$src")"         | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf - && chmod -R +x $dst_parent/$dst_name"
 }
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
