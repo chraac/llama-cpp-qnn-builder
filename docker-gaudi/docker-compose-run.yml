@@ -80,6 +80,19 @@ services:
       GAUDI_FW_SCHED_MME: ${GAUDI_FW_SCHED_MME:-}
       GAUDI_FW_SCHED_STRICT: ${GAUDI_FW_SCHED_STRICT:-}
       GGML_GAUDI_TPC: ${GGML_GAUDI_TPC:-}
+      # H4 TPC descriptor launch (gaudi-bringup tpc_launch / tpc_replay)
+      GAUDI_TPC_TEXT: ${GAUDI_TPC_TEXT:-}
+      GAUDI_TPC_REPLAY: ${GAUDI_TPC_REPLAY:-}
+      GAUDI_RPL_KERNEL: ${GAUDI_RPL_KERNEL:-}
+      GAUDI_RPL_DIRECT: ${GAUDI_RPL_DIRECT:-}
+      GAUDI_TPC_KCFG: ${GAUDI_TPC_KCFG:-}
+      GAUDI_TPC_KID: ${GAUDI_TPC_KID:-}
+      GAUDI_TPC_TID: ${GAUDI_TPC_TID:-}
+      GAUDI_TPC_LUT: ${GAUDI_TPC_LUT:-}
+      GAUDI_TPC_N: ${GAUDI_TPC_N:-}
+      GAUDI_TPC_PULSES: ${GAUDI_TPC_PULSES:-}
+      GAUDI_TPC_SO: ${GAUDI_TPC_SO:-}
+      GAUDI_TPC_SLEEP: ${GAUDI_TPC_SLEEP:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
