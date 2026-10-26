@@ -142,8 +142,10 @@ if [ -n "$_cmd" ]; then
     _status=$?
 else
     echo "--- running test-backend-ops on the device host ---"
+    # `run --rm` already propagates the container's exit status; --exit-code-from
+    # is an `up` flag and recent compose builds reject it on `run`
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
-           --profile device run --rm --exit-code-from gaudi-device gaudi-device"
+           --profile device run --rm -T gaudi-device"
     _status=$?
 fi
 

@@ -34,10 +34,17 @@ echo "log file: $_log_file"
 # and let the mock launcher CPU-compute the claimed ops (design-notes §6)
 case "$TEST_BACKEND" in
     GAUDI*)
-        export GGML_GAUDI_FAKE="$EXEC_MOUNT_POINT/libggml-gaudi-stub.so"
-        export GGML_GAUDI_STUB_COMPUTE=1
-        echo "GGML_GAUDI_FAKE: $GGML_GAUDI_FAKE"
-        echo "GGML_GAUDI_STUB_COMPUTE: $GGML_GAUDI_STUB_COMPUTE"
+        if [ -n "$GGML_GAUDI_FAKE" ]; then
+            # explicit stub request (CI / run_device.sh --stub): mock launcher
+            export GGML_GAUDI_STUB_COMPUTE=1
+            echo "GGML_GAUDI_FAKE: $GGML_GAUDI_FAKE"
+            echo "GGML_GAUDI_STUB_COMPUTE: $GGML_GAUDI_STUB_COMPUTE"
+        else
+            # no stub: run against the real card through hlthunk (§24)
+            export GGML_GAUDI_LAUNCH=hlthunk
+            export GGML_GAUDI_KERNEL_PATH="$EXEC_MOUNT_POINT/kernels"
+            echo "real device: GGML_GAUDI_LAUNCH=$GGML_GAUDI_LAUNCH kernels=$GGML_GAUDI_KERNEL_PATH"
+        fi
         ;;
 esac
 
