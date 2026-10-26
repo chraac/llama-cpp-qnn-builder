@@ -50,6 +50,7 @@ services:
       GAUDI_SUBMIT: ${GAUDI_SUBMIT:-}
       GAUDI_SCAL_CFG_STAGES: ${GAUDI_SCAL_CFG_STAGES:-}
       GAUDI_SCAL_AUX: ${GAUDI_SCAL_AUX:-}
+      GAUDI_SCAL_CFG_SUBMIT: ${GAUDI_SCAL_CFG_SUBMIT:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
