@@ -9,6 +9,7 @@ services:
       RUN_LOG_PATH: /mnt/run_logs
       TEST_BACKEND: ${TEST_BACKEND:-CPU}
       TEST_OPS: ${TEST_OPS:-}
+      TEST_MODE: ${TEST_MODE:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -44,9 +45,12 @@ services:
       RUN_LOG_PATH: /mnt/run_logs
       TEST_BACKEND: ${TEST_BACKEND:-GAUDI0}
       TEST_OPS: ${TEST_OPS:-ADD}
+      # test-backend-ops subcommand: test (default) | perf (§26 Phase C)
+      TEST_MODE: ${TEST_MODE:-}
       GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
+      GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
       GAUDI_SUBMIT: ${GAUDI_SUBMIT:-}
       GAUDI_SCAL_CFG_STAGES: ${GAUDI_SCAL_CFG_STAGES:-}
       GAUDI_SCAL_CFG_SIZE: ${GAUDI_SCAL_CFG_SIZE:-}
@@ -96,6 +100,20 @@ services:
       GAUDI_TPC_PULSES: ${GAUDI_TPC_PULSES:-}
       GAUDI_TPC_SO: ${GAUDI_TPC_SO:-}
       GAUDI_TPC_SLEEP: ${GAUDI_TPC_SLEEP:-}
+      # H4 GEMV probe (gaudi-bringup gemv_probe, notes §26)
+      GAUDI_GEMV_K: ${GAUDI_GEMV_K:-}
+      GAUDI_GEMV_N: ${GAUDI_GEMV_N:-}
+      GAUDI_GEMV_KERNEL: ${GAUDI_GEMV_KERNEL:-}
+      GAUDI_GEMV_SLEEP: ${GAUDI_GEMV_SLEEP:-}
+      GAUDI_GEMV_REFDESC: ${GAUDI_GEMV_REFDESC:-}
+      GAUDI_GEMV_TID_HALF: ${GAUDI_GEMV_TID_HALF:-}
+      GAUDI_GEMV_SPLIT: ${GAUDI_GEMV_SPLIT:-}
+      GAUDI_GEMV_WMODE: ${GAUDI_GEMV_WMODE:-}
+      GAUDI_GEMV_PULSES: ${GAUDI_GEMV_PULSES:-}
+      GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
+      GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
+      # HCK test-core runtime harness (sim binaries on silicon)
+      TPC_RUNNER: ${TPC_RUNNER:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w

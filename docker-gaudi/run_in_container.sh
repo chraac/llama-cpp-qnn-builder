@@ -1,12 +1,15 @@
 #!/bin/bash
 # In-container run/test driver: executes test-backend-ops from the mounted build dir.
 # TEST_BACKEND selects the ggml backend (CPU today, GAUDI0 once the backend lands);
-# TEST_OPS optionally filters ops, e.g. TEST_OPS="ADD MUL_MAT".
+# TEST_OPS optionally filters ops, e.g. TEST_OPS="ADD MUL_MAT";
+# TEST_MODE picks the test-backend-ops subcommand (default "test"; "perf" for
+# the §26 Phase C bandwidth claim — perf is a subcommand, not a flag).
 
 echo "EXEC_MOUNT_POINT: $EXEC_MOUNT_POINT"
 echo "RUN_LOG_PATH: $RUN_LOG_PATH"
 echo "TEST_BACKEND: $TEST_BACKEND"
 echo "TEST_OPS: $TEST_OPS"
+echo "TEST_MODE: ${TEST_MODE:-test}"
 
 cd "$EXEC_MOUNT_POINT"
 
@@ -25,9 +28,17 @@ if [ -n "$TEST_OPS" ]; then
     done
 fi
 
+_mode="test"
+if [ -n "$TEST_MODE" ]; then
+    _mode="$TEST_MODE"
+fi
+
 _build_rev="$(cat "$EXEC_MOUNT_POINT/build_rev.txt" 2>/dev/null || echo unknown)"
 mkdir -p "$RUN_LOG_PATH/gaudi"
 _log_file="$RUN_LOG_PATH/gaudi/test-backend-ops-gaudi-${TEST_BACKEND}.${_build_rev}.log"
+if [ "$_mode" != "test" ]; then
+    _log_file="$RUN_LOG_PATH/gaudi/test-backend-ops-${_mode}-gaudi-${TEST_BACKEND}.${_build_rev}.log"
+fi
 echo "log file: $_log_file"
 
 # GAUDI backends run against the CI stub (no hardware): point the shim at it
@@ -50,7 +61,7 @@ esac
 
 cp ./test-backend-ops /tmp/test-backend-ops
 chmod +x /tmp/test-backend-ops
-/tmp/test-backend-ops test -b "$TEST_BACKEND" $_op_args >"$_log_file" 2>&1
+/tmp/test-backend-ops "$_mode" -b "$TEST_BACKEND" $_op_args >"$_log_file" 2>&1
 _status=$?
 
 tail -n 20 "$_log_file"
