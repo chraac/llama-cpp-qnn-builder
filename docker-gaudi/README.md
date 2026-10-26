@@ -123,6 +123,29 @@ Gaudi host:
 Until then the profile is inert. The device host needs no repo/toolchain — only the
 built `.so` set + binaries from `../build_gaudi` (design-notes §9.3).
 
+### Running against the card host
+
+`run_device.sh` syncs `../build_gaudi` + the compose/script files, runs the
+device service, and fetches commit-attributed logs. SSH keys are the default;
+for password hosts two forms exist:
+
+```bash
+# typed once per invocation
+./run_device.sh --host user@card --pass '<password>' --ops MUL_MAT
+
+# or exported once per shell (keeps it out of argv/shell history)
+export GAUDI_DEVICE_PASS='<password>'
+./run_device.sh --host user@card --ops MUL_MAT
+```
+
+`--pass` needs `sshpass` and feeds it through `SSHPASS` (`sshpass -e`), so the
+secret stays out of the process list; rsync authenticates through the same
+wrapper. Perf mode is the `TEST_MODE` knob:
+
+```bash
+./run_device.sh --host user@card --ops MUL_MAT --env TEST_MODE=perf
+```
+
 ## Troubleshooting
 
 - **vault.habana.ai slow/timeout during image build** — retry; the .deb is ~100 MB.

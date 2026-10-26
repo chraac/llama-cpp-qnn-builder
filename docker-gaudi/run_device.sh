@@ -12,6 +12,11 @@
 #   ./run_device.sh --host <user@host> [options]
 #
 #   --host <user@host>      SSH target with the card (required)
+#   --pass <password>       SSH password (needs sshpass). Reuses one secret for
+#                           ssh and rsync instead of retyping it. Passed via the
+#                           SSHPASS environment (sshpass -e), so it does not
+#                           appear in the process list. Env: GAUDI_DEVICE_PASS
+#                           has the same effect without putting it in argv.
 #   --remote-dir <dir>      remote working dir (default: ~/gaudi-device)
 #   --backend <name>        TEST_BACKEND (default: GAUDI0)
 #   --ops "OP1 OP2"         TEST_OPS filter (default: ADD)
@@ -38,6 +43,7 @@ _build_dir="$_script_dir/../build_gaudi"
 _logs_dir="$_script_dir/../run_logs"
 
 _host=''
+_pass="${GAUDI_DEVICE_PASS:-}"
 _remote_dir='~/gaudi-device'
 _backend='GAUDI0'
 _ops='ADD'
@@ -49,6 +55,7 @@ declare -a _envs=()
 while (("$#")); do
     case "$1" in
         --host)       _host="$2"; shift 2 ;;
+        --pass)       _pass="$2"; shift 2 ;;
         --remote-dir) _remote_dir="$2"; shift 2 ;;
         --backend)    _backend="$2"; shift 2 ;;
         --ops)        _ops="$2"; shift 2 ;;
@@ -69,7 +76,19 @@ if [ ! -f "$_build_dir/test-backend-ops" ]; then
     exit 1
 fi
 
-_ssh="ssh $_host"
+# ssh transport: key/agent by default, sshpass when a password is supplied.
+# SSHPASS (not -p) keeps the secret out of the process list; rsync gets the same
+# wrapper through -e so both hops authenticate identically.
+_ssh_cmd='ssh'
+if [ -n "$_pass" ]; then
+    if ! command -v sshpass >/dev/null 2>&1; then
+        echo "--pass requires sshpass (apt-get install sshpass; on Windows use WSL or SSH keys)"
+        exit 1
+    fi
+    export SSHPASS="$_pass"
+    _ssh_cmd='sshpass -e ssh'
+fi
+_ssh="$_ssh_cmd $_host"
 _remote_logs="$_remote_dir/run_logs"
 
 # sync over ssh; the dev box (Git Bash) has no rsync, so fall back to a
@@ -85,9 +104,9 @@ _sync_to() { # _sync_to <local-path> <remote-path>
     local src="${1%/}" dst="${2%/}"
     if command -v rsync >/dev/null 2>&1; then
         if [ -d "$src" ]; then
-            rsync -av --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
+            rsync -av -e "$_ssh_cmd" --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
         else
-            rsync -av "$src" "$_host:$dst"
+            rsync -av -e "$_ssh_cmd" "$src" "$_host:$dst"
         fi
         return
     fi
@@ -97,7 +116,7 @@ _sync_to() { # _sync_to <local-path> <remote-path>
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
     local rmt="${1%/}"
     if command -v rsync >/dev/null 2>&1; then
-        rsync -av "$_host:$rmt/" "$2/"
+        rsync -av -e "$_ssh_cmd" "$_host:$rmt/" "$2/"
         return
     fi
     local rmt_parent="$(dirname "$rmt")" rmt_name="$(basename "$rmt")"
