@@ -112,6 +112,8 @@ services:
       GAUDI_GEMV_PULSES: ${GAUDI_GEMV_PULSES:-}
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
+      GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
+      GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}
     volumes:
