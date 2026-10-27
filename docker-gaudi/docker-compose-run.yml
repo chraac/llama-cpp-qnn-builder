@@ -122,6 +122,8 @@ services:
       GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
       # H4 Phase 1: 0 restores the per-partition CS form (S1 a/b)
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
+      GGML_GAUDI_GEMV_LANES: ${GGML_GAUDI_GEMV_LANES:-}
+      GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}
