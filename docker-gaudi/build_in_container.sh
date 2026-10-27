@@ -50,7 +50,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
         # gemv_row/gemv_kdim are probe ELFs with no dependent target — build
         # them explicitly so they stage for gemv_probe on the card host
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 test-tpc-elf-extract"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f16-elf gemv_q8_0_lanes-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 test-tpc-elf-extract"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
