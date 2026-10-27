@@ -140,6 +140,8 @@ services:
       GAUDI_Q8_RUNS: ${GAUDI_Q8_RUNS:-}
       GGML_GAUDI_GEMV_LANES: ${GGML_GAUDI_GEMV_LANES:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
+      # Q8_0 dispatch step-by-step progress (repack / scratch / quantize / GEMV)
+      GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}

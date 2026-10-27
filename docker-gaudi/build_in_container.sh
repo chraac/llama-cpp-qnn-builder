@@ -37,6 +37,13 @@ cd "${LOCAL_BUILD_DIR}"
 set -e
 
 _extra_options="$CMAKE_EXTRA_BUILD_OPTIONS"
+# Portable CPU code: the artifacts built here run on the CARD HOST, not on the
+# build machine. llama.cpp defaults GGML_NATIVE=ON (-march=native), so a build
+# on one CPU can emit instructions the card host lacks — the card here is a
+# Zen 4 Ryzen 5 7600 while the build box is a Zen 5 Ryzen 9 9950X with
+# avx512_vp2intersect, and the first CPU-side Q8_0 reference MUL_MAT died with
+# "trap invalid opcode ... in libggml-cpu.so". Keep the CPU backend generic.
+_extra_options="${_extra_options} -DGGML_NATIVE=OFF"
 if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     echo "Enabling ggml-gaudi backend"
     _extra_options="${_extra_options} -DGGML_GAUDI=on"
@@ -50,7 +57,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
         # gemv_row/gemv_kdim are probe ELFs with no dependent target — build
         # them explicitly so they stage for gemv_probe on the card host
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f16-elf gemv_q8_0_lanes-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 test-tpc-elf-extract"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f16-elf gemv_q8_0_lanes-elf quantize_q8_1-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1 test-tpc-elf-extract"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -119,7 +126,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
     fi
     _gtest_failed=0
-    for _t in test-gaudi-cb test-gaudi-tpc-desc test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32; do
+    for _t in test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1; do
         if [ ! -f "./bin/$_t" ]; then
             echo "gtest binary ./bin/$_t missing — build incomplete"
             _gtest_failed=1
