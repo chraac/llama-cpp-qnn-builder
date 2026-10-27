@@ -126,6 +126,13 @@ services:
       GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
       # H4 Phase 1: 0 restores the per-partition CS form (S1 a/b)
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
+      # S4/S5: per-launch cost-centre report (build / staging DMA / compute CS)
+      GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
+      # M1 precondition probe: PDMA (LIN_DMA) device-to-device streaming bandwidth
+      GAUDI_PDMA_MB: ${GAUDI_PDMA_MB:-}
+      GAUDI_PDMA_CHUNK_KB: ${GAUDI_PDMA_CHUNK_KB:-}
+      GAUDI_PDMA_CHANNELS: ${GAUDI_PDMA_CHANNELS:-}
+      GAUDI_PDMA_RUNS: ${GAUDI_PDMA_RUNS:-}
       GGML_GAUDI_GEMV_LANES: ${GGML_GAUDI_GEMV_LANES:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
