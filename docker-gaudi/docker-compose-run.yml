@@ -126,6 +126,8 @@ services:
       GGML_GAUDI_SO_PER_PART: ${GGML_GAUDI_SO_PER_PART:-}
       # N1 (b): 0 = disable the per-launch SO reset inside the launch CB (default: on)
       GGML_GAUDI_SO_SET: ${GGML_GAUDI_SO_SET:-}
+      # S8/S11-lite: 0 = wait per op (default: 1, pipelined launches)
+      GGML_GAUDI_PIPELINE: ${GGML_GAUDI_PIPELINE:-}
       # H4 Phase 2 (K1): block GEMV rows per work item (1|2|4|8|16, default 1)
       GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
       # H4 Phase 1: 0 restores the per-partition CS form (S1 a/b)
