@@ -142,7 +142,10 @@ $_ssh "docker pull chraac/llama-cpp-gaudi-builder:latest >/dev/null 2>&1 || \
        echo 'WARN: docker pull failed — continuing with local image'"
 
 # 3) run the device service
-_run_envs="TEST_BACKEND=$_backend TEST_OPS=$_ops"
+# NB the ops list can carry spaces ('MUL_MAT ADD'): the assignment must reach
+# the remote shell as ONE argv, so it is single-quoted inside the ssh command
+# string (both invocations below expand through a shell).
+_run_envs="TEST_BACKEND=$_backend 'TEST_OPS=$_ops'"
 if [ $_stub -eq 1 ]; then
     _run_envs="$_run_envs GGML_GAUDI_FAKE=/mnt/build_gaudi/libggml-gaudi-stub.so GGML_GAUDI_STUB_COMPUTE=1"
 fi

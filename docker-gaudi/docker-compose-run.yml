@@ -116,6 +116,8 @@ services:
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
+      # H4 Phase 1: 0 restores the per-partition CS form (S1 a/b)
+      GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}
