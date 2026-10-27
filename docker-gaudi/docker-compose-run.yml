@@ -124,7 +124,7 @@ services:
       GGML_GAUDI_SO_FIXED: ${GGML_GAUDI_SO_FIXED:-}
       # N1 probe: 0 = all partitions share one SOB (the pre-N1 form)
       GGML_GAUDI_SO_PER_PART: ${GGML_GAUDI_SO_PER_PART:-}
-      # N1 (b): 1 = set each partition's SOB to 0 inside the launch CB
+      # N1 (b): 0 = disable the per-launch SO reset inside the launch CB (default: on)
       GGML_GAUDI_SO_SET: ${GGML_GAUDI_SO_SET:-}
       # H4 Phase 2 (K1): block GEMV rows per work item (1|2|4|8|16, default 1)
       GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
