@@ -113,6 +113,8 @@ services:
       # H4 Phase 0 perf rung (gaudi-bringup gemv_perf, protential-optimization T1/T2)
       GAUDI_GEMV_RUNS: ${GAUDI_GEMV_RUNS:-}
       GAUDI_GEMV_WARMUP: ${GAUDI_GEMV_WARMUP:-}
+      # H4 K6 probe: stage the activation in SRAM (removes the per-row x re-reads)
+      GAUDI_GEMV_ACT_SRAM: ${GAUDI_GEMV_ACT_SRAM:-}
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
