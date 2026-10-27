@@ -13,7 +13,7 @@
 #   --no-kernels      skip the TPC kernels + sim/CB gtest targets (GAUDI_KERNELS=0)
 #   --repo-dir        llama.cpp checkout to build (default: ../../llama.cpp — the
 #                     gaudi dev repo, NOT this wrapper repo's submodule)
-#   --targets         cmake --build targets (default: "test-backend-ops llama-cli")
+#   --targets         cmake --build targets (default: "test-backend-ops llama-cli llama-bench")
 #   --cmake-options   extra cmake defines, e.g. "-DLLAMA_SANITIZE_ADDRESS=on"
 #   --run-tests       after building, run docker_compose_run_test.sh -b CPU
 
@@ -26,7 +26,7 @@ _build_type='Release'
 _user_id=$(id -u)
 _enable_ggml_gaudi=1
 _enable_gaudi_kernels=1
-_build_targets='test-backend-ops llama-cli'
+_build_targets='test-backend-ops llama-cli llama-bench'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
 

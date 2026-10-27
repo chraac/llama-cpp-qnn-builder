@@ -82,6 +82,11 @@ echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
 
 rsync -av ./bin/llama-cli "$OUTPUT_DIR"
 rsync -av ./bin/test-backend-ops "$OUTPUT_DIR"
+# N3: e2e benchmark binary (llama-bench) ships with the artifacts too
+if [ -f ./bin/llama-bench ]; then
+    rsync -av ./bin/llama-bench "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/llama-bench" 2>/dev/null || true
+fi
 # H3: the bring-up ladder ships with the artifacts (run_device.sh runs it on
 # the card host); built only when the kernels gate is on
 if [ -f ./bin/gaudi-bringup ]; then
