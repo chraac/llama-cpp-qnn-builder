@@ -10,6 +10,13 @@ services:
       TEST_BACKEND: ${TEST_BACKEND:-CPU}
       TEST_OPS: ${TEST_OPS:-}
       TEST_MODE: ${TEST_MODE:-}
+      # CI stub: point the shim at the fake device and let the mock launcher
+      # CPU-compute the claimed ops (run_in_container keys off GGML_GAUDI_FAKE)
+      GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
+      GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
+      GGML_GAUDI_HOST_BUFT: ${GGML_GAUDI_HOST_BUFT:-}
+      GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
+      GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -55,6 +62,8 @@ services:
       GGML_GAUDI_HOST_BUFT: ${GGML_GAUDI_HOST_BUFT:-}
       # debug: comma list of op names whose claim is disabled (bisect)
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
+      # debug: print why a ROPE node is not claimed
+      GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
       # host_map rung sizing
