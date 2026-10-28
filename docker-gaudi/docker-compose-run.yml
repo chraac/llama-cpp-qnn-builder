@@ -145,6 +145,8 @@ services:
       GGML_GAUDI_BATCH_DELAY_US: ${GGML_GAUDI_BATCH_DELAY_US:-}
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
+      # WAR ordering: on in batch mode (each slice is a 768 MiB-page alloc, so
+      # per-op scratch is unaffordable); =0 disables
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
       # S11 diagnostics: one op per pass, and a QMAN delay between ops
       GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
@@ -154,6 +156,8 @@ services:
       # S11: =0 drops the conservative "wait for the previous op" (INCOHERENT as
       # of 2026-10-28 - the range check misses an edge; diagnostic only)
       GGML_GAUDI_BATCH_PREVDEP: ${GGML_GAUDI_BATCH_PREVDEP:-}
+      # S11: keep the per-MUL_MAT quantize->GEMV drain even in batch mode (debug)
+      GGML_GAUDI_BATCH_DRAIN: ${GGML_GAUDI_BATCH_DRAIN:-}
       GAUDI_S11_TEXT: ${GAUDI_S11_TEXT:-}
       GAUDI_S11_WAIT_TEXT: ${GAUDI_S11_WAIT_TEXT:-}
       # H4 GEMV probe (gaudi-bringup gemv_probe, notes §27.5)
