@@ -153,6 +153,19 @@ for _e in "${_envs[@]:-}"; do
     [ -n "$_e" ] && _run_envs="$_run_envs $_e"
 done
 
+# Real-device runs must use the hlthunk launcher. The AUTO default is the mock,
+# which only records launches and computes NOTHING, so every `-- <cmd>` e2e run
+# (llama-bench/llama-cli) has silently measured a no-compute pipeline while the
+# test-backend-ops path set this in run_in_container.sh. Stub runs keep the
+# mock + GGML_GAUDI_STUB_COMPUTE so they compute. An explicit
+# --env GGML_GAUDI_LAUNCH=... still wins.
+if [ $_stub -eq 0 ]; then
+    case " $_run_envs " in
+        *" GGML_GAUDI_LAUNCH="*) ;;
+        *) _run_envs="$_run_envs GGML_GAUDI_LAUNCH=hlthunk" ;;
+    esac
+fi
+
 if [ $_shell -eq 1 ]; then
     echo "--- device container shell (exit to end) ---"
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
