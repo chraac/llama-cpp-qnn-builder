@@ -9,3 +9,4 @@ temp/*
 run_logs
 *.pyc
 models
+.scratch-tpc/*
