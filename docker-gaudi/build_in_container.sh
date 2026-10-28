@@ -57,7 +57,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
         # gemv_row/gemv_kdim are probe ELFs with no dependent target — build
         # them explicitly so they stage for gemv_probe on the card host
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f16-elf gemv_q8_0_lanes-elf gemv_q4_0_lanes-elf gemv_mxfp4_lanes-elf mul_f32-elf rms_norm_f32-elf swiglu_f32-elf quantize_q8_1-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q8_0 sim-gemv_mxfp4 sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 test-tpc-elf-extract"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk gaudi-bringup ggml_gaudi_kernels_glue gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf gemv_bf16-elf gemv_f16-elf gemv_q8_0_lanes-elf gemv_q4_0_lanes-elf gemv_mxfp4_lanes-elf mul_f32-elf rms_norm_f32-elf swiglu_f32-elf quantize_q8_1-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q8_0 sim-gemv_mxfp4 sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 test-tpc-elf-extract"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -105,6 +105,11 @@ for _lib_dir in ./bin ./ggml/src; do
     if ls "${_lib_dir}"/libllama*.so* >/dev/null 2>&1; then
         rsync -avL "${_lib_dir}"/libllama*.so* "$OUTPUT_DIR"
     fi
+    # llama-cli links libmtmd since the multimodal split; without it the staged
+    # binary dies at startup ("libmtmd.so.0: cannot open shared object file")
+    if ls "${_lib_dir}"/libmtmd*.so* >/dev/null 2>&1; then
+        rsync -avL "${_lib_dir}"/libmtmd*.so* "$OUTPUT_DIR"
+    fi
 done
 
 # H2 stage: kernels artifacts + run every gaudi gtest in-container; a failing
@@ -131,7 +136,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
     fi
     _gtest_failed=0
-    for _t in test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q8_0 sim-gemv_mxfp4 sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32; do
+    for _t in test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk test-tpc-elf-extract sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q8_0 sim-gemv_mxfp4 sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32; do
         if [ ! -f "./bin/$_t" ]; then
             echo "gtest binary ./bin/$_t missing — build incomplete"
             _gtest_failed=1
@@ -171,8 +176,9 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     fi
 
     # §H4 M4: the SM environment (dcore3: monitor -> SOB -> CQ counter) and
-    # the combined FW bring-up against the stub's stepped ARC model
-    for _rung in fw_sm_config fw_bringup; do
+    # the combined FW bring-up against the stub's stepped ARC model; P1a's
+    # host-map rung (identity mapping on the stub, launch journaled)
+    for _rung in fw_sm_config fw_bringup host_map; do
         echo "=== gaudi-bringup $_rung (stub) ==="
         if GGML_GAUDI_FAKE="$PWD/bin/libggml-gaudi-stub.so"            GGML_GAUDI_KERNEL_PATH="$PWD/ggml/src/ggml-gaudi/kernels"            ./bin/gaudi-bringup "$_rung"                > "$OUTPUT_DIR/logs/gaudi-bringup-${_rung//_/-}-stub.log" 2>&1; then
             tail -n 6 "$OUTPUT_DIR/logs/gaudi-bringup-${_rung//_/-}-stub.log"
