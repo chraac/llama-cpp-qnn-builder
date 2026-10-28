@@ -138,7 +138,11 @@ services:
       GAUDI_S11_CALL_TPC: ${GAUDI_S11_CALL_TPC:-}
       GAUDI_S11_SIGNAL: ${GAUDI_S11_SIGNAL:-}
       GGML_GAUDI_CS_TRACE: ${GGML_GAUDI_CS_TRACE:-}
+      # S11 batch pass: ON by default (coherent, +12 % decode); =0 restores the
+      # per-op CS path. NOORDER is a ceiling probe that emits no ordering chunks
+      # (incoherent by design: it prices the kernel-side publish/wait refactor).
       GGML_GAUDI_BATCH: ${GGML_GAUDI_BATCH:-}
+      GGML_GAUDI_BATCH_NOORDER: ${GGML_GAUDI_BATCH_NOORDER:-}
       GGML_GAUDI_BATCH_TRACE: ${GGML_GAUDI_BATCH_TRACE:-}
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}
@@ -156,6 +160,9 @@ services:
       # S11: =0 drops the conservative "wait for the previous op" (INCOHERENT as
       # of 2026-10-28 - the range check misses an edge; diagnostic only)
       GGML_GAUDI_BATCH_PREVDEP: ${GGML_GAUDI_BATCH_PREVDEP:-}
+      # S11 ordering carrier: unset = in-kernel (sync_gaudi2.h), chunk = the
+      # older signal/wait chunks
+      GGML_GAUDI_BATCH_SYNC: ${GGML_GAUDI_BATCH_SYNC:-}
       # S11: keep the per-MUL_MAT quantize->GEMV drain even in batch mode (debug)
       GGML_GAUDI_BATCH_DRAIN: ${GGML_GAUDI_BATCH_DRAIN:-}
       GAUDI_S11_TEXT: ${GAUDI_S11_TEXT:-}
