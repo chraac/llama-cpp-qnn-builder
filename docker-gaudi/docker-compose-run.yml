@@ -148,6 +148,8 @@ services:
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
       # Q8_0 dispatch step-by-step progress (repack / scratch / quantize / GEMV)
       GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
+      # llama.cpp scheduler split dump (which nodes run on GAUDI vs CPU)
+      GGML_SCHED_DEBUG: ${GGML_SCHED_DEBUG:-}
       GGML_TEST_PRINT_ERR: ${GGML_TEST_PRINT_ERR:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       # HCK test-core runtime harness (sim binaries on silicon)
