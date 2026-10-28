@@ -151,6 +151,9 @@ services:
       GGML_GAUDI_BATCH_OP_DELAY: ${GGML_GAUDI_BATCH_OP_DELAY:-}
       # S11 publish form: unset = TPC signal chunk (default), msg = QMAN msg_long
       GGML_GAUDI_BATCH_PUB: ${GGML_GAUDI_BATCH_PUB:-}
+      # S11: =0 drops the conservative "wait for the previous op" (INCOHERENT as
+      # of 2026-10-28 - the range check misses an edge; diagnostic only)
+      GGML_GAUDI_BATCH_PREVDEP: ${GGML_GAUDI_BATCH_PREVDEP:-}
       GAUDI_S11_TEXT: ${GAUDI_S11_TEXT:-}
       GAUDI_S11_WAIT_TEXT: ${GAUDI_S11_WAIT_TEXT:-}
       # H4 GEMV probe (gaudi-bringup gemv_probe, notes §27.5)
