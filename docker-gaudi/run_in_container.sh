@@ -23,9 +23,11 @@ export LD_LIBRARY_PATH="${EXEC_MOUNT_POINT}:${LD_LIBRARY_PATH}"
 # case-insensitive filesystems.
 _op_args=""
 if [ -n "$TEST_OPS" ]; then
-    for _op in $TEST_OPS; do
-        _op_args="${_op_args} -o ${_op}"
-    done
+    # test-backend-ops takes ONE -o with a comma-separated list; repeated -o
+    # overwrites, so the old loop silently ran only the last op (a five-op
+    # filter reported the last op's case count and looked green).
+    _ops_csv="$(printf '%s' "$TEST_OPS" | tr -s ' ' ',' | sed 's/^,//; s/,$//')"
+    _op_args="-o ${_ops_csv}"
 fi
 
 _mode="test"
