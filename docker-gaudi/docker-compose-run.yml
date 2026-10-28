@@ -146,6 +146,11 @@ services:
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
+      # S11 diagnostics: one op per pass, and a QMAN delay between ops
+      GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
+      GGML_GAUDI_BATCH_OP_DELAY: ${GGML_GAUDI_BATCH_OP_DELAY:-}
+      # S11 publish form: unset = TPC signal chunk (default), msg = QMAN msg_long
+      GGML_GAUDI_BATCH_PUB: ${GGML_GAUDI_BATCH_PUB:-}
       GAUDI_S11_TEXT: ${GAUDI_S11_TEXT:-}
       GAUDI_S11_WAIT_TEXT: ${GAUDI_S11_WAIT_TEXT:-}
       # H4 GEMV probe (gaudi-bringup gemv_probe, notes §27.5)
