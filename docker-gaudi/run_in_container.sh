@@ -73,4 +73,26 @@ if [ $_status -ne 0 ]; then
     exit $_status
 fi
 
+# `perf` exits 0 even when it measured NOTHING: an unsupported shape is just
+# listed, and a device allocation failure ("hlthunk_device_memory_alloc
+# failed") makes each case skip while the suite still reports OK. A perf run
+# with no "runs -" line is therefore a silent no-op, not a pass — seen on the
+# card 2026-10-29 when a leftover device allocation exhausted memory. Gate on
+# the result lines so it cannot pass again.
+if [ "$_mode" = "perf" ]; then
+    _runs=$(grep -c 'runs -' "$_log_file")
+    if [ "$_runs" -eq 0 ]; then
+        echo "test-backend-ops perf produced NO timing lines — the suite did not measure anything"
+        echo "  (usually device memory: check the log for 'alloc failed', and that no other"
+        echo "   process holds the card), see $_log_file"
+        exit 1
+    fi
+    if grep -q 'alloc failed' "$_log_file"; then
+        echo "test-backend-ops perf hit device allocation failures mid-run — timings are partial"
+        echo "  ($_runs timing lines before the failure), see $_log_file"
+        exit 1
+    fi
+    echo "perf: $_runs timing line(s)"
+fi
+
 echo "test passed, log: $_log_file"
