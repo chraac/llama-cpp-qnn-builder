@@ -12,6 +12,10 @@ services:
       GGML_GAUDI: ${GGML_GAUDI:-0}
       GAUDI_KERNELS: ${GAUDI_KERNELS:-1}
       GAUDI_CB_GOLDEN_REGEN: ${GAUDI_CB_GOLDEN_REGEN:-0}
+      # ninja job count; the default is nproc, which OOM-kills the container
+      # (exit 137) on a many-core host whenever a kernel-header change forces a
+      # full TPC re-cross-compile
+      BUILD_JOBS: ${BUILD_JOBS:-}
       SHOULD_REBUILD: ${SHOULD_REBUILD:-0}
       CCACHE_DIR: /ccache
     volumes:

@@ -4,7 +4,10 @@
 # The container is the canonical build env (design-notes §9): host backend +
 # (later) TPC kernels via tpc-clang compile from this one image.
 
-_cpu_count="$(nproc)"
+# ninja -j. Defaults to nproc, but a kernel-header change re-cross-compiles
+# every TPC kernel and that burst OOM-kills the container (exit 137) on a
+# many-core host, so BUILD_JOBS throttles it.
+_cpu_count="${BUILD_JOBS:-$(nproc)}"
 
 LOCAL_BUILD_DIR='/llama_cpp_build'
 LOCAL_REPO_DIR='/mnt/llama_cpp_mount'
