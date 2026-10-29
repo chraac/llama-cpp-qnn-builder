@@ -225,6 +225,7 @@ services:
       GAUDI_Q8_RUNS: ${GAUDI_Q8_RUNS:-}
       GAUDI_Q8_KERNEL: ${GAUDI_Q8_KERNEL:-}
       GAUDI_Q8_NOSCHECK: ${GAUDI_Q8_NOSCHECK:-}
+      GAUDI_Q8_SPLITK: ${GAUDI_Q8_SPLITK:-}
       GGML_GAUDI_GEMV_LANES: ${GGML_GAUDI_GEMV_LANES:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
       # Q8_0 dispatch step-by-step progress (repack / scratch / quantize / GEMV)
