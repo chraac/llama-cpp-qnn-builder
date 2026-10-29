@@ -185,7 +185,10 @@ services:
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
-      # H4 Phase 3: which dcores' TPCs to use (0x1 dcore0 … 0xf all four)
+      # S7b: partition cap for the decode phase (prefill always uses every TPC);
+      # 12 is the middle of the measured flat region (h4-notes §22.9)
+      GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
+      # H4 Phase 3: which dcores' TPCs to use (0x1 dcore0 … 0xf all four; default 0xf)
       GGML_GAUDI_TPC_DCORE_MASK: ${GGML_GAUDI_TPC_DCORE_MASK:-}
       # S9 probe: pin the completion SO address (default = per-dcore)
       GGML_GAUDI_SO_FIXED: ${GGML_GAUDI_SO_FIXED:-}
