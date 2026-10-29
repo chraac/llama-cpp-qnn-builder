@@ -163,6 +163,9 @@ services:
       # S11 ordering carrier: unset = in-kernel (sync_gaudi2.h), chunk = the
       # older signal/wait chunks
       GGML_GAUDI_BATCH_SYNC: ${GGML_GAUDI_BATCH_SYNC:-}
+      # bisect the two halves: force the chunk publish on top of the in-kernel
+      # wait (deterministic => sync_publish is the defect, racy => sync_wait)
+      GGML_GAUDI_BATCH_PUB_CHUNK: ${GGML_GAUDI_BATCH_PUB_CHUNK:-}
       # S11: keep the per-MUL_MAT quantize->GEMV drain even in batch mode (debug)
       GGML_GAUDI_BATCH_DRAIN: ${GGML_GAUDI_BATCH_DRAIN:-}
       GAUDI_S11_TEXT: ${GAUDI_S11_TEXT:-}
