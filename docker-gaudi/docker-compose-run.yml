@@ -202,6 +202,11 @@ services:
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
+      # K2 probe: select an alternate Q4_0 lanes kernel (e.g.
+      # ggml_gemv_q4_0_k2_pipe2); empty = shipped. A/B only.
+      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL:-}
+      # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
+      GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       # H4 Phase 3: which dcores' TPCs to use (0x1 dcore0 … 0xf all four; default 0xf)
       GGML_GAUDI_TPC_DCORE_MASK: ${GGML_GAUDI_TPC_DCORE_MASK:-}
       # S9 probe: pin the completion SO address (default = per-dcore)
