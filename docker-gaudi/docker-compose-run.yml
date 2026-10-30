@@ -154,6 +154,11 @@ services:
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}
       # pass chunk cap (default 256; the driver rejects > 512)
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
+      # CS wait timeout (default 5 s). A max-size batch pass can legitimately
+      # run longer than that; expiring it used to reset the card (h11 item 0).
+      GGML_GAUDI_CS_TIMEOUT_US: ${GGML_GAUDI_CS_TIMEOUT_US:-}
+      # ... which is why the batch pass wait has its own budget (default 60 s)
+      GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
       # S13 probe: hash each batched pass image to <path> (pass,bytes,hash)
@@ -267,6 +272,12 @@ services:
       # Q8_0 integer-dot GEMV bench (gaudi-bringup q8_perf)
       GAUDI_Q8_K: ${GAUDI_Q8_K:-}
       GAUDI_Q8_N: ${GAUDI_Q8_N:-}
+      # decode flash-attention KV-axis probe (gaudi-bringup fattn_kv, h11 item 0)
+      GAUDI_FA_KV: ${GAUDI_FA_KV:-}
+      GAUDI_FA_NHK: ${GAUDI_FA_NHK:-}
+      GAUDI_FA_GQA: ${GAUDI_FA_GQA:-}
+      GAUDI_FA_VERIFY: ${GAUDI_FA_VERIFY:-}
+      GAUDI_FA_PARTS: ${GAUDI_FA_PARTS:-}
       GAUDI_Q8_RUNS: ${GAUDI_Q8_RUNS:-}
       GAUDI_Q8_KERNEL: ${GAUDI_Q8_KERNEL:-}
       GAUDI_Q8_NOSCHECK: ${GAUDI_Q8_NOSCHECK:-}
