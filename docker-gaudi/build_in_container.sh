@@ -85,6 +85,17 @@ cmake -S "${LOCAL_REPO_DIR}" -B "${LOCAL_BUILD_DIR}" -G Ninja \
     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     ${_extra_options}
 
+# Force the gaudi backend to recompile every build. Two ways a source edit can
+# silently miss the binary, and neither is visible in the artifact: ninja can
+# decide a freshly written source is "up to date" (container/host clock skew),
+# and ccache can return an object built from older preprocessed input. Both
+# leave libggml-gaudi.so identical to a stale build, so a content gate cannot
+# detect them -- the "my patch did nothing" afternoons of 2026-10-30. ~20-40
+# translation units, tens of seconds; everything else stays incremental.
+if [ -d "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi" ]; then
+    find "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi" -name '*.o' -delete
+fi
+
 cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
 
 # Copy the output files to the output directory
@@ -94,35 +105,51 @@ chmod -R u+rw "$OUTPUT_DIR"
 # does not mount the repo — this file is the source of truth)
 echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
 
-rsync -av ./bin/llama-cli "$OUTPUT_DIR"
-rsync -av ./bin/test-backend-ops "$OUTPUT_DIR"
+rsync -avc ./bin/llama-cli "$OUTPUT_DIR"
+rsync -avc ./bin/test-backend-ops "$OUTPUT_DIR"
 # N3: e2e benchmark binary (llama-bench) ships with the artifacts too
 if [ -f ./bin/llama-bench ]; then
-    rsync -av ./bin/llama-bench "$OUTPUT_DIR"
+    rsync -avc ./bin/llama-bench "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/llama-bench" 2>/dev/null || true
 fi
 # H3: the bring-up ladder ships with the artifacts (run_device.sh runs it on
 # the card host); built only when the kernels gate is on
 if [ -f ./bin/gaudi-bringup ]; then
-    rsync -av ./bin/gaudi-bringup "$OUTPUT_DIR"
+    rsync -avc ./bin/gaudi-bringup "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/gaudi-bringup" 2>/dev/null || true
 fi
 # bind mounts (Docker Desktop/Windows) can drop the executable bit — force it back
 chmod +x "$OUTPUT_DIR/llama-cli" "$OUTPUT_DIR/test-backend-ops" 2>/dev/null || true
 # shared ggml/llama libs (versioned files + symlinks; -L dereferences so no
 # dangling links land on the Windows bind mount) — newer llama.cpp puts them in
-# bin/, older in ggml/src/, so try both
+# bin/, older in ggml/src/, so try both.
+#
+# --checksum, not the default size+mtime: the container clock and the host
+# clock disagree by a few seconds, and rsync -a then decides a freshly linked
+# library is "up to date". That silently left a stale libggml-gaudi.so in the
+# output dir while the .o had been rebuilt (2026-10-30) -- every card run was
+# measuring an older backend than the source. Content decides now.
 for _lib_dir in ./bin ./ggml/src; do
     if ls "${_lib_dir}"/libggml*.so* >/dev/null 2>&1; then
-        rsync -avL "${_lib_dir}"/libggml*.so* "$OUTPUT_DIR"
+        rsync -avcL "${_lib_dir}"/libggml*.so* "$OUTPUT_DIR"
     fi
     if ls "${_lib_dir}"/libllama*.so* >/dev/null 2>&1; then
-        rsync -avL "${_lib_dir}"/libllama*.so* "$OUTPUT_DIR"
+        rsync -avcL "${_lib_dir}"/libllama*.so* "$OUTPUT_DIR"
     fi
     # llama-cli links libmtmd since the multimodal split; without it the staged
     # binary dies at startup ("libmtmd.so.0: cannot open shared object file")
     if ls "${_lib_dir}"/libmtmd*.so* >/dev/null 2>&1; then
-        rsync -avL "${_lib_dir}"/libmtmd*.so* "$OUTPUT_DIR"
+        rsync -avcL "${_lib_dir}"/libmtmd*.so* "$OUTPUT_DIR"
+    fi
+done
+
+# Gate the stage on content, not on rsync's opinion: a stale gaudi backend in
+# the output dir invalidates every measurement made through it, and it looks
+# exactly like a code change that "did nothing".
+for _lib in libggml-gaudi.so libggml-base.so; do
+    if [ -f "./bin/$_lib" ] && ! cmp -s "./bin/$_lib" "$OUTPUT_DIR/$_lib"; then
+        echo "FATAL: $_lib in $OUTPUT_DIR does not match the freshly linked one" >&2
+        exit 1
     fi
 done
 
@@ -132,8 +159,8 @@ done
 if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggml/src/ggml-gaudi/kernels ]; then
     _kernels_dir="./ggml/src/ggml-gaudi/kernels"
     mkdir -p "$OUTPUT_DIR/kernels" "$OUTPUT_DIR/logs"
-    rsync -avL "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
-    rsync -avL "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avcL "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avcL "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     if ls "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
         rsync -avL "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
     fi
