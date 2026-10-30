@@ -276,7 +276,10 @@ services:
       GAUDI_FA_KV: ${GAUDI_FA_KV:-}
       GAUDI_FA_NHK: ${GAUDI_FA_NHK:-}
       GAUDI_FA_GQA: ${GAUDI_FA_GQA:-}
+      # head dim 64 / 128 / 256 (D8: the wide forms, qwen35's key_length 256)
+      GAUDI_FA_DK: ${GAUDI_FA_DK:-}
       GAUDI_FA_VERIFY: ${GAUDI_FA_VERIFY:-}
+      GAUDI_FA_SPARSE: ${GAUDI_FA_SPARSE:-}
       GAUDI_FA_PARTS: ${GAUDI_FA_PARTS:-}
       GAUDI_Q8_RUNS: ${GAUDI_Q8_RUNS:-}
       GAUDI_Q8_KERNEL: ${GAUDI_Q8_KERNEL:-}
