@@ -47,6 +47,17 @@ _extra_options="$CMAKE_EXTRA_BUILD_OPTIONS"
 # avx512_vp2intersect, and the first CPU-side Q8_0 reference MUL_MAT died with
 # "trap invalid opcode ... in libggml-cpu.so". Keep the CPU backend generic.
 _extra_options="${_extra_options} -DGGML_NATIVE=OFF"
+# Skip the embedded Web UI: llama.cpp's LLAMA_USE_PREBUILT_UI defaults ON, which
+# downloads dist.tar.gz from the ggml-org HF bucket, verifies it, gzips it and
+# embeds 70 assets into llama-server on *every* configure — minutes of network
+# time for something nothing in this repo's tests or benchmarks uses (they run
+# llama-cli / llama-bench / test-backend-ops). GAUDI_UI=1 opts back in.
+if [ "${GAUDI_UI:-0}" -eq 1 ]; then
+    echo "Web UI: embedded (GAUDI_UI=1)"
+else
+    _extra_options="${_extra_options} -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF"
+    echo "Web UI: skipped (GAUDI_UI=1 to embed it)"
+fi
 if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
     echo "Enabling ggml-gaudi backend"
     _extra_options="${_extra_options} -DGGML_GAUDI=on"
