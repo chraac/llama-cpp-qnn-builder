@@ -21,6 +21,9 @@ services:
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
+      # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
+      # first-head residual (h13) is closed
+      GGML_GAUDI_ATTN_D256: ${GGML_GAUDI_ATTN_D256:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -73,6 +76,9 @@ services:
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
+      # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
+      # first-head residual (h13) is closed
+      GGML_GAUDI_ATTN_D256: ${GGML_GAUDI_ATTN_D256:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
       # host_map rung sizing
