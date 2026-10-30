@@ -105,8 +105,16 @@ chmod -R u+rw "$OUTPUT_DIR"
 # does not mount the repo — this file is the source of truth)
 echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
 
-rsync -avc ./bin/llama-cli "$OUTPUT_DIR"
-rsync -avc ./bin/test-backend-ops "$OUTPUT_DIR"
+# A narrow --targets list is legitimate (a probe build may want only
+# llama-bench); an unconditional rsync of a binary that was not built aborts
+# the whole copy-out with rsync's code 23 and leaves the previous artifacts in
+# place, which looks like a successful build.
+if [ -f ./bin/llama-cli ]; then
+    rsync -avc ./bin/llama-cli "$OUTPUT_DIR"
+fi
+if [ -f ./bin/test-backend-ops ]; then
+    rsync -avc ./bin/test-backend-ops "$OUTPUT_DIR"
+fi
 # N3: e2e benchmark binary (llama-bench) ships with the artifacts too
 if [ -f ./bin/llama-bench ]; then
     rsync -avc ./bin/llama-bench "$OUTPUT_DIR"

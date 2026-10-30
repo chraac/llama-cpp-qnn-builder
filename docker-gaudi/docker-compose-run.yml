@@ -156,6 +156,11 @@ services:
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
+      # S13 probe: hash each batched pass image to <path> (pass,bytes,hash)
+      GGML_GAUDI_IMG_HASH: ${GGML_GAUDI_IMG_HASH:-}
+      # S13 probe: dump pass images in a range to <dir> (img_<pass>.bin)
+      GGML_GAUDI_IMG_DUMP: ${GGML_GAUDI_IMG_DUMP:-}
+      GGML_GAUDI_IMG_DUMP_RANGE: ${GGML_GAUDI_IMG_DUMP_RANGE:-}
       # staging DMA packet size probe (default 64 KiB)
       GGML_GAUDI_STAGE_CHUNK: ${GGML_GAUDI_STAGE_CHUNK:-}
       # =0: restore per-copy host map/unmap instead of the bounce buffer
@@ -219,6 +224,9 @@ services:
       # S7b: partition cap for the decode phase (prefill always uses every TPC);
       # 12 is the middle of the measured flat region (h4-notes §22.9)
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
+      # S13 chunk diet: work items a non-GEMV decode launch needs per partition
+      # (default 8, never below 4 partitions; 0 = off)
+      GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
       # K2 probe: select an alternate Q4_0 lanes kernel (e.g.
