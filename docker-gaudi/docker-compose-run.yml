@@ -207,6 +207,9 @@ services:
       GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL:-}
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
+      # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
+      # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
+      GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
       # Same seam for MXFP4 (its token-tiling variants)
       GGML_GAUDI_MX_KERNEL: ${GGML_GAUDI_MX_KERNEL:-}
       # H4 Phase 3: which dcores' TPCs to use (0x1 dcore0 … 0xf all four; default 0xf)
