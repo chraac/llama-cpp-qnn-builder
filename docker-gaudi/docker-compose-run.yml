@@ -146,10 +146,14 @@ services:
       GGML_GAUDI_BATCH_TRACE: ${GGML_GAUDI_BATCH_TRACE:-}
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}
+      # pass chunk cap (default 256; the driver rejects > 512)
+      GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
       # staging DMA packet size probe (default 64 KiB)
       GGML_GAUDI_STAGE_CHUNK: ${GGML_GAUDI_STAGE_CHUNK:-}
+      # =0: restore per-copy host map/unmap instead of the bounce buffer
+      GGML_GAUDI_BOUNCE: ${GGML_GAUDI_BOUNCE:-}
       GGML_GAUDI_BATCH_DELAY_US: ${GGML_GAUDI_BATCH_DELAY_US:-}
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
