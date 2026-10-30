@@ -154,6 +154,11 @@ services:
       GGML_GAUDI_STAGE_CHUNK: ${GGML_GAUDI_STAGE_CHUNK:-}
       # =0: restore per-copy host map/unmap instead of the bounce buffer
       GGML_GAUDI_BOUNCE: ${GGML_GAUDI_BOUNCE:-}
+      # whole-model profile: =1 -> stderr, else a CSV path
+      GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
+      # per-op table (Vulkan-style); FREQUENCY prints every Nth graph
+      GGML_GAUDI_PERF_LOGGER: ${GGML_GAUDI_PERF_LOGGER:-}
+      GGML_GAUDI_PERF_LOGGER_FREQUENCY: ${GGML_GAUDI_PERF_LOGGER_FREQUENCY:-}
       GGML_GAUDI_BATCH_DELAY_US: ${GGML_GAUDI_BATCH_DELAY_US:-}
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
