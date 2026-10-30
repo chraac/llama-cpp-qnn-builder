@@ -17,6 +17,9 @@ services:
       GGML_GAUDI_HOST_BUFT: ${GGML_GAUDI_HOST_BUFT:-}
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
+      # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
+      # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
+      GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
@@ -65,6 +68,9 @@ services:
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       # debug: print why a ROPE node is not claimed
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
+      # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
+      # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
+      GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
