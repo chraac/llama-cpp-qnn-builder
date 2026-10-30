@@ -27,6 +27,11 @@
 #   --shell                 drop into an interactive shell in the device
 #                           container instead of running the test (bring-up
 #                           rungs; combine with --stub for stub sessions)
+#   --push-models <file>    copy models/<file> (repo-root models dir) to the
+#                           card's build_gaudi/models/ once. Models are excluded
+#                           from the ordinary sync: they are ~15-30 GB each and
+#                           re-streaming them per run is what starved the card
+#                           host of memory (2026-10-30). Repeatable.
 #   -- <cmd>                run an arbitrary command in the container instead
 #                           of the default test (e.g. -- ./gaudi-bringup smoke)
 #
@@ -51,6 +56,7 @@ _shell=0
 _stub=0
 _cmd=''
 declare -a _envs=()
+declare -a _models=()
 
 while (("$#")); do
     case "$1" in
@@ -60,6 +66,7 @@ while (("$#")); do
         --backend)    _backend="$2"; shift 2 ;;
         --ops)        _ops="$2"; shift 2 ;;
         --env)        _envs+=("$2"); shift 2 ;;
+        --push-models) _models+=("$2"); shift 2 ;;
         --stub)       _stub=1; shift ;;
         --shell)      _shell=1; shift ;;
         --)           shift; _cmd="$*"; break ;;
@@ -104,14 +111,20 @@ _sync_to() { # _sync_to <local-path> <remote-path>
     local src="${1%/}" dst="${2%/}"
     if command -v rsync >/dev/null 2>&1; then
         if [ -d "$src" ]; then
-            rsync -av -e "$_ssh_cmd" --delete --exclude='.*.swp' "$src/" "$_host:$dst/"
+            rsync -av -e "$_ssh_cmd" --delete --exclude='.*.swp' --exclude='models' "$src/" "$_host:$dst/"
         else
             rsync -av -e "$_ssh_cmd" "$src" "$_host:$dst"
         fi
         return
     fi
+    # The model GGUFs are the card host's own copy (see --push-models); they must
+    # never be re-streamed here. A 43 GB models/ tree inside build_gaudi/ made
+    # every invocation push it over the tar fallback (no rsync on Git Bash),
+    # which filled the 16 GB host's page cache and made the *next*
+    # hlthunk_device_memory_alloc fail -- the "transient wedge" of 2026-10-30.
     local dst_parent="$(dirname "$dst")" dst_name="$(basename "$src")"
-    tar -C "$(dirname "$src")" -cf - "$(basename "$src")"         | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf - && chmod -R +x $dst_parent/$dst_name"
+    tar -C "$(dirname "$src")" --exclude="$dst_name/models" -cf - "$(basename "$src")" \
+        | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf - && chmod -R +x $dst_parent/$dst_name"
 }
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
     local rmt="${1%/}"
@@ -135,6 +148,18 @@ $_ssh "mkdir -p $_remote_dir/docker-gaudi $_remote_logs"
 _sync_to "$_build_dir/" "$_remote_dir/build_gaudi/"
 for _f in docker-compose-run.yml run_in_container.sh; do
     _sync_to "$_script_dir/$_f" "$_remote_dir/docker-gaudi/$_f"
+done
+# the determinism gate lives in the repo (docker-gaudi/p1_race.sh) so it is
+# versioned; build_gaudi/ is ignored, and an untracked copy of the gate drifting
+# on the card host is exactly how a stale script survives a rewrite. It runs
+# from /mnt/build_gaudi (the only mount the device service has for scripts).
+_sync_to "$_script_dir/p1_race.sh" "$_remote_dir/build_gaudi/p1_race.sh"
+# models are opt-in: the card keeps its own copy under build_gaudi/models/ and
+# the ordinary sync excludes it (see _sync_to)
+for _m in "${_models[@]:-}"; do
+    [ -n "$_m" ] || continue
+    echo "--- pushing model $_m ---"
+    _sync_to "$_script_dir/../models/$(basename "$_m")" "$_remote_dir/build_gaudi/models/$(basename "$_m")"
 done
 # 2) make sure the builder image is present (it is public on Docker Hub; CI
 #    pulls the same tag — a fresh host pulls once, ~1.5 GB)
