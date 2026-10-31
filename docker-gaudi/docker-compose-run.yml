@@ -24,6 +24,10 @@ services:
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
       GGML_GAUDI_ATTN_D256: ${GGML_GAUDI_ATTN_D256:-}
+      # D8: claim prefill (n_tok > 1) attention too -- off by default, the
+      # token-axis kernel is exact but slower than the CPU tower (see the
+      # claim in ggml-gaudi.cpp); the knob is the A/B seam for the tile
+      GGML_GAUDI_ATTN_PREFILL: ${GGML_GAUDI_ATTN_PREFILL:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -79,6 +83,10 @@ services:
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
       GGML_GAUDI_ATTN_D256: ${GGML_GAUDI_ATTN_D256:-}
+      # D8: claim prefill (n_tok > 1) attention too -- off by default, the
+      # token-axis kernel is exact but slower than the CPU tower (see the
+      # claim in ggml-gaudi.cpp); the knob is the A/B seam for the tile
+      GGML_GAUDI_ATTN_PREFILL: ${GGML_GAUDI_ATTN_PREFILL:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
       # host_map rung sizing
@@ -284,6 +292,10 @@ services:
       GAUDI_FA_GQA: ${GAUDI_FA_GQA:-}
       # head dim 64 / 128 / 256 (D8: the wide forms, qwen35's key_length 256)
       GAUDI_FA_DK: ${GAUDI_FA_DK:-}
+      # q tokens (D8 prefill): 1 = the decode body, > 1 a causal prefill tile
+      GAUDI_FA_NT: ${GAUDI_FA_NT:-}
+      # 1 = a single mask row for the whole token batch (descriptor-stride probe)
+      GAUDI_FA_MROWS: ${GAUDI_FA_MROWS:-}
       GAUDI_FA_VERIFY: ${GAUDI_FA_VERIFY:-}
       GAUDI_FA_SPARSE: ${GAUDI_FA_SPARSE:-}
       GAUDI_FA_PARTS: ${GAUDI_FA_PARTS:-}
