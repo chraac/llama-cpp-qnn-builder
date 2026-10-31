@@ -266,6 +266,9 @@ services:
       GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL:-}
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
+      # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of
+      # upconvert + 2 f32 MACs); =1 opts in, empty = the upconvert kernels
+      GGML_GAUDI_WIDE_ACT: ${GGML_GAUDI_WIDE_ACT:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
