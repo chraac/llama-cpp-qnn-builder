@@ -27,6 +27,9 @@ services:
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q4_K: ${GGML_GAUDI_Q4_K:-}
+      # D1/h25: claim Q5_K / IQ4_XS MUL_MAT too (default on); =0 is the A/B
+      GGML_GAUDI_Q5_K: ${GGML_GAUDI_Q5_K:-}
+      GGML_GAUDI_IQ4_XS: ${GGML_GAUDI_IQ4_XS:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -92,6 +95,9 @@ services:
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q4_K: ${GGML_GAUDI_Q4_K:-}
+      # D1/h25: claim Q5_K / IQ4_XS MUL_MAT too (default on); =0 is the A/B
+      GGML_GAUDI_Q5_K: ${GGML_GAUDI_Q5_K:-}
+      GGML_GAUDI_IQ4_XS: ${GGML_GAUDI_IQ4_XS:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
@@ -276,6 +282,10 @@ services:
       # K36: select a Q4_K tile variant by name (e.g. ggml_gemv_q4_k_tok2_uj4);
       # empty = the shipped 4x4 tile, the untiled kernel below 4 columns
       GGML_GAUDI_Q4K_KERNEL: ${GGML_GAUDI_Q4K_KERNEL:-}
+      # K37/K38: the same seam for Q5_K and IQ4_XS (e.g.
+      # ggml_gemv_q5_k_tok2_uj4); empty = the shipped 4x4 tile
+      GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
+      GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
