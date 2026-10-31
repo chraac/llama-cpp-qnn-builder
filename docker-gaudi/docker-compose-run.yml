@@ -20,6 +20,9 @@ services:
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
+      # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
+      # net-negative on the 27B; the seam for the fused-body experiments
+      GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -78,6 +81,9 @@ services:
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
+      # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
+      # net-negative on the 27B; the seam for the fused-body experiments
+      GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
