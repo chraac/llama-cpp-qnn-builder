@@ -23,6 +23,8 @@ services:
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
+      # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
+      GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -84,6 +86,8 @@ services:
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
+      # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
+      GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
