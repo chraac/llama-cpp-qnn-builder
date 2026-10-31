@@ -273,6 +273,9 @@ services:
       # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of
       # upconvert + 2 f32 MACs); =1 opts in, empty = the upconvert kernels
       GGML_GAUDI_WIDE_ACT: ${GGML_GAUDI_WIDE_ACT:-}
+      # K36: select a Q4_K tile variant by name (e.g. ggml_gemv_q4_k_tok2_uj4);
+      # empty = the shipped 4x4 tile, the untiled kernel below 4 columns
+      GGML_GAUDI_Q4K_KERNEL: ${GGML_GAUDI_Q4K_KERNEL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
