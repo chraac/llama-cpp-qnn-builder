@@ -24,19 +24,19 @@
 #   arenaoff  Probe B (BATCH_PUB=kernel) and Probe C (NOSPIN) with IMG_ARENA=0
 #   pp32      item 4: the 1B's pp32 image hash (is the arena still quiet after token 1?)
 #   census    item 2 input: publish / wait / op chunk counts (1B) + per-arm timing buckets
-#   census27  the same for the 27B, alone in its own stage (16.68 GiB per load)
 #   text      token-generation correctness, 1B Q8_0 + 3B Q4_0 vs the CPU backend (claims off)
-#   text27    token-generation correctness, 27B FA vs CPU-tower attention
 #   all       census + text + pp32 (1B only) in one container
-#   all27     census27 + text27 (27B only) — at most four 16.68 GiB loads
 #   loadmode  load-mode A/B on the 1B (auto / mmap / dio): host memory vs t/s
-#   gate      the session gates: card MUL_MAT, the three e2e baselines, determinism
+#   gate      the session gates: card MUL_MAT + the 1B Q8_0 / 3B Q4_0 baselines + determinism
 #
-# MEMORY: the card host has 14 GB and serves the 27B out of page cache. Four
-# back-to-back 27B loads wedged it in h28 (the host keeps answering ping while
-# sshd cannot finish a banner exchange; only a reboot clears it). `mem` prints
-# MemAvailable before/after every arm — watch it shrink, and split the 27B
-# arms across invocations rather than stacking them.
+# MEMORY: the card host has 14 GB and the 27B Q4_K_P is 16.68 GiB. FOUR
+# back-to-back loads of it wedged the host twice in h28 (it keeps answering
+# ping while sshd cannot finish a banner exchange; only a reboot clears it).
+# DECISION (h28, end of session): the 27B Q4_K_P arms are RETIRED here — the
+# stages below no longer run them. `core` and `arenaoff` still contain the
+# h28 probe arms for the record; they load the 16.68 GiB model, so re-running
+# one needs a freshly booted host and nothing else in flight. `mem` prints
+# MemAvailable before/after every arm — watch it shrink.
 cd /mnt/build_gaudi || exit 1
 export LD_LIBRARY_PATH=/mnt/build_gaudi:$LD_LIBRARY_PATH
 export GGML_GAUDI_LAUNCH=hlthunk
@@ -227,11 +227,6 @@ gate)
     echo "=== 1B Q8_0 determinism, 8 runs ==="
     P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64 ./p1_race.sh
     ;;
-gate27)
-    bench gate_27B -- $A27
-    echo "=== 27B Q4_K_P determinism, 8 runs ==="
-    P1_MODEL=$M27 P1_RUNS=8 P1_TOK=16 ./p1_race.sh -nkvo -c 512 -b 64 -ub 64
-    ;;
 census)
     # h28 item 2 input: how many chunks a pass is made of, and how many of them
     # are the ordering carrier. A carrier redesign (fewer publish/wait chunks)
@@ -268,24 +263,6 @@ census)
         fi
     done
     ;;
-census27)
-    # the 27B's census, alone in its own stage: two 16.68 GiB loads on a 14 GB
-    # host is the per-invocation ceiling (four stacked loads wedged it in h28)
-    for tag_args in "27B_pp|-m $M27 -p 32 -n 0 -ngl 99 -nkvo 1 -r 1" \
-                    "27B_tg|-m $M27 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1"; do
-        tag="${tag_args%%|*}"
-        args="${tag_args#*|}"
-        echo "=== census $tag ==="
-        mem "before $tag"
-        if GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench $args >"/tmp/h28_census_$tag.log" 2>&1; then
-            grep -E "chunks:|graphs deferred" "/tmp/h28_census_$tag.log" || {
-                echo "!! no census line — last 15 lines:"; tail -15 "/tmp/h28_census_$tag.log"; }
-        else
-            echo "!! census $tag failed — last 20 lines:"; tail -20 "/tmp/h28_census_$tag.log"
-        fi
-        mem "after $tag"
-    done
-    ;;
 text)
     # Token-generation correctness, per model. Greedy, temp 0, same prompt.
     #   1B: device (default) vs -ngl 0 (whole model on the host CPU) — the
@@ -308,25 +285,10 @@ text)
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_3b_dev.txt
 
     ;;
-text27)
-    # the 27B's token-generation check, its own stage (its two llama-cli runs
-    # are two more 16.68 GiB loads; see census27)
-    mem "before 27B text"
-    echo "=== 27B Q4_K_P: device FA vs CPU-tower attention (same weights) ==="
-    gen /tmp/t_27b_dev.txt -- $A27_T
-    gen /tmp/t_27b_noattn.txt GGML_GAUDI_ATTN=0 -- $A27_T
-    check "27B FA vs CPU-attention" /tmp/t_27b_noattn.txt /tmp/t_27b_dev.txt
-    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_27b_dev.txt
-    mem "after 27B text"
-    ;;
 all)
     "$0" census || true
     "$0" text   || true
     "$0" pp32   || true
-    ;;
-all27)
-    "$0" census27 || true
-    "$0" text27   || true
     ;;
 loadmode)
     # How much does the load mode cost, and what does it buy on a 14 GB host?
@@ -344,7 +306,7 @@ loadmode)
     done
     ;;
 *)
-    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|census27|text|text27|all|all27|loadmode|gate|gate27)"
+    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|text|all|loadmode|gate)"
     exit 1
     ;;
 esac
