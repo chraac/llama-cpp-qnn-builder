@@ -29,6 +29,7 @@
 #   text27    token-generation correctness, 27B FA vs CPU-tower attention
 #   all       census + text + pp32 (1B only) in one container
 #   all27     census27 + text27 (27B only) — at most four 16.68 GiB loads
+#   loadmode  load-mode A/B on the 1B (auto / mmap / dio): host memory vs t/s
 #   gate      the session gates: card MUL_MAT, the three e2e baselines, determinism
 #
 # MEMORY: the card host has 14 GB and serves the 27B out of page cache. Four
@@ -43,10 +44,16 @@ export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 
 M1=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
 M27=models/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf
-A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 3"
-A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2"
-A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1"
-A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1"
+# LOAD MODE: `-lm auto` (the default) resolves to NONE because the Gaudi
+# backend reports mmap_support=false, so the loader streams the whole GGUF
+# through host memory and leaves it in page cache (16.68 GiB on a 14 GB
+# host). `-lm mmap` keeps the mapping and copies per tensor into the device
+# buffer instead, at a slightly slower load. `loadmode` A/Bs the three.
+LM="-lm mmap"
+A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 3 $LM"
+A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 $LM"
+A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1 $LM"
+A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1 $LM"
 MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 # token-generation correctness arms.
 # The CPU reference does NOT use `-ngl 0`: that arm wedged the card host in
@@ -58,9 +65,9 @@ MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 # argument and the run then prints no generation at all (h28 lost a stage to
 # this; p1_race uses the bare form for exactly this reason).
 CPU_OFF="MUL_MAT,RMS_NORM,SWIGLU,MUL,ROPE,FLASH_ATTN_EXT,ADD,SET_ROWS,GET_ROWS,SCALE,CPY,SILU,SIGMOID,SOFTPLUS,GATED_DELTA_NET,CONCAT,SSM_CONV"
-A1_T="-m $M1 -ngl 99"
-AK_T="-m $MQ4K -ngl 99"
-A27_T="-m $M27 -ngl 99 -nkvo -c 512 -b 64 -ub 64"
+A1_T="-m $M1 -ngl 99 $LM"
+AK_T="-m $MQ4K -ngl 99 $LM"
+A27_T="-m $M27 -ngl 99 -nkvo -c 512 -b 64 -ub 64 $LM"
 
 # host memory, before and after every arm. The 14 GB card host serves a
 # 16.68 GiB 27B mmap out of page cache, so a handful of back-to-back 27B loads
@@ -321,8 +328,23 @@ all27)
     "$0" census27 || true
     "$0" text27   || true
     ;;
+loadmode)
+    # How much does the load mode cost, and what does it buy on a 14 GB host?
+    # 1B only on purpose (1.22 GiB): this is a loader question, not a model one.
+    for m in auto mmap dio; do
+        echo "=== loadmode $m ==="
+        mem "before $m"
+        if ./llama-bench -m "$M1" -p 32 -n 16 -ngl 99 -nkvo 0 -r 3 -lm "$m"                 >"/tmp/h28_lm_$m.log" 2>&1; then
+            grep -E '\| +(pp[0-9]+|tg[0-9]+) +\| +[0-9]' "/tmp/h28_lm_$m.log"                 || tail -10 "/tmp/h28_lm_$m.log"
+            grep -E "load_mode =" "/tmp/h28_lm_$m.log" | head -1
+        else
+            echo "!! loadmode $m failed — last 15 lines:"; tail -15 "/tmp/h28_lm_$m.log"
+        fi
+        mem "after $m"
+    done
+    ;;
 *)
-    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|census27|text|text27|all|all27|gate)"
+    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|census27|text|text27|all|all27|loadmode|gate|gate27)"
     exit 1
     ;;
 esac
