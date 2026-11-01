@@ -44,12 +44,14 @@ export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 
 M1=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
 M27=models/Qwen3.8-27B-q4.gguf
-# LOAD MODE: `-lm auto` (the default) resolves to NONE because the Gaudi
+# LOAD MODE. `-lm auto` (the default) resolves to NONE because the Gaudi
 # backend reports mmap_support=false, so the loader streams the whole GGUF
-# through host memory and leaves it in page cache (16.68 GiB on a 14 GB
-# host). `-lm mmap` keeps the mapping and copies per tensor into the device
-# buffer instead, at a slightly slower load. `loadmode` A/Bs the three.
-LM="-lm mmap"
+# through host memory and leaves it in page cache -- 15-17 GiB on a 14 GB host.
+# `-lm mmap` is NOT usable here: the backend has no buffer_from_host_ptr, so the
+# device host-map of the mapped file fails ("host map failed" -> ROPE
+# unsupported). `-lm dio` (O_DIRECT) is the memory-friendly mode that works,
+# and on the 1B it measures the same as auto (636.83/80.93 vs 628.60/80.07).
+LM="-lm dio"
 A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 3 $LM"
 A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 $LM"
 A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1 $LM"
