@@ -129,6 +129,15 @@ b27)
     canary "after 27B D6 on"
     bench b27_nod6 GGML_GAUDI_D6=0 GGML_GAUDI_LAUNCH_TIMING=1 -- $A27
     ;;
+d6kvo1)
+    # the h30 trap, as a regression arm: a *dedicated* device allocation for
+    # the cached planes hung the card under -nkvo 1 (both models, first decode
+    # graph), while the size-keyed scratch buffers do not. The shipped form must
+    # stay green here; a red arm means someone reintroduced the extra buffer.
+    bench d6_1b_kvo1_on  GGML_GAUDI_D6=1 -- -m $M1 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1 $LM
+    canary "after 1B -nkvo 1 d6 on"
+    bench d6_1b_kvo1_off GGML_GAUDI_D6=0 -- -m $M1 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1 $LM
+    ;;
 det)
     echo "=== card MUL_MAT op gate ==="
     ./test-backend-ops -b GAUDI0 -o MUL_MAT 2>&1 \
@@ -151,7 +160,7 @@ gates)
     "$0" text || true
     ;;
 *)
-    echo "unknown stage '$stage' (smoke|prof1b|prof27|census|ab|abq4|b27|det|text|gates)"; exit 1 ;;
+    echo "unknown stage '$stage' (smoke|prof1b|prof27|census|ab|abq4|b27|d6kvo1|det|text|gates)"; exit 1 ;;
 esac
 
 echo "### h30 probe stage '$stage' done"
