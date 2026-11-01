@@ -58,17 +58,20 @@ A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1 $LM"
 A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1 $LM"
 MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 # token-generation correctness arms.
-# The CPU reference does NOT use `-ngl 0`: that arm wedged the card host in
-# h28 (it materialises the model in host memory). `GGML_GAUDI_CLAIM_OFF` was
-# the next attempt and crashed in common_fit_params during model load with
-# every op unclaimed; `-dev CPU` pins the device list instead, so the same
-# binary loads the same weights with only the CPU backend present.
+# The CPU reference is `-ngl 0` WITH a hard virtual-memory cap. h28 wedged the
+# host with a bare `-ngl 0` run (it materialises the model in host memory, and
+# failed arms had left llama-cli processes behind); the cap makes an
+# over-budget run die on its own instead of touching the host's free memory.
+# `GGML_GAUDI_CLAIM_OFF` (the first attempt) crashed in common_fit_params with
+# every op unclaimed, and `-dev CPU` is rejected: only GAUDI0 is registered.
 # NB llama-cli's `-nkvo` is a BOOLEAN flag: `-nkvo 0` makes "0" a positional
 # argument and the run then prints no generation at all (h28 lost a stage to
 # this; p1_race uses the bare form for exactly this reason).
 CPU_OFF="MUL_MAT,RMS_NORM,SWIGLU,MUL,ROPE,FLASH_ATTN_EXT,ADD,SET_ROWS,GET_ROWS,SCALE,CPY,SILU,SIGMOID,SOFTPLUS,GATED_DELTA_NET,CONCAT,SSM_CONV"
 A1_T="-m $M1 -ngl 99 $LM"
 AK_T="-m $MQ4K -ngl 99 $LM"
+A1_CPU="-m $M1 -ngl 0"
+AK_CPU="-m $MQ4K -ngl 0"
 A27_T="-m $M27 -ngl 99 -nkvo -c 512 -b 64 -ub 64 $LM"
 
 # host memory, before and after every arm. The 14 GB card host serves a
@@ -111,6 +114,12 @@ check() { # tag ref_out cand_out
         echo "  $1: DIFF"
         diff "$2" "$3" | head -12 | sed 's/^/  /'
     fi
+}
+
+# CPU-reference wrapper: 6 GB of virtual address space, so a runaway
+# materialisation fails in the process instead of on the host.
+gen_cpu() {
+    ( ulimit -v 6291456 2>/dev/null || true; gen "$@" )
 }
 
 # greps its own output, so it must FAIL LOUDLY: h27 lost three card runs to a
@@ -276,13 +285,13 @@ text)
     #       unchanged; plus the text is printed to be read.
     echo "=== 1B Q8_0: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1b_dev.txt -- $A1_T
-    gen /tmp/t_1b_cpu.txt -- $A1_T -dev CPU
+    gen_cpu /tmp/t_1b_cpu.txt -- $A1_CPU
     check "1B Q8_0 device vs CPU" /tmp/t_1b_cpu.txt /tmp/t_1b_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1b_dev.txt
 
     echo "=== 1B Q4_K_M: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1bk_dev.txt -- $AK_T
-    gen /tmp/t_1bk_cpu.txt -- $AK_T -dev CPU
+    gen_cpu /tmp/t_1bk_cpu.txt -- $AK_CPU
     check "1B Q4_K_M device vs CPU" /tmp/t_1bk_cpu.txt /tmp/t_1bk_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1bk_dev.txt
 
