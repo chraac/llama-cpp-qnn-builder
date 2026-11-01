@@ -25,7 +25,7 @@
 #   pp32      item 4: the 1B's pp32 image hash (is the arena still quiet after token 1?)
 #   census    item 2 input: publish / wait / op chunk counts (1B) + per-arm timing buckets
 #   census27  the same for the 27B, alone in its own stage (16.68 GiB per load)
-#   text      token-generation correctness, 1B Q8_0 + Q4_K_M vs the host CPU (-ngl 0)
+#   text      token-generation correctness, 1B Q8_0 + Q4_K_M vs the CPU backend (claims off)
 #   text27    token-generation correctness, 27B FA vs CPU-tower attention
 #   all       census + text + pp32 (1B only) in one container
 #   all27     census27 + text27 (27B only) — at most four 16.68 GiB loads
@@ -48,14 +48,19 @@ A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2"
 A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1"
 A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1"
 MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
-# token-generation correctness arms (`-ngl 0` is the whole model on the host
-# CPU; the 27B cannot take it — 16.68 GiB against a 14 GB host — so its
-# reference is the same device run with attention on the CPU tower)
-A1_T="-m $M1 -ngl 99 -nkvo 0"
-A1_CPU="-m $M1 -ngl 0"
-AK_T="-m $MQ4K -ngl 99 -nkvo 0"
-AK_CPU="-m $MQ4K -ngl 0"
-A27_T="-m $M27 -ngl 99 -nkvo 1 -c 512 -b 64 -ub 64"
+# token-generation correctness arms.
+# The CPU reference does NOT use `-ngl 0`: that arm wedged the card host in
+# h28 (a llama-cli that ends up in interactive mode with an open stdin, or the
+# -ngl-0 placement path, never returned). Instead every claimed op is rejected
+# through the backend's own bisect knob, so the same binary runs the same
+# weights on the CPU backend with the Gaudi backend still registered.
+# NB llama-cli's `-nkvo` is a BOOLEAN flag: `-nkvo 0` makes "0" a positional
+# argument and the run then prints no generation at all (h28 lost a stage to
+# this; p1_race uses the bare form for exactly this reason).
+CPU_OFF="MUL_MAT,RMS_NORM,SWIGLU,MUL,ROPE,FLASH_ATTN_EXT,ADD,SET_ROWS,GET_ROWS,SCALE,CPY,SILU,SIGMOID,SOFTPLUS,GATED_DELTA_NET,CONCAT,SSM_CONV"
+A1_T="-m $M1 -ngl 99"
+AK_T="-m $MQ4K -ngl 99"
+A27_T="-m $M27 -ngl 99 -nkvo -c 512 -b 64 -ub 64"
 
 # host memory, before and after every arm. The 14 GB card host serves a
 # 16.68 GiB 27B mmap out of page cache, so a handful of back-to-back 27B loads
@@ -65,6 +70,38 @@ A27_T="-m $M27 -ngl 99 -nkvo 1 -c 512 -b 64 -ub 64"
 mem() { # tag
     free -m | awk -v t="$1" '/^Mem:/  {printf "--- mem %s: used %d MB, avail %d MB, cached %d MB ---\n", t, $3, $7, $6}
                              /^Swap:/ {printf "--- swap %s: used %d MB ---\n", t, $3}'
+}
+
+# greedy 16-token generation for the correctness stages. Written once, before
+# the case: the first version had a copy per stage and they drifted.
+#   gen <outfile> [ENV=VAL ...] -- llama-cli args
+gen() {
+    local _out="$1"; shift
+    local -a _e=()
+    while [ "$1" != "--" ]; do _e+=("$1"); shift; done
+    shift
+    env "${_e[@]}" timeout 300 ./llama-cli "$@" -p France -n 16 --temp 0 -st \
+        </dev/null > "$_out.log" 2>&1
+    sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
+        | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France' > "$_out"
+    # a "-ngl 0" arm that still shows the batch launcher initialising did NOT
+    # run on the CPU, and its text proves nothing about the device
+    if grep -q "ggml-gaudi: batch mode" "$_out.log" 2>/dev/null; then
+        echo "  note: $_out engaged the GAUDI backend"
+    fi
+    if [ ! -s "$_out" ]; then
+        echo "!! EMPTY GENERATION ($_out) — last 12 lines of its log:"
+        tail -12 "$_out.log" | sed 's/^/  ! /'
+        return 1
+    fi
+}
+check() { # tag ref_out cand_out
+    if diff -q "$2" "$3" >/dev/null 2>&1; then
+        echo "  $1: MATCH (byte-identical)"
+    else
+        echo "  $1: DIFF"
+        diff "$2" "$3" | head -12 | sed 's/^/  /'
+    fi
 }
 
 # greps its own output, so it must FAIL LOUDLY: h27 lost three card runs to a
@@ -251,42 +288,15 @@ text)
     #       the same device run with attention on the CPU tower
     #       (GGML_GAUDI_ATTN=0), i.e. everything but the fused FA kernel is
     #       unchanged; plus the text is printed to be read.
-    gen() { # outfile [ENV=VAL ...] -- llama-cli args
-        local _out="$1"; shift
-        local -a _e=()
-        while [ "$1" != "--" ]; do _e+=("$1"); shift; done
-        shift
-        env "${_e[@]}" ./llama-cli "$@" -p France -n 16 --temp 0 -st > "$_out.log" 2>&1
-        sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
-            | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France' > "$_out"
-        # a "-ngl 0" arm that still shows the batch launcher initialising did
-        # NOT run on the CPU, and its text proves nothing about the device
-        if grep -q "ggml-gaudi: batch mode" "$_out.log" 2>/dev/null; then
-            echo "  note: $_out engaged the GAUDI backend"
-        fi
-        if [ ! -s "$_out" ]; then
-            echo "!! EMPTY GENERATION ($_out) — the run failed, see $_out.log"
-            return 1
-        fi
-    }
-    check() { # tag ref_out cand_out
-        if diff -q "$2" "$3" >/dev/null 2>&1; then
-            echo "  $1: MATCH (byte-identical, $(wc -l < "$3") lines)"
-        else
-            echo "  $1: DIFF"
-            diff "$2" "$3" | head -12
-        fi
-    }
-
-    echo "=== 1B Q8_0: device vs CPU (-ngl 0) ==="
+    echo "=== 1B Q8_0: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1b_dev.txt -- $A1_T
-    gen /tmp/t_1b_cpu.txt -- $A1_CPU
+    gen /tmp/t_1b_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $A1_T
     check "1B Q8_0 device vs CPU" /tmp/t_1b_cpu.txt /tmp/t_1b_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1b_dev.txt
 
-    echo "=== 1B Q4_K_M: device vs CPU (-ngl 0) ==="
+    echo "=== 1B Q4_K_M: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1bk_dev.txt -- $AK_T
-    gen /tmp/t_1bk_cpu.txt -- $AK_CPU
+    gen /tmp/t_1bk_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $AK_T
     check "1B Q4_K_M device vs CPU" /tmp/t_1bk_cpu.txt /tmp/t_1bk_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1bk_dev.txt
 
@@ -294,26 +304,6 @@ text)
 text27)
     # the 27B's token-generation check, its own stage (its two llama-cli runs
     # are two more 16.68 GiB loads; see census27)
-    gen() { # outfile [ENV=VAL ...] -- llama-cli args
-        local _out="$1"; shift
-        local -a _e=()
-        while [ "$1" != "--" ]; do _e+=("$1"); shift; done
-        shift
-        env "${_e[@]}" ./llama-cli "$@" -p France -n 16 --temp 0 -st > "$_out.log" 2>&1
-        sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
-            | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France' > "$_out"
-        if [ ! -s "$_out" ]; then
-            echo "!! EMPTY GENERATION ($_out) — the run failed, see $_out.log"
-            return 1
-        fi
-    }
-    check() {
-        if diff -q "$2" "$3" >/dev/null 2>&1; then
-            echo "  $1: MATCH (byte-identical)"
-        else
-            echo "  $1: DIFF"; diff "$2" "$3" | head -12
-        fi
-    }
     mem "before 27B text"
     echo "=== 27B Q4_K_P: device FA vs CPU-tower attention (same weights) ==="
     gen /tmp/t_27b_dev.txt -- $A27_T
