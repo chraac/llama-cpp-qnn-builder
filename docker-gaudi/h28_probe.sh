@@ -23,6 +23,19 @@
 #   core      1B + 27B, pp32/tg16: shipped vs NOSPIN vs NOORDER (the decisive table)
 #   arenaoff  Probe B (BATCH_PUB=kernel) and Probe C (NOSPIN) with IMG_ARENA=0
 #   pp32      item 4: the 1B's pp32 image hash (is the arena still quiet after token 1?)
+#   census    item 2 input: publish / wait / op chunk counts (1B) + per-arm timing buckets
+#   census27  the same for the 27B, alone in its own stage (16.68 GiB per load)
+#   text      token-generation correctness, 1B Q8_0 + Q4_K_M vs the host CPU (-ngl 0)
+#   text27    token-generation correctness, 27B FA vs CPU-tower attention
+#   all       census + text + pp32 (1B only) in one container
+#   all27     census27 + text27 (27B only) — at most four 16.68 GiB loads
+#   gate      the session gates: card MUL_MAT, the three e2e baselines, determinism
+#
+# MEMORY: the card host has 14 GB and serves the 27B out of page cache. Four
+# back-to-back 27B loads wedged it in h28 (the host keeps answering ping while
+# sshd cannot finish a banner exchange; only a reboot clears it). `mem` prints
+# MemAvailable before/after every arm — watch it shrink, and split the 27B
+# arms across invocations rather than stacking them.
 cd /mnt/build_gaudi || exit 1
 export LD_LIBRARY_PATH=/mnt/build_gaudi:$LD_LIBRARY_PATH
 export GGML_GAUDI_LAUNCH=hlthunk
@@ -34,6 +47,25 @@ A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 3"
 A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2"
 A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1"
 A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1"
+MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
+# token-generation correctness arms (`-ngl 0` is the whole model on the host
+# CPU; the 27B cannot take it — 16.68 GiB against a 14 GB host — so its
+# reference is the same device run with attention on the CPU tower)
+A1_T="-m $M1 -ngl 99 -nkvo 0"
+A1_CPU="-m $M1 -ngl 0"
+AK_T="-m $MQ4K -ngl 99 -nkvo 0"
+AK_CPU="-m $MQ4K -ngl 0"
+A27_T="-m $M27 -ngl 99 -nkvo 1 -c 512 -b 64 -ub 64"
+
+# host memory, before and after every arm. The 14 GB card host serves a
+# 16.68 GiB 27B mmap out of page cache, so a handful of back-to-back 27B loads
+# wedges it (h26/h27 recorded it; h28 reproduced it — the host keeps answering
+# ping while sshd cannot complete a banner exchange, and only a reboot clears
+# it). Loud on purpose: a shrinking MemAvailable is the warning shot.
+mem() { # tag
+    free -m | awk -v t="$1" '/^Mem:/  {printf "--- mem %s: used %d MB, avail %d MB, cached %d MB ---\n", t, $3, $7, $6}
+                             /^Swap:/ {printf "--- swap %s: used %d MB ---\n", t, $3}'
+}
 
 # greps its own output, so it must FAIL LOUDLY: h27 lost three card runs to a
 # script whose grep swallowed the error line
@@ -43,17 +75,23 @@ bench() { # tag [VAR=VAL ...] -- llama-bench args
     while [ "$1" != "--" ]; do envs+=("$1"); shift; done
     shift
     echo "=== $tag ==="
+    mem "before $tag"
     local log="/tmp/h28_$tag.log"
     if ! env "${envs[@]}" ./llama-bench "$@" >"$log" 2>&1; then
         echo "!! $tag exited nonzero — last 20 lines:"
         tail -20 "$log"
         return 1
     fi
-    if ! grep -E '\| (pp32|tg16) ' "$log"; then
-        echo "!! $tag printed no pp32/tg16 row — last 25 lines:"
+    # NB the row is `| <model> | ... |      pp32 |  641.71 ± ... |` — a pattern
+    # anchored on "| pp32 " matches nothing and silently turns every arm into
+    # a "no rows" failure (h28 core run: the data was fine, the grep was not).
+    if ! grep -E '\| +(pp[0-9]+|tg[0-9]+) +\| +[0-9]' "$log"; then
+        echo "!! $tag printed no pp/tg row — last 25 lines:"
         tail -25 "$log"
+        mem "after $tag (FAILED)"
         return 1
     fi
+    mem "after $tag"
 }
 
 # a live-device check between arms: a dead device fails the alloc inside the
@@ -119,7 +157,7 @@ pp32)
     echo "=== 1B pp32 image hash ==="
     if GGML_GAUDI_IMG_HASH=/tmp/h28_img_1b_pp32.csv ./llama-bench -m "$M1" -p 32 -n 1 \
             -ngl 99 -nkvo 0 -r 1 >/tmp/h28_pp32.log 2>&1; then
-        grep -E '\| (pp32|tg16) ' /tmp/h28_pp32.log || tail -10 /tmp/h28_pp32.log
+        grep -E '\| +(pp[0-9]+|tg[0-9]+) +\| +[0-9]' /tmp/h28_pp32.log || tail -10 /tmp/h28_pp32.log
     else
         echo "!! pp32 run failed — last 20 lines:"; tail -20 /tmp/h28_pp32.log
     fi
@@ -133,8 +171,165 @@ pp32)
         echo "!! no image-hash rows (GGML_GAUDI_IMG_HASH did not take)"
     fi
     ;;
+gate)
+    # session gates (the probe knobs are default-off, so these must not move)
+    echo "=== card MUL_MAT op gate ==="
+    ./test-backend-ops -b GAUDI0 -o MUL_MAT 2>&1 \
+        | grep -E "Backend |tests passed|backends passed|Skipping" | head -8
+    bench gate_1B_q8_0 -- $A1
+    bench gate_1B_q4_k_m -- -m models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf \
+        -p 32 -n 16 -ngl 99 -nkvo 0 -r 3
+    bench gate_27B -- $A27
+    echo "=== 1B Q8_0 determinism, 8 runs ==="
+    P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64 ./p1_race.sh
+    echo "=== 27B Q4_K_P determinism, 8 runs ==="
+    P1_MODEL=$M27 P1_RUNS=8 P1_TOK=16 ./p1_race.sh -nkvo -c 512 -b 64 -ub 64
+    ;;
+census)
+    # h28 item 2 input: how many chunks a pass is made of, and how many of them
+    # are the ordering carrier. A carrier redesign (fewer publish/wait chunks)
+    # is only worth what this ratio says.
+    # 1B only: the 27B arms live in `census27` because each one is a 16.68 GiB
+    # load on a 14 GB host, and a stage that stacks four of them wedges it.
+    for tag_args in "1B_pp|-m $M1 -p 32 -n 0 -ngl 99 -nkvo 0 -r 1" \
+                    "1B_tg|-m $M1 -p 1 -n 16 -ngl 99 -nkvo 0 -r 1"; do
+        tag="${tag_args%%|*}"
+        args="${tag_args#*|}"
+        echo "=== census $tag ==="
+        if GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench $args >"/tmp/h28_census_$tag.log" 2>&1; then
+            grep -E "chunks:|graphs deferred" "/tmp/h28_census_$tag.log" || {
+                echo "!! no census line — last 15 lines:"; tail -15 "/tmp/h28_census_$tag.log"; }
+        else
+            echo "!! census $tag failed — last 20 lines:"; tail -20 "/tmp/h28_census_$tag.log"
+        fi
+    done
+    # and the same counters per carrier arm on one shape, so the decomposition
+    # can be read against WHERE the time went (wait bucket = device + queueing)
+    for arm in shipped nospin noorder; do
+        case "$arm" in
+            shipped) extra=() ;;
+            nospin)  extra=(GGML_GAUDI_ORDER_NOSPIN=1) ;;
+            noorder) extra=(GGML_GAUDI_BATCH_NOORDER=1) ;;
+        esac
+        echo "=== timing 1B tg16 $arm ==="
+        if env "${extra[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench -m "$M1" -p 1 -n 16 \
+                -ngl 99 -nkvo 0 -r 1 >"/tmp/h28_t_$arm.log" 2>&1; then
+            grep -E "\[gaudi-timing\]" "/tmp/h28_t_$arm.log" \
+                || { echo "!! no timing line — tail:"; tail -12 "/tmp/h28_t_$arm.log"; }
+        else
+            echo "!! timing $arm failed — last 15 lines:"; tail -15 "/tmp/h28_t_$arm.log"
+        fi
+    done
+    ;;
+census27)
+    # the 27B's census, alone in its own stage: two 16.68 GiB loads on a 14 GB
+    # host is the per-invocation ceiling (four stacked loads wedged it in h28)
+    for tag_args in "27B_pp|-m $M27 -p 32 -n 0 -ngl 99 -nkvo 1 -r 1" \
+                    "27B_tg|-m $M27 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1"; do
+        tag="${tag_args%%|*}"
+        args="${tag_args#*|}"
+        echo "=== census $tag ==="
+        mem "before $tag"
+        if GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench $args >"/tmp/h28_census_$tag.log" 2>&1; then
+            grep -E "chunks:|graphs deferred" "/tmp/h28_census_$tag.log" || {
+                echo "!! no census line — last 15 lines:"; tail -15 "/tmp/h28_census_$tag.log"; }
+        else
+            echo "!! census $tag failed — last 20 lines:"; tail -20 "/tmp/h28_census_$tag.log"
+        fi
+        mem "after $tag"
+    done
+    ;;
+text)
+    # Token-generation correctness, per model. Greedy, temp 0, same prompt.
+    #   1B: device (default) vs -ngl 0 (whole model on the host CPU) — the
+    #       strongest check available, and the models are 1.22 GiB so the CPU
+    #       arm fits on the 14 GB card host.
+    #   27B: cannot run on the CPU (16.68 GiB of weights), so the reference is
+    #       the same device run with attention on the CPU tower
+    #       (GGML_GAUDI_ATTN=0), i.e. everything but the fused FA kernel is
+    #       unchanged; plus the text is printed to be read.
+    gen() { # outfile [ENV=VAL ...] -- llama-cli args
+        local _out="$1"; shift
+        local -a _e=()
+        while [ "$1" != "--" ]; do _e+=("$1"); shift; done
+        shift
+        env "${_e[@]}" ./llama-cli "$@" -p France -n 16 --temp 0 -st > "$_out.log" 2>&1
+        sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
+            | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France' > "$_out"
+        # a "-ngl 0" arm that still shows the batch launcher initialising did
+        # NOT run on the CPU, and its text proves nothing about the device
+        if grep -q "ggml-gaudi: batch mode" "$_out.log" 2>/dev/null; then
+            echo "  note: $_out engaged the GAUDI backend"
+        fi
+        if [ ! -s "$_out" ]; then
+            echo "!! EMPTY GENERATION ($_out) — the run failed, see $_out.log"
+            return 1
+        fi
+    }
+    check() { # tag ref_out cand_out
+        if diff -q "$2" "$3" >/dev/null 2>&1; then
+            echo "  $1: MATCH (byte-identical, $(wc -l < "$3") lines)"
+        else
+            echo "  $1: DIFF"
+            diff "$2" "$3" | head -12
+        fi
+    }
+
+    echo "=== 1B Q8_0: device vs CPU (-ngl 0) ==="
+    gen /tmp/t_1b_dev.txt -- $A1_T
+    gen /tmp/t_1b_cpu.txt -- $A1_CPU
+    check "1B Q8_0 device vs CPU" /tmp/t_1b_cpu.txt /tmp/t_1b_dev.txt
+    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1b_dev.txt
+
+    echo "=== 1B Q4_K_M: device vs CPU (-ngl 0) ==="
+    gen /tmp/t_1bk_dev.txt -- $AK_T
+    gen /tmp/t_1bk_cpu.txt -- $AK_CPU
+    check "1B Q4_K_M device vs CPU" /tmp/t_1bk_cpu.txt /tmp/t_1bk_dev.txt
+    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1bk_dev.txt
+
+    ;;
+text27)
+    # the 27B's token-generation check, its own stage (its two llama-cli runs
+    # are two more 16.68 GiB loads; see census27)
+    gen() { # outfile [ENV=VAL ...] -- llama-cli args
+        local _out="$1"; shift
+        local -a _e=()
+        while [ "$1" != "--" ]; do _e+=("$1"); shift; done
+        shift
+        env "${_e[@]}" ./llama-cli "$@" -p France -n 16 --temp 0 -st > "$_out.log" 2>&1
+        sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
+            | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France' > "$_out"
+        if [ ! -s "$_out" ]; then
+            echo "!! EMPTY GENERATION ($_out) — the run failed, see $_out.log"
+            return 1
+        fi
+    }
+    check() {
+        if diff -q "$2" "$3" >/dev/null 2>&1; then
+            echo "  $1: MATCH (byte-identical)"
+        else
+            echo "  $1: DIFF"; diff "$2" "$3" | head -12
+        fi
+    }
+    mem "before 27B text"
+    echo "=== 27B Q4_K_P: device FA vs CPU-tower attention (same weights) ==="
+    gen /tmp/t_27b_dev.txt -- $A27_T
+    gen /tmp/t_27b_noattn.txt GGML_GAUDI_ATTN=0 -- $A27_T
+    check "27B FA vs CPU-attention" /tmp/t_27b_noattn.txt /tmp/t_27b_dev.txt
+    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_27b_dev.txt
+    mem "after 27B text"
+    ;;
+all)
+    "$0" census || true
+    "$0" text   || true
+    "$0" pp32   || true
+    ;;
+all27)
+    "$0" census27 || true
+    "$0" text27   || true
+    ;;
 *)
-    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32)"
+    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|census27|text|text27|all|all27|gate)"
     exit 1
     ;;
 esac
