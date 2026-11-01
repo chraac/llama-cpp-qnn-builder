@@ -195,6 +195,9 @@ services:
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
+      # S13-B: durable, content-addressed CB arena (default on); =0 restores
+      # the pre-S13-B per-pass image — the same-binary A/B seam
+      GGML_GAUDI_IMG_ARENA: ${GGML_GAUDI_IMG_ARENA:-}
       # S13 probe: hash each batched pass image to <path> (pass,bytes,hash)
       GGML_GAUDI_IMG_HASH: ${GGML_GAUDI_IMG_HASH:-}
       # S13 probe: dump pass images in a range to <dir> (img_<pass>.bin)
