@@ -123,15 +123,26 @@ det)
     P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64 ./p1_race.sh
     ;;
 text)
-    echo "=== 1B Q8_0: device (behalf) vs CPU backend ==="
-    gen /tmp/t_h29_1b_dev.txt -- -m $M1 -ngl 99 $LM
-    gen_cpu /tmp/t_h29_1b_cpu.txt -- -m $M1 -ngl 0
-    check "1B Q8_0 device vs CPU" /tmp/t_h29_1b_cpu.txt /tmp/t_h29_1b_dev.txt
-    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_h29_1b_dev.txt
-    echo "=== 1B Q4_K_M: device (behalf) vs CPU backend ==="
-    gen /tmp/t_h29_1bk_dev.txt -- -m $MQ4K -ngl 99 $LM
-    gen_cpu /tmp/t_h29_1bk_cpu.txt -- -m $MQ4K -ngl 0
-    check "1B Q4_K_M device vs CPU" /tmp/t_h29_1bk_cpu.txt /tmp/t_h29_1bk_dev.txt
+    # The reference CPU run CANNOT be `-ngl 0` on this build: even with every
+    # layer off the device, the graph allocator asks for an 8 600 MiB "GAUDI
+    # Host" compute buffer for a 1.22 GiB model ("allocating 8600.02 MiB:
+    # malloc failed", h28/h29) — that is h30 item 3's bug. The reference that
+    # works is the CI stub: the same ggml graph, reference CPU math, no device
+    # kernels. `h29_probe.sh` runs it in-container; `run_device.sh --stub`
+    # reaches the same thing from outside.
+    # NB the launcher must go back to AUTO: this script exports
+    # GGML_GAUDI_LAUNCH=hlthunk for the device arms, and a stub lib behind the
+    # hlthunk launcher produces "GGGG…" (measured). `run_device.sh --stub`
+    # gets this for free because it only injects hlthunk on the device path.
+    STUB="GGML_GAUDI_FAKE=/mnt/build_gaudi/libggml-gaudi-stub.so GGML_GAUDI_STUB_COMPUTE=1 GGML_GAUDI_LAUNCH=auto"
+    for pair in "1b|$M1|Q8_0" "1bk|$MQ4K|Q4_K_M"; do
+        k="${pair%%|*}"; rest="${pair#*|}"; mod="${rest%%|*}"; name="${rest#*|}"
+        echo "=== 1B $name: device (behalf) vs stub reference ==="
+        gen "/tmp/t_h29_${k}_dev.txt" -- -m "$mod" -ngl 99 $LM
+        gen "/tmp/t_h29_${k}_stub.txt" $STUB -- -m "$mod" -ngl 99 $LM
+        check "1B $name device vs stub" "/tmp/t_h29_${k}_stub.txt" "/tmp/t_h29_${k}_dev.txt"
+        echo "  --- device text ---"; sed 's/^/  | /' "/tmp/t_h29_${k}_dev.txt" 2>/dev/null
+    done
     ;;
 b27)
     # one 27B load per invocation (15.7 GiB on a 14 GB host)
