@@ -32,8 +32,8 @@
 # MEMORY: the card host has 14 GB and the 27B Q4_K_P is 16.68 GiB. FOUR
 # back-to-back loads of it wedged the host twice in h28 (it keeps answering
 # ping while sshd cannot finish a banner exchange; only a reboot clears it).
-# DECISION (h28, end of session): the 27B Q4_K_P arms are RETIRED here — the
-# stages below no longer run them. `core` and `arenaoff` still contain the
+# DECISION (h28, end of session): the 27B is measured with the **Q4_0** GGUF
+# (Qwen3.8-27B-q4.gguf); the 16.68 GiB Q4_K_P file is retired here. `core` and `arenaoff` still contain the
 # h28 probe arms for the record; they load the 16.68 GiB model, so re-running
 # one needs a freshly booted host and nothing else in flight. `mem` prints
 # MemAvailable before/after every arm — watch it shrink.
@@ -43,7 +43,7 @@ export GGML_GAUDI_LAUNCH=hlthunk
 export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 
 M1=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
-M27=models/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf
+M27=models/Qwen3.8-27B-q4.gguf
 # LOAD MODE: `-lm auto` (the default) resolves to NONE because the Gaudi
 # backend reports mmap_support=false, so the loader streams the whole GGUF
 # through host memory and leaves it in page cache (16.68 GiB on a 14 GB
@@ -305,8 +305,49 @@ loadmode)
         mem "after $m"
     done
     ;;
+census27)
+    # the 27B Q4_0's census, alone in its own stage: keep the per-invocation
+    # 27B load count low (stacking them wedged the host in h28)
+    for tag_args in "27B_pp|-m $M27 -p 32 -n 0 -ngl 99 -nkvo 1 -r 1" \
+                    "27B_tg|-m $M27 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1"; do
+        tag="${tag_args%%|*}"
+        args="${tag_args#*|}"
+        echo "=== census $tag ==="
+        mem "before $tag"
+        if GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench $args >"/tmp/h28_census_$tag.log" 2>&1; then
+            grep -E "chunks:|graphs deferred" "/tmp/h28_census_$tag.log" || {
+                echo "!! no census line — last 15 lines:"; tail -15 "/tmp/h28_census_$tag.log"; }
+        else
+            echo "!! census $tag failed — last 20 lines:"; tail -20 "/tmp/h28_census_$tag.log"
+        fi
+        mem "after $tag"
+    done
+    ;;
+
+text27)
+    # the 27B Q4_0's token-generation check, its own stage (its two llama-cli
+    # runs are two more full-model loads; see census27)
+    mem "before 27B text"
+    echo "=== 27B Q4_0: device FA vs CPU-tower attention (same weights) ==="
+    gen /tmp/t_27b_dev.txt -- $A27_T
+    gen /tmp/t_27b_noattn.txt GGML_GAUDI_ATTN=0 -- $A27_T
+    check "27B FA vs CPU-attention" /tmp/t_27b_noattn.txt /tmp/t_27b_dev.txt
+    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_27b_dev.txt
+    mem "after 27B text"
+    ;;
+
+gate27)
+    bench gate_27B -- $A27
+    echo "=== 27B Q4_0 determinism, 8 runs ==="
+    P1_MODEL=$M27 P1_RUNS=8 P1_TOK=16 ./p1_race.sh -nkvo -c 512 -b 64 -ub 64
+    ;;
+
+all27)
+    "$0" census27 || true
+    "$0" text27   || true
+    ;;
 *)
-    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|text|all|loadmode|gate)"
+    echo "unknown stage '$stage' (smoke|core|arenaoff|pp32|census|census27|text|text27|all|all27|loadmode|gate|gate27)"
     exit 1
     ;;
 esac
