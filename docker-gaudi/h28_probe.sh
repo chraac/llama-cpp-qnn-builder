@@ -59,10 +59,10 @@ A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1 $LM"
 MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 # token-generation correctness arms.
 # The CPU reference does NOT use `-ngl 0`: that arm wedged the card host in
-# h28 (a llama-cli that ends up in interactive mode with an open stdin, or the
-# -ngl-0 placement path, never returned). Instead every claimed op is rejected
-# through the backend's own bisect knob, so the same binary runs the same
-# weights on the CPU backend with the Gaudi backend still registered.
+# h28 (it materialises the model in host memory). `GGML_GAUDI_CLAIM_OFF` was
+# the next attempt and crashed in common_fit_params during model load with
+# every op unclaimed; `-dev CPU` pins the device list instead, so the same
+# binary loads the same weights with only the CPU backend present.
 # NB llama-cli's `-nkvo` is a BOOLEAN flag: `-nkvo 0` makes "0" a positional
 # argument and the run then prints no generation at all (h28 lost a stage to
 # this; p1_race uses the bare form for exactly this reason).
@@ -276,13 +276,13 @@ text)
     #       unchanged; plus the text is printed to be read.
     echo "=== 1B Q8_0: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1b_dev.txt -- $A1_T
-    gen /tmp/t_1b_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $A1_T
+    gen /tmp/t_1b_cpu.txt -- $A1_T -dev CPU
     check "1B Q8_0 device vs CPU" /tmp/t_1b_cpu.txt /tmp/t_1b_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1b_dev.txt
 
     echo "=== 1B Q4_K_M: device vs CPU backend (all claims off) ==="
     gen /tmp/t_1bk_dev.txt -- $AK_T
-    gen /tmp/t_1bk_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $AK_T
+    gen /tmp/t_1bk_cpu.txt -- $AK_T -dev CPU
     check "1B Q4_K_M device vs CPU" /tmp/t_1bk_cpu.txt /tmp/t_1bk_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1bk_dev.txt
 
