@@ -23,6 +23,8 @@ services:
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
+      # S20: a graph's last pass stays in flight across the graph boundary
+      GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
@@ -275,9 +277,6 @@ services:
       # S13 item 2: overlap the host with the device across batch passes
       # (=0 restores submit-then-wait; the A/B for the overlap)
       GGML_GAUDI_BATCH_PIPE: ${GGML_GAUDI_BATCH_PIPE:-}
-      # S20: the same overlap across graph_compute boundaries (=0 = drain at
-      # every graph; the A/B seam)
-      GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
       # K2 probe: select an alternate Q4_0 lanes kernel (e.g.
