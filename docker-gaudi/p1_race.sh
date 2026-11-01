@@ -17,11 +17,33 @@ M=${P1_MODEL:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf}
 N=${P1_RUNS:-8}
 TOK=${P1_TOK:-64}
 
+# The determinism gate must also prove the *hardware*: the mock launcher
+# CPU-computes to the same text, so 8/8 identical says nothing about the Gaudi2.
+# Unless the caller is deliberately on the stub (GGML_GAUDI_FAKE), a missing
+# device aborts the run (GGML_GAUDI_REQUIRE_DEVICE) and the attestation below
+# fails the gate.
+if [ -z "${GGML_GAUDI_FAKE:-}" ]; then
+    export GGML_GAUDI_REQUIRE_DEVICE=1
+fi
+P1_RAW=${P1_RAW:-/tmp/p1_race_raw.$$.log}
+
 # generation text only: drop the perf summary, timings and blank lines
 gen() {
     ./llama-cli -m "$M" -p France -n "$TOK" -ngl 99 --temp 0 -st "$@" 2>&1 |
+        tee "$P1_RAW" |
         sed -n '/^> France$/,/^Exiting/p' |
         grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France'
+}
+
+attest() { # raw llama-cli log -> the Gaudi2 really ran it
+    local rc=0
+    if ! grep -q '\[gaudi-device\] hlthunk launcher: card' "$1"; then
+        echo "  !! NO DEVICE ATTESTATION (no hlthunk launcher line)" >&2; rc=1
+    fi
+    if grep -q '\[gaudi-device\] MOCK launcher' "$1"; then
+        echo "  !! RAN ON THE CPU MOCK -- not a Gaudi2 run" >&2; rc=1
+    fi
+    return $rc
 }
 
 echo "=== config: ATTN=${GGML_GAUDI_ATTN:-0} BATCH=${GGML_GAUDI_BATCH:-default} SPLITK=${GGML_GAUDI_SPLITK:-default} args=$* ==="
@@ -34,6 +56,7 @@ for i in $(seq 1 "$N"); do
         echo "determinism: FAIL (no text; see the load/launch errors above)" >&2
         exit 1
     fi
+    attest "$P1_RAW" || { echo "determinism: FAIL (not on the Gaudi2)" >&2; exit 1; }
     h=$(printf '%s' "$txt" | sha256sum | cut -c1-16)
     echo "run $i: $h"
     if [ -z "$first" ]; then

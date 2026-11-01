@@ -13,10 +13,17 @@
 #   det      1B determinism 8 runs + card MUL_MAT op gate
 #   text     1B device text vs the stub reference (16 tokens)
 #   gates    det + text
+#   device   attestation: the run really executed on the Gaudi2, not the mock
+#
+# Every device arm runs with GGML_GAUDI_REQUIRE_DEVICE=1, so a missing device
+# aborts instead of measuring the CPU: the mock's CPU path produces *identical*
+# text, and the h30 determinism/text gates pass on it. `text` overrides this
+# per arm (its reference runs are the stub on purpose).
 cd /mnt/build_gaudi || exit 1
 export LD_LIBRARY_PATH=/mnt/build_gaudi:$LD_LIBRARY_PATH
 export GGML_GAUDI_LAUNCH=hlthunk
 export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
+export GGML_GAUDI_REQUIRE_DEVICE=1
 
 M1=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
 MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
@@ -38,6 +45,25 @@ canary() {
         echo "!! CANARY FAILED — last 20 lines:"; tail -20 /tmp/h30_canary.log; return 1
     fi
 }
+attest() { # logfile [bench|cli] -> 0 when the Gaudi2 really ran this process
+    local log="$1" mode="${2:-bench}" rc=0
+    if ! grep -q '\[gaudi-device\] hlthunk launcher: card' "$log"; then
+        echo "  !! NO DEVICE ATTESTATION — the launcher was not the hlthunk one"; rc=1
+    fi
+    if grep -q '\[gaudi-device\] MOCK launcher' "$log"; then
+        echo "  !! RAN ON THE CPU MOCK — this result is not a Gaudi2 result"; rc=1
+    fi
+    # the launch census (LAUNCH_TIMING only): a passing text/determinism gate
+    # proves nothing about the hardware, the mock CPU-computes to the same bits
+    if grep -q '\[gaudi-timing\] --- quantize:' "$log" &&
+       ! grep -qE '\[gaudi-timing\] --- quantize: [1-9]' "$log"; then
+        echo "  !! NO LAUNCH CENSUS — nothing was dispatched to the device"; rc=1
+    fi
+    if [ "$mode" = bench ] && ! grep -qE '\| +GAUDI +\|' "$log"; then
+        echo "  !! llama-bench backend column is not GAUDI"; rc=1
+    fi
+    return $rc
+}
 bench() { # tag [VAR=VAL ...] -- llama-bench args
     local tag="$1"; shift
     local -a envs=()
@@ -52,7 +78,8 @@ bench() { # tag [VAR=VAL ...] -- llama-bench args
     if ! grep -E '\| +(pp[0-9]+|tg[0-9]+) +\| +[0-9]' "$log"; then
         echo "!! $tag printed no pp/tg row — last 25 lines:"; tail -25 "$log"; return 1
     fi
-    grep -E "\[gaudi-timing\] --- (chunks|publish-on-behalf|quantize)" "$log" | sed 's/^/  /'
+    grep -E "\[gaudi-timing\] --- (chunks|publish-on-behalf|quantize|host maps)" "$log" | sed 's/^/  /'
+    attest "$log" || echo "  !! $tag did NOT run on the Gaudi2"
     mem "after $tag"
 }
 gen() { # outfile [ENV=VAL ...] -- llama-cli args
@@ -138,6 +165,24 @@ d6kvo1)
     canary "after 1B -nkvo 1 d6 on"
     bench d6_1b_kvo1_off GGML_GAUDI_D6=0 -- -m $M1 -p 1 -n 16 -ngl 99 -nkvo 1 -r 1 $LM
     ;;
+device)
+    # The correctness verifier for the *hardware*, not the numbers: the mock's
+    # CPU compute is bit-identical to the device, so nothing in the text or the
+    # determinism hash can tell them apart. This stage proves the launcher.
+    echo "=== device attestation (hnsw: require Gaudi2, forbid the mock) ==="
+    if ! GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench -m $M1 -p 8 -n 4 -ngl 99 -nkvo 0 -r 1 $LM             >/tmp/h30_device.log 2>&1; then
+        echo "!! the attestation arm failed (a missing device aborts under REQUIRE_DEVICE):"
+        tail -20 /tmp/h30_device.log | sed 's/^/  ! /'
+        exit 1
+    fi
+    grep -E '\[gaudi-device\]' /tmp/h30_device.log | sed 's/^/  /'
+    grep -E '\[gaudi-timing\] --- (quantize|chunks|host maps)' /tmp/h30_device.log | sed 's/^/  /'
+    if attest /tmp/h30_device.log; then
+        echo "=== device attestation: PASS (hlthunk launcher on the card) ==="
+    else
+        echo "=== device attestation: FAIL ==="; exit 1
+    fi
+    ;;
 det)
     echo "=== card MUL_MAT op gate ==="
     ./test-backend-ops -b GAUDI0 -o MUL_MAT 2>&1 \
@@ -151,7 +196,9 @@ text)
         k="${pair%%|*}"; rest="${pair#*|}"; mod="${rest%%|*}"; name="${rest#*|}"
         echo "=== 1B $name: device vs stub reference ==="
         gen "/tmp/t_h30_${k}_dev.txt" -- -m "$mod" -ngl 99 $LM
+        attest "/tmp/t_h30_${k}_dev.txt.log" cli || echo "  !! 1B $name reference run was NOT on the device"
         gen "/tmp/t_h30_${k}_stub.txt" $STUB -- -m "$mod" -ngl 99 $LM
+        grep -q '\[gaudi-device\] MOCK launcher' "/tmp/t_h30_${k}_stub.txt.log"             || echo "  note: the stub reference did NOT take the mock path (check GGML_GAUDI_FAKE)"
         check "1B $name device vs stub" "/tmp/t_h30_${k}_stub.txt" "/tmp/t_h30_${k}_dev.txt"
     done
     ;;
@@ -160,7 +207,7 @@ gates)
     "$0" text || true
     ;;
 *)
-    echo "unknown stage '$stage' (smoke|prof1b|prof27|census|ab|abq4|b27|d6kvo1|det|text|gates)"; exit 1 ;;
+    echo "unknown stage '$stage' (smoke|prof1b|prof27|census|ab|abq4|b27|d6kvo1|device|det|text|gates)"; exit 1 ;;
 esac
 
 echo "### h30 probe stage '$stage' done"
