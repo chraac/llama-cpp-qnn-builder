@@ -172,16 +172,19 @@ pp32)
     fi
     ;;
 gate)
-    # session gates (the probe knobs are default-off, so these must not move)
+    # session gates, 1B half (the probe knobs are default-off, so these must
+    # not move). The 27B half is gate27: its stage is eight 16.68 GiB loads and
+    # that is the whole per-invocation budget.
     echo "=== card MUL_MAT op gate ==="
     ./test-backend-ops -b GAUDI0 -o MUL_MAT 2>&1 \
         | grep -E "Backend |tests passed|backends passed|Skipping" | head -8
     bench gate_1B_q8_0 -- $A1
-    bench gate_1B_q4_k_m -- -m models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf \
-        -p 32 -n 16 -ngl 99 -nkvo 0 -r 3
-    bench gate_27B -- $A27
+    bench gate_1B_q4_k_m -- -m $MQ4K -p 32 -n 16 -ngl 99 -nkvo 0 -r 3
     echo "=== 1B Q8_0 determinism, 8 runs ==="
     P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64 ./p1_race.sh
+    ;;
+gate27)
+    bench gate_27B -- $A27
     echo "=== 27B Q4_K_P determinism, 8 runs ==="
     P1_MODEL=$M27 P1_RUNS=8 P1_TOK=16 ./p1_race.sh -nkvo -c 512 -b 64 -ub 64
     ;;
