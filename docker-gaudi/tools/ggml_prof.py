@@ -13,9 +13,16 @@ Rows are `kind,name,t0_us,dur_us,a,b,c` (see ggml/src/ggml-gaudi/gaudi-prof.h):
   api    one libhl-thunk call; a/b/c are the call's own arguments
 
 The point of the report is the split the backend cannot see:
-`graph` spans are device-side work, `pass` spans inside them are device BUSY
-time, and everything between two graph spans is host-side llama.cpp
-(scheduler, CPU-side ops, copies between splits, sampler).
+`graph` spans are device-side work, `pass` spans are device BUSY time (submit
+-> the CS wait that retires them), and everything between two graph spans is
+host-side llama.cpp (scheduler, CPU-side ops, copies between splits, sampler).
+
+Since S20 a graph_compute may return with its last pass still in flight, so a
+`pass` span can START inside one graph span and END in the gap after it (or
+before the next one). Passes are therefore attributed to graphs by span
+overlap, and the whole-execution split reports how much of the "gaps" is
+device execution each graph did not contain. To read a profile with no
+deferral at all, take it with GGML_GAUDI_CROSS_GRAPH=0.
 
 Usage:  ggml_prof.py <profile.csv> [--top N] [--last-graphs N]
 
@@ -121,11 +128,23 @@ def main():
         print(f"  {kind:6} {tot / 1e6:10.3f} {n:8d} {pct(tot, window):9.1f}")
     print()
 
-    # the split that matters: device-side graphs vs everything else
+    # the split that matters: device-side graphs vs everything else. A `pass`
+    # span can outlive its graph (S20's deferred wait), so the gap is only
+    # host time for the part no pass covers.
     outside = window - graph_union
+    pass_spans = [(r[2], r[2] + r[3]) for r in rows if r[0] == "pass"]
+    pass_union = union_len(pass_spans)
+    pass_outside = union_len(graph_spans + pass_spans) - graph_union
     print("whole-execution split")
     print(f"  inside GAUDI graph_compute   {graph_union / 1e6:8.3f} s  {pct(graph_union, window):5.1f} %")
     print(f"  host-side llama.cpp + gaps   {outside / 1e6:8.3f} s  {pct(outside, window):5.1f} %")
+    if pass_outside > 0:
+        print(f"    of which device execution outside a graph span {pass_outside / 1e6:.3f} s "
+              f"({pct(pass_outside, outside):.1f} % of the bucket, S20 deferred wait)")
+        print(f"    -> host-only gaps          {(outside - pass_outside) / 1e6:8.3f} s  "
+              f"{pct(outside - pass_outside, window):5.1f} %")
+    if pass_spans:
+        print(f"  device busy (pass spans)     {pass_union / 1e6:8.3f} s  {pct(pass_union, window):5.1f} %")
     if graph_sum > 0 and graph_union > 0:
         print(f"  (graph spans overlap {100.0 * (graph_sum - graph_union) / graph_sum:4.1f} % -- "
               f"nested graph_compute calls)")
@@ -141,8 +160,11 @@ def main():
             g0, g1 = g[2], g[2] + g[3]
             kids = [r for r in rows if g0 <= r[2] <= g1]
             n_ops = sum(1 for r in kids if r[0] == "op")
-            ps = [r for r in kids if r[0] == "pass"]
-            dev = sum(r[3] for r in ps)
+            # overlap, not containment: a deferred pass starts inside its graph
+            # and retires in the gap after it, and attributing it by start time
+            # alone would charge the previous graph's device time to the host
+            ps = [r for r in rows if r[0] == "pass" and r[2] < g1 and r[2] + r[3] > g0]
+            dev = union_len([(r[2], r[2] + r[3]) for r in ps])
             gap = (g0 - prev_end) if prev_end is not None else 0.0
             print(f"  {i:3d} {(g0 - t_start) / 1e6:9.3f} {g[3]:10.1f} {n_ops:5d} {len(ps):7d} "
                   f"{dev:10.1f} {pct(dev, g[3]):6.1f} {gap:8.1f}")
