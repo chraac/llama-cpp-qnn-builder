@@ -25,7 +25,7 @@
 #   pp32      item 4: the 1B's pp32 image hash (is the arena still quiet after token 1?)
 #   census    item 2 input: publish / wait / op chunk counts (1B) + per-arm timing buckets
 #   census27  the same for the 27B, alone in its own stage (16.68 GiB per load)
-#   text      token-generation correctness, 1B Q8_0 + Q4_K_M vs the CPU backend (claims off)
+#   text      token-generation correctness, 1B Q8_0 + 3B Q4_0 vs the CPU backend (claims off)
 #   text27    token-generation correctness, 27B FA vs CPU-tower attention
 #   all       census + text + pp32 (1B only) in one container
 #   all27     census27 + text27 (27B only) — at most four 16.68 GiB loads
@@ -54,7 +54,7 @@ A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 3 $LM"
 A27="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 $LM"
 A1_1="-m $M1 -p 1 -n 1 -ngl 99 -nkvo 0 -r 1 $LM"
 A27_1="-m $M27 -p 32 -n 16 -ngl 99 -nkvo 1 -r 1 $LM"
-MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
+M3B=models/meta-llama_Meta-Llama-3.2-3B-Instruct-Q4_0.gguf
 # token-generation correctness arms.
 # The CPU reference does NOT use `-ngl 0`: that arm wedged the card host in
 # h28 (a llama-cli that ends up in interactive mode with an open stdin, or the
@@ -66,7 +66,7 @@ MQ4K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 # this; p1_race uses the bare form for exactly this reason).
 CPU_OFF="MUL_MAT,RMS_NORM,SWIGLU,MUL,ROPE,FLASH_ATTN_EXT,ADD,SET_ROWS,GET_ROWS,SCALE,CPY,SILU,SIGMOID,SOFTPLUS,GATED_DELTA_NET,CONCAT,SSM_CONV"
 A1_T="-m $M1 -ngl 99 $LM"
-AK_T="-m $MQ4K -ngl 99 $LM"
+AK_T="-m $M3B -ngl 99 $LM"
 A27_T="-m $M27 -ngl 99 -nkvo -c 512 -b 64 -ub 64 $LM"
 
 # host memory, before and after every arm. The 14 GB card host serves a
@@ -223,7 +223,7 @@ gate)
     ./test-backend-ops -b GAUDI0 -o MUL_MAT 2>&1 \
         | grep -E "Backend |tests passed|backends passed|Skipping" | head -8
     bench gate_1B_q8_0 -- $A1
-    bench gate_1B_q4_k_m -- -m $MQ4K -p 32 -n 16 -ngl 99 -nkvo 0 -r 3
+    bench gate_3B_q4_0 -- -m $M3B -p 32 -n 16 -ngl 99 -nkvo 0 -r 3 $LM
     echo "=== 1B Q8_0 determinism, 8 runs ==="
     P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64 ./p1_race.sh
     ;;
@@ -301,11 +301,11 @@ text)
     check "1B Q8_0 device vs CPU" /tmp/t_1b_cpu.txt /tmp/t_1b_dev.txt
     echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1b_dev.txt
 
-    echo "=== 1B Q4_K_M: device vs CPU backend (all claims off) ==="
-    gen /tmp/t_1bk_dev.txt -- $AK_T
-    gen /tmp/t_1bk_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $AK_T
-    check "1B Q4_K_M device vs CPU" /tmp/t_1bk_cpu.txt /tmp/t_1bk_dev.txt
-    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_1bk_dev.txt
+    echo "=== 3B Q4_0: device vs CPU backend (all claims off) ==="
+    gen /tmp/t_3b_dev.txt -- $AK_T
+    gen /tmp/t_3b_cpu.txt GGML_GAUDI_CLAIM_OFF="$CPU_OFF" -- $AK_T
+    check "3B Q4_0 device vs CPU" /tmp/t_3b_cpu.txt /tmp/t_3b_dev.txt
+    echo "  --- device text ---"; sed 's/^/  | /' /tmp/t_3b_dev.txt
 
     ;;
 text27)
