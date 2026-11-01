@@ -198,6 +198,9 @@ services:
       # S13-B: durable, content-addressed CB arena (default on); =0 restores
       # the pre-S13-B per-pass image — the same-binary A/B seam
       GGML_GAUDI_IMG_ARENA: ${GGML_GAUDI_IMG_ARENA:-}
+      # S20: a graph's last pass stays in flight across the graph boundary
+      # (default on); =0 restores drain-at-every-graph_compute — the A/B seam
+      GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # S13 probe: hash each batched pass image to <path> (pass,bytes,hash)
       GGML_GAUDI_IMG_HASH: ${GGML_GAUDI_IMG_HASH:-}
       # S13 probe: dump pass images in a range to <dir> (img_<pass>.bin)
@@ -272,6 +275,9 @@ services:
       # S13 item 2: overlap the host with the device across batch passes
       # (=0 restores submit-then-wait; the A/B for the overlap)
       GGML_GAUDI_BATCH_PIPE: ${GGML_GAUDI_BATCH_PIPE:-}
+      # S20: the same overlap across graph_compute boundaries (=0 = drain at
+      # every graph; the A/B seam)
+      GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
       # K2 probe: select an alternate Q4_0 lanes kernel (e.g.
