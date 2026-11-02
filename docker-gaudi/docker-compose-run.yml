@@ -21,6 +21,9 @@ services:
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
+      GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
+      GGML_GAUDI_ARENA_VERIFY: ${GGML_GAUDI_ARENA_VERIFY:-}
+      GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
@@ -95,6 +98,9 @@ services:
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
+      GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
+      GGML_GAUDI_ARENA_VERIFY: ${GGML_GAUDI_ARENA_VERIFY:-}
+      GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
