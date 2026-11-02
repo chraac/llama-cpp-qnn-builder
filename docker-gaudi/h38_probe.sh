@@ -234,9 +234,9 @@ do_final() {
     attest /tmp/h38_f_gate.log || true
     cp /tmp/h38_f_gate.log "$OUT/h38_f_gate.$REV.log" 2>/dev/null || true
     echo "=== determinism (default) ==="
-    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64         ./p1_race.sh | grep -E "^run |determinism:"
+    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64         ./p1_race.sh -c 512 | grep -E "^run |determinism:"
     echo "=== determinism (27B, D4_Q4=1) ==="
-    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M27 P1_RUNS=8 P1_TOK=32         GGML_GAUDI_D4_Q4=1 ./p1_race.sh | grep -E "^run |determinism:"
+    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M27 P1_RUNS=8 P1_TOK=32         GGML_GAUDI_D4_Q4=1 ./p1_race.sh -nkvo -c 512 | grep -E "^run |determinism:"
 }
 
 # the D4-Q4_0 pair's end-to-end gate: 16-token greedy, fused vs two-launch,
@@ -247,6 +247,15 @@ do_d4text() {
     gen /tmp/h38_d4t_on.txt GGML_GAUDI_D4_Q4=1 -- -m $M27 -c 512 -n 16 -ngl 99 -nkvo $LM
     check "pair on/off text" /tmp/h38_d4t_off.txt /tmp/h38_d4t_on.txt
     mem "after d4text"
+}
+
+# determinism only, with -c on every llama-cli (-c is mandatory for the 27B:
+# without it llama.cpp allocates the model's full 262144-token KV in host RAM).
+do_det() {
+    echo "=== determinism 1B Q8_0 (default) ==="
+    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M1 P1_RUNS=8 P1_TOK=64         ./p1_race.sh -c 512 | grep -E "^run |determinism:"
+    echo "=== determinism 27B Q4_0 (D4_Q4=1) ==="
+    env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M27 P1_RUNS=8 P1_TOK=32         GGML_GAUDI_D4_Q4=1 ./p1_race.sh -nkvo -c 512 | grep -E "^run |determinism:"
 }
 
 stage="${1:-smoke}"
@@ -304,6 +313,7 @@ gdnchk)     gdnchk_arm gdnchk 1 ;;
 gdnset)     do_gdnset ;;
 final)      do_final ;;
 d4text)     do_d4text ;;
+det)        do_det ;;
 gdnchkb0)   gdnchk_arm gdnchkb0 1 GGML_GAUDI_BATCH=0 ;;
 gdnchk2)    gdnchk_arm gdnchk2 2 ;;
 gdnfall)    gdnchk_arm gdnfall 1 GGML_GAUDI_CLAIM_OFF=UNARY ;;
