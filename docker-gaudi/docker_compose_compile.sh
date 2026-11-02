@@ -13,6 +13,9 @@
 #   --no-kernels      skip the TPC kernels + sim/CB gtest targets (GAUDI_KERNELS=0)
 #   --repo-dir        llama.cpp checkout to build (default: ../../llama.cpp — the
 #                     gaudi dev repo, NOT this wrapper repo's submodule)
+#   --output          artifact dir (default: ../build_gaudi); a second tree
+#                     (e.g. ../build_gaudi_cpu) keeps a --no-gaudi build from
+#                     overwriting the card build
 #   --targets         cmake --build targets (default: "test-backend-ops llama-cli llama-bench")
 #   --cmake-options   extra cmake defines, e.g. "-DLLAMA_SANITIZE_ADDRESS=on"
 #   --run-tests       after building, run docker_compose_run_test.sh -b CPU
@@ -55,6 +58,10 @@ while (("$#")); do
         ;;
         --repo-dir)
             _llama_cpp_repo_dir="$2"
+            shift 2
+        ;;
+        --output)
+            _llama_cpp_output_dir="$2"
             shift 2
         ;;
         --targets)
