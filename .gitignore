@@ -11,3 +11,4 @@ run_logs
 models
 .scratch-tpc/*
 *.so
+build_h*/*
