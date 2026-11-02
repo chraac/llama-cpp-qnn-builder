@@ -239,6 +239,16 @@ do_final() {
     env -u GGML_GAUDI_LAUNCH_TIMING P1_MODEL=$M27 P1_RUNS=8 P1_TOK=32         GGML_GAUDI_D4_Q4=1 ./p1_race.sh | grep -E "^run |determinism:"
 }
 
+# the D4-Q4_0 pair's end-to-end gate: 16-token greedy, fused vs two-launch,
+# same binary. d4chk is bitwise in-run; this is the text the model produces.
+do_d4text() {
+    mem "before d4text"
+    gen /tmp/h38_d4t_off.txt -- -m $M27 -c 512 -n 16 -ngl 99 -nkvo $LM
+    gen /tmp/h38_d4t_on.txt GGML_GAUDI_D4_Q4=1 -- -m $M27 -c 512 -n 16 -ngl 99 -nkvo $LM
+    check "pair on/off text" /tmp/h38_d4t_off.txt /tmp/h38_d4t_on.txt
+    mem "after d4text"
+}
+
 stage="${1:-smoke}"
 echo "### h38 probe stage: $stage ($(date -u +%Y-%m-%dT%H:%M:%SZ))  rev $REV"
 mkdir -p "$OUT"
@@ -293,6 +303,7 @@ d4chk1b)
 gdnchk)     gdnchk_arm gdnchk 1 ;;
 gdnset)     do_gdnset ;;
 final)      do_final ;;
+d4text)     do_d4text ;;
 gdnchkb0)   gdnchk_arm gdnchkb0 1 GGML_GAUDI_BATCH=0 ;;
 gdnchk2)    gdnchk_arm gdnchk2 2 ;;
 gdnfall)    gdnchk_arm gdnfall 1 GGML_GAUDI_CLAIM_OFF=UNARY ;;
