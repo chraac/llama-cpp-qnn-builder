@@ -169,6 +169,9 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     mkdir -p "$OUTPUT_DIR/kernels" "$OUTPUT_DIR/logs"
     rsync -avcL "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     rsync -avcL "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    # h39: the captured tpc-clang output. The LUT-cache overflow warning is the
+    # only signal for that failure class, and the card probe reads it from here.
+    rsync -avcL "${_kernels_dir}"/*.compile.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     if ls "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
         rsync -avL "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
     fi
