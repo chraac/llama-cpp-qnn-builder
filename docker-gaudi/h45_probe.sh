@@ -9,10 +9,10 @@ export GGML_GAUDI_LAUNCH=hlthunk
 export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 export GGML_GAUDI_REQUIRE_DEVICE=1
 
-perf() { # tag shape
-    local tag="$1" shape="$2"
+perf() { # tag shape [env...]
+    local tag="$1" shape="$2"; shift 2
     echo "=== $tag $shape ==="
-    ./test-backend-ops perf -o MUL_MAT -p "$shape" 2>&1 \
+    env "$@" ./test-backend-ops perf -o MUL_MAT -p "$shape" 2>&1 \
         | grep -E "us/run|samples|alloc failed" | sed 's/^/  /'
 }
 
@@ -33,7 +33,27 @@ arm_baseline() {
     perf q8_0_n512  'type_a=q8_0,type_b=f32,m=4096,n=512,k=14336'
 }
 
+# Item 1 A/B on one binary (rev a597bb0d3): the default walker body vs the
+# pre-K21 body selected by name, bracketed default -> pre_k21 -> default at n=1.
+arm_ab() {
+    local PRE=GGML_GAUDI_Q6K_KERNEL=ggml_gemv_q6_k_lanes_pre_k21
+    # default (walkers)
+    perf q6K_n1_default    'type_a=q6_K,type_b=f32,m=4096,n=1,k=14336'
+    perf q6K_n8_default    'type_a=q6_K,type_b=f32,m=4096,n=8,k=14336'
+    perf q6K_k4096_default 'type_a=q6_K,type_b=f32,m=4096,n=1,k=4096'
+    # pre-K21 body, same binary
+    perf q6K_n1_pre_k21    'type_a=q6_K,type_b=f32,m=4096,n=1,k=14336' "$PRE"
+    perf q6K_n8_pre_k21    'type_a=q6_K,type_b=f32,m=4096,n=8,k=14336' "$PRE"
+    # bracket: default again at n=1
+    perf q6K_n1_default_b  'type_a=q6_K,type_b=f32,m=4096,n=1,k=14336'
+    # controls that must not move
+    perf q4_0_n1           'type_a=q4_0,type_b=f32,m=4096,n=1,k=14336'
+    perf q8_0_n1           'type_a=q8_0,type_b=f32,m=4096,n=1,k=14336'
+    perf q5K_n1            'type_a=q5_K,type_b=f32,m=4096,n=1,k=14336'
+}
+
 case "$1" in
     baseline) arm_baseline ;;
-    *) echo "usage: $0 baseline"; exit 2 ;;
+    ab)       arm_ab ;;
+    *) echo "usage: $0 baseline|ab"; exit 2 ;;
 esac
