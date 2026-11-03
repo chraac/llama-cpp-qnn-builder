@@ -320,6 +320,9 @@ services:
       # K37/K38: the same seam for Q5_K and IQ4_XS (e.g.
       # ggml_gemv_q5_k_tok2_uj4); empty = the shipped 4x4 tile
       GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
+      # K43: q6_K body/tile A/B by kernel name (e.g.
+      # ggml_gemv_q6_k_lanes_pre_k21, ggml_gemv_q6_k_lanes_tok4)
+      GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
       GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
