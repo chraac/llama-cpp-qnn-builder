@@ -52,8 +52,43 @@ arm_ab() {
     perf q5K_n1            'type_a=q5_K,type_b=f32,m=4096,n=1,k=14336'
 }
 
+# K43 item 2: untiled vs 2-column-tiled q6_K on one binary (rev 29e8870a6).
+# The default dispatches the tile for n >= 2; the untiled body is selected by
+# name. n=512 and n=8 are judged against the same-session untiled run that
+# precedes them; n=1 must be identical because the tile is not reached.
+# Order: untiled -> tiled -> untiled (bracket), then the controls.
+arm_item2() {
+    local UNT=GGML_GAUDI_Q6K_KERNEL=ggml_gemv_q6_k_lanes
+    perf q6K_n512_untiled   'type_a=q6_K,type_b=f32,m=4096,n=512,k=14336' "$UNT"
+    perf q6K_n8_untiled     'type_a=q6_K,type_b=f32,m=4096,n=8,k=14336' "$UNT"
+    perf q6K_n1_untiled     'type_a=q6_K,type_b=f32,m=4096,n=1,k=14336' "$UNT"
+    perf q6K_n512_tiled     'type_a=q6_K,type_b=f32,m=4096,n=512,k=14336'
+    perf q6K_n8_tiled       'type_a=q6_K,type_b=f32,m=4096,n=8,k=14336'
+    perf q6K_n1_tiled       'type_a=q6_K,type_b=f32,m=4096,n=1,k=14336'
+    # bracket: untiled again at n=512
+    perf q6K_n512_untiled_b 'type_a=q6_K,type_b=f32,m=4096,n=512,k=14336' "$UNT"
+    # controls that must not move
+    perf q4_0_n1            'type_a=q4_0,type_b=f32,m=4096,n=1,k=14336'
+    perf q8_0_n1            'type_a=q8_0,type_b=f32,m=4096,n=1,k=14336'
+    perf q5K_n1             'type_a=q5_K,type_b=f32,m=4096,n=1,k=14336'
+}
+
+# Correctness on the same container: the default (tiled for n >= 2) and the
+# untiled body, full MUL_MAT suite. Target 532/532 each.
+arm_correct() {
+    local UNT=GGML_GAUDI_Q6K_KERNEL=ggml_gemv_q6_k_lanes
+    echo "=== mulmat_default ==="
+    ./test-backend-ops test -o MUL_MAT -b GAUDI0 2>&1 \
+        | grep -E "tests passed|backends passed|FAIL|Error" | tail -6
+    echo "=== mulmat_untiled ==="
+    env "$UNT" ./test-backend-ops test -o MUL_MAT -b GAUDI0 2>&1 \
+        | grep -E "tests passed|backends passed|FAIL|Error" | tail -6
+}
+
 case "$1" in
     baseline) arm_baseline ;;
     ab)       arm_ab ;;
-    *) echo "usage: $0 baseline|ab"; exit 2 ;;
+    item2)    arm_item2 ;;
+    correct)  arm_correct ;;
+    *) echo "usage: $0 baseline|ab|item2|correct"; exit 2 ;;
 esac
