@@ -16,6 +16,24 @@
 #   order     BATCH_NOORDER ceiling, shipped vs =1, 1B -nkvo 0 and 27B -nkvo 1,
 #             llama-bench -p 32 -n 16 -r 2. Incoherent by design: timing only.
 #
+# h50 item 1 (dev f80dd5312): GGML_GAUDI_WAIT_FOLD folds a consumer-side wait
+# program and that queue's next op program into ONE CB (engine-barrier
+# ordering). Arms:
+#   wfcanary  1B only, -p 1 -n 1 shipped vs fold. The merged CB is a new size
+#             class: any CB-fetch/capacity fault or reset here stops the phase
+#             BEFORE a 27B load. Also asserts the census reports folded > 0.
+#   wfall     wfcanary then wf in one container; aborts before any 27B load if
+#             the canary fails.
+#   wf        A/B: 1B Q8_0 -nkvo 0 and 27B Q4_0 -nkvo 1, llama-bench
+#             -p 32 -n 16 -r 2, shipped vs WAIT_FOLD=1 (2 x 27B loads).
+#   wftext    greedy 16 tokens, shipped vs fold, byte-identical: 1B Q8_0,
+#             1B Q4_K_M (device KV) and 27B Q4_0 (2 x 27B loads).
+#   wfclose   MUL_MAT correctness (shipped + fold) then the 27B d4chk pair
+#             with the fold on (1 x 27B load).
+#   wfdet1b   determinism 8 x 64 tok, 1B Q8_0, fold on.
+#   wfdet27a  27B determinism 4 x 64 tok, fold on (half A of the 4+4 rule).
+#   wfdet27b  the same, half B; the two hashes must agree across invocations.
+#
 # Knob semantics (gaudi-launch-hlthunk.cpp):
 #   GGML_GAUDI_IMG_ARENA parses strcmp(v,"0"), so only the literal 0 is off.
 #   GGML_GAUDI_BATCH_NOORDER uses env_on(): empty is OFF, "0" is ON. The
@@ -37,6 +55,7 @@ export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 export GGML_GAUDI_REQUIRE_DEVICE=1
 
 M1=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
+M1K=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf
 M27=models/Qwen3.8-27B-q4.gguf
 LM="-lm dio"
 A1="-m $M1 -p 32 -n 16 -ngl 99 -nkvo 0 -r 2 $LM"
@@ -134,6 +153,224 @@ bench() { # tag [ENV=VAL ...] -- llama-bench args
     cp "/tmp/h50_$tag.log" "$OUT/h50_$tag.$REV.log" 2>/dev/null || true
 }
 
+# --- phase 2 (WAIT_FOLD) helpers -------------------------------------------
+
+# 16 greedy tokens. Extraction is h29's (`> France` .. `Exiting`, minus the
+# perf/rate lines); an empty file is a failure, never a match.
+gen16() { # out [ENV=VAL ...] -- llama-cli args
+    local _out="$1"; shift
+    local -a _e=()
+    while [ "$1" != "--" ]; do _e+=("$1"); shift; done
+    shift
+    if ! env "${_e[@]}" timeout 400 ./llama-cli "$@" -p France -n 16 --temp 0 -st $LM \
+            </dev/null > "$_out.log" 2>&1; then
+        echo "!! $_out generation exited nonzero — tail:"; tail -12 "$_out.log" | sed 's/^/  ! /'
+        FAIL=1; return 1
+    fi
+    sed -n '/^> France$/,/^Exiting/p' "$_out.log" \
+        | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France|\[gaudi-|ggml-gaudi:' > "$_out"
+    attest "$_out.log" cli || { echo "!! $_out NOT ATTESTED"; FAIL=1; return 1; }
+    if [ ! -s "$_out" ]; then
+        echo "!! EMPTY GENERATION ($_out) — tail:"; tail -12 "$_out.log" | sed 's/^/  ! /'
+        FAIL=1; return 1
+    fi
+}
+
+checktext() { # tag ref cand -- byte identity, printing both hashes
+    local _h1 _h2
+    _h1=$(sha256sum "$2" | cut -c1-16); _h2=$(sha256sum "$3" | cut -c1-16)
+    if [ ! -s "$2" ] || [ ! -s "$3" ]; then
+        echo "  $1: FAIL — empty text (ref $2, cand $3)"; FAIL=1; return 1
+    fi
+    if cmp -s "$2" "$3"; then
+        echo "  $1: MATCH (byte-identical, sha $_h1)"
+    else
+        echo "  $1: DIFF — ref sha $_h1, fold sha $_h2"
+        diff "$2" "$3" | head -12 | sed 's/^/  /'
+        FAIL=1
+    fi
+}
+
+benchtps() { # log phase -> the t/s column of that row
+    awk -v p="$2" '$0 ~ "\\| +" p " +\\|" {print $(NF-3); exit}' "$1" 2>/dev/null
+}
+
+deltas() { # tagShip tagFold — pp32/tg16 percent change, fold vs shipped
+    local a="$OUT/h50_$1.$REV.log" b="$OUT/h50_$2.$REV.log" p av bv
+    for p in pp32 tg16; do
+        av=$(benchtps "$a" "$p"); bv=$(benchtps "$b" "$p")
+        awk -v p="$p" -v a="$av" -v b="$bv" 'BEGIN {
+            if (a == "" || a + 0 == 0 || b == "") {
+                printf "  %s: MISSING row (shipped=%s fold=%s)\n", p, a, b; exit
+            }
+            printf "  %s: shipped %.2f -> fold %.2f  (%+.1f %%)\n", p, a, b, 100*(b-a)/a
+        }'
+    done
+}
+
+verdict_tg() { # label tagShip tagFold min_pct
+    local a b
+    a=$(benchtps "$OUT/h50_$2.$REV.log" tg16); b=$(benchtps "$OUT/h50_$3.$REV.log" tg16)
+    awk -v l="$1" -v a="$a" -v b="$b" -v m="$4" 'BEGIN {
+        if (a == "" || a + 0 == 0 || b == "") { printf "  %s: UNDECIDED (missing tg16)\n", l; exit }
+        printf "  %s: tg16 %+.1f %% — %s (+%s %% required)\n", l, 100*(b-a)/a,
+               (b >= a*(100+m)/100 ? "PASS" : "BELOW THRESHOLD"), m
+    }'
+}
+
+# --- phase 2 (item 1, WAIT_FOLD) arms --------------------------------------
+
+wfcanary_arm() {
+    echo "=== wfcanary: 1B Q8_0 -p 1 -n 1, shipped vs WAIT_FOLD=1 ==="
+    echo "    the merged CB is a NEW SIZE CLASS: any fault/capacity error/reset"
+    echo "    here stops the phase before a 27B load"
+    mem before
+    local arm rc
+    for arm in ship fold; do
+        local -a e=()
+        [ "$arm" = fold ] && e=(GGML_GAUDI_WAIT_FOLD=1 GGML_GAUDI_LAUNCH_TIMING=1)
+        env "${e[@]}" timeout 300 ./llama-cli -m $M1 -p 1 -n 1 -ngl 99 \
+            --temp 0 -st $LM </dev/null >"/tmp/h50_wfcanary_$arm.log" 2>&1
+        rc=$?
+        echo "  [$arm] exit $rc"
+        grep -E '\[gaudi-device\] hlthunk launcher: card' "/tmp/h50_wfcanary_$arm.log" \
+            | head -1 | sed "s/^/  [$arm] /"
+        attest "/tmp/h50_wfcanary_$arm.log" cli || { echo "!! wfcanary $arm NOT ATTESTED"; FAIL=1; }
+        if grep -qE 'ggml-gaudi: (arena full|batch: pass image full|batch: SRAM too small|no SRAM)' \
+                "/tmp/h50_wfcanary_$arm.log"; then
+            echo "!! wfcanary $arm CAPACITY/FETCH ERROR"
+            grep -E 'ggml-gaudi: (arena full|batch: pass image full|batch: SRAM too small|no SRAM)' \
+                "/tmp/h50_wfcanary_$arm.log" | sed "s/^/  [$arm] ! /"
+            FAIL=1
+        fi
+        [ "$rc" = 124 ] && { echo "!! wfcanary $arm TIMED OUT (possible device wedge)"; FAIL=1; }
+        if [ "$arm" = fold ]; then
+            grep -E '\[gaudi-timing\] --- chunks:' "/tmp/h50_wfcanary_$arm.log" | sed 's/^/  /'
+            if ! grep -qE '\[gaudi-timing\] --- chunks: .*\([1-9][0-9]* folded into op chunks' \
+                    "/tmp/h50_wfcanary_$arm.log"; then
+                echo "  !! the census reports ZERO folded waits — WAIT_FOLD is not engaging"
+                FAIL=1
+            fi
+        fi
+        cp "/tmp/h50_wfcanary_$arm.log" "$OUT/h50_wfcanary_$arm.$REV.log" 2>/dev/null || true
+    done
+    sed -n '/^> 1$/,/^Exiting/p' /tmp/h50_wfcanary_ship.log \
+        | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> 1|\[gaudi-|ggml-gaudi:' > /tmp/h50_wfcanary_ship.txt
+    sed -n '/^> 1$/,/^Exiting/p' /tmp/h50_wfcanary_fold.log \
+        | grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> 1|\[gaudi-|ggml-gaudi:' > /tmp/h50_wfcanary_fold.txt
+    checktext wfcanary /tmp/h50_wfcanary_ship.txt /tmp/h50_wfcanary_fold.txt
+    mem after
+    return $FAIL
+}
+
+wf_arm() {
+    echo "=== wf: WAIT_FOLD A/B, llama-bench -p 32 -n 16 -r 2 ==="
+    bench wf1b_ship -- $A1
+    bench wf1b_fold GGML_GAUDI_WAIT_FOLD=1 -- $A1
+    deltas wf1b_ship wf1b_fold
+    verdict_tg 1B_Q8_0 wf1b_ship wf1b_fold 3
+    mem before27
+    bench wf27_ship -- $A27
+    bench wf27_fold GGML_GAUDI_WAIT_FOLD=1 -- $A27
+    deltas wf27_ship wf27_fold
+    verdict_tg 27B_Q4_0 wf27_ship wf27_fold 3
+    mem after27
+}
+
+wfba_arm() {
+    # Order confound control: the A/B above runs shipped before fold on both
+    # models. Reverse it on the 1B (no 27B load) so a monotonic drift cannot
+    # manufacture the regression.
+    echo "=== wfba: 1B order-reversed confirmation (fold FIRST, then shipped) ==="
+    bench wf1b_fold_b GGML_GAUDI_WAIT_FOLD=1 -- $A1
+    bench wf1b_ship_b -- $A1
+    deltas wf1b_ship_b wf1b_fold_b
+    verdict_tg 1B_Q8_0_BA wf1b_ship_b wf1b_fold_b 3
+}
+
+wfimg_arm() {
+    # Mechanism check, 1B only (no 27B load): is the folded CB a cache MISS?
+    # The merged key mixes the op key with the wait program's content hash; if
+    # the wait bytes vary per pass, the merged block re-stages every pass and
+    # the regression is a key defect, not an intrinsic cost of folding.
+    echo "=== wfimg: 1B Q8_0 decode, WAIT_FOLD=1, IMG_HASH (merged-CB staging) ==="
+    mem before
+    GGML_GAUDI_WAIT_FOLD=1 GGML_GAUDI_IMG_HASH="$OUT/h50_wfimg.csv" \
+        timeout 600 ./llama-cli -m $M1 -ngl 99 -c 512 -p 32 -n 16 \
+            --temp 0 -st -v $LM </dev/null >/tmp/h50_wfimg.log 2>&1
+    echo "  llama-cli exit $?"
+    attest /tmp/h50_wfimg.log cli || { echo "!! wfimg NOT ATTESTED"; FAIL=1; }
+    arena_counters /tmp/h50_wfimg.log
+    summarize_csv "$OUT/h50_wfimg.csv" 16 wfimg
+    mem after
+    cp /tmp/h50_wfimg.log "$OUT/h50_wfimg.$REV.log" 2>/dev/null || true
+}
+
+wftext_arm() {
+    # llama-cli's -nkvo is a BOOLEAN flag: device KV is "omit it", never
+    # "-nkvo 0" (the 0 would become a positional arg). 27B needs -c 512.
+    echo "=== wftext: greedy 16 tokens, shipped vs WAIT_FOLD=1 (byte-identical) ==="
+    gen16 /tmp/h50_t_1b_q8_ship -- -m $M1 -ngl 99
+    gen16 /tmp/h50_t_1b_q8_fold GGML_GAUDI_WAIT_FOLD=1 -- -m $M1 -ngl 99
+    checktext "1B Q8_0 (-nkvo 0)" /tmp/h50_t_1b_q8_ship /tmp/h50_t_1b_q8_fold
+    gen16 /tmp/h50_t_1b_q4k_ship -- -m $M1K -ngl 99
+    gen16 /tmp/h50_t_1b_q4k_fold GGML_GAUDI_WAIT_FOLD=1 -- -m $M1K -ngl 99
+    checktext "1B Q4_K_M (-nkvo 0)" /tmp/h50_t_1b_q4k_ship /tmp/h50_t_1b_q4k_fold
+    mem before27
+    gen16 /tmp/h50_t_27_ship -- -m $M27 -c 512 -ngl 99 -nkvo
+    gen16 /tmp/h50_t_27_fold GGML_GAUDI_WAIT_FOLD=1 -- -m $M27 -c 512 -ngl 99 -nkvo
+    checktext "27B Q4_0 (-nkvo)" /tmp/h50_t_27_ship /tmp/h50_t_27_fold
+    mem after27
+}
+
+wfclose_arm() {
+    echo "=== gate: MUL_MAT (target 532/532, 2/2 backends), shipped + WAIT_FOLD=1 ==="
+    local arm rc n
+    for arm in ship fold; do
+        local -a e=()
+        [ "$arm" = fold ] && e=(GGML_GAUDI_WAIT_FOLD=1)
+        env "${e[@]}" ./test-backend-ops test -o MUL_MAT -b GAUDI0 \
+            >"/tmp/h50_gate_$arm.log" 2>&1
+        rc=$?
+        echo "  [$arm] rc=$rc"
+        grep -E "tests passed|backends passed|FAIL|alloc failed" "/tmp/h50_gate_$arm.log" \
+            | tail -4 | sed "s/^/  [$arm] /"
+        attest "/tmp/h50_gate_$arm.log" test || { echo "!! gate $arm NOT ATTESTED"; FAIL=1; }
+        [ $rc -ne 0 ] && { echo "!! gate $arm rc=$rc"; FAIL=1; }
+        cp "/tmp/h50_gate_$arm.log" "$OUT/h50_gate_$arm.$REV.log" 2>/dev/null || true
+    done
+    echo "=== d4chk: 27B Q4_0 pair, WAIT_FOLD=1 (target 0/129) ==="
+    mem before
+    env GGML_GAUDI_WAIT_FOLD=1 GGML_GAUDI_D4_Q4_CHECK=1 GGML_GAUDI_D4_Q4=1 \
+        timeout 600 ./llama-cli -m $M27 -c 512 -p France -n 1 -ngl 99 -nkvo $LM -st --temp 0 \
+        </dev/null >/tmp/h50_d4chk.log 2>&1
+    echo "  llama-cli exit $?"
+    attest /tmp/h50_d4chk.log cli || { echo "!! d4chk NOT ATTESTED"; FAIL=1; }
+    n=$(grep -c 'gaudi-d4chk' /tmp/h50_d4chk.log)
+    local bad ctl
+    bad=$(grep 'gaudi-d4chk' /tmp/h50_d4chk.log | grep -cE 'up bad [1-9]|gate bad [1-9]')
+    ctl=$(grep 'gaudi-d4chk' /tmp/h50_d4chk.log | grep -cE 'ctl bad [1-9]')
+    echo "  d4chk: self-checks $n   fused!=single $bad   ctl fail $ctl"
+    [ "$bad" -ne 0 ] && { echo "!! d4chk fused!=single is non-zero"; FAIL=1; }
+    [ "$n" -lt 100 ] && { echo "!! d4chk ran too few self-checks ($n, expected 129)"; FAIL=1; }
+    cp /tmp/h50_d4chk.log "$OUT/h50_d4chk.$REV.log" 2>/dev/null || true
+    mem after
+}
+
+wfdet_arm() { # label model runs [extra llama-cli args...]
+    local label="$1" model="$2" runs="$3"; shift 3
+    echo "=== determinism: $label, $runs runs x 64 tok, WAIT_FOLD=1 ==="
+    if env P1_MODEL="$model" P1_RUNS="$runs" P1_TOK=64 GGML_GAUDI_WAIT_FOLD=1 \
+            ./p1_race.sh -c 512 "$@" >"/tmp/h50_det_$label.log" 2>&1; then
+        grep -E "^run |^=== config|^determinism:" "/tmp/h50_det_$label.log" | sed 's/^/  /'
+    else
+        echo "!! determinism $label FAILED — tail:"
+        tail -20 "/tmp/h50_det_$label.log" | sed 's/^/  /'
+        FAIL=1
+    fi
+    cp "/tmp/h50_det_$label.log" "$OUT/h50_det_$label.$REV.log" 2>/dev/null || true
+}
+
 mkdir -p "$OUT"
 
 case "${1:-}" in
@@ -203,8 +440,18 @@ order)
     bench o27_noord GGML_GAUDI_BATCH_NOORDER=1 -- $A27
     mem after27
     ;;
+wfcanary)  wfcanary_arm ;;
+wfall)     wfcanary_arm || exit 1; wf_arm ;;
+wf)        wf_arm ;;
+wfba)      wfba_arm ;;
+wfimg)     wfimg_arm ;;
+wftext)    wftext_arm ;;
+wfclose)   wfclose_arm ;;
+wfdet1b)   wfdet_arm 1b_q8 "$M1"  8 ;;
+wfdet27a)  wfdet_arm 27a   "$M27" 4 -nkvo ;;
+wfdet27b)  wfdet_arm 27b   "$M27" 4 -nkvo ;;
 *)
-    echo "usage: $0 {attest|img27|img27off|img1|order}" >&2
+    echo "usage: $0 {attest|img27|img27off|img1|order|wfcanary|wfall|wf|wfba|wfimg|wftext|wfclose|wfdet1b|wfdet27a|wfdet27b}" >&2
     exit 2
     ;;
 esac
