@@ -18,6 +18,12 @@
 #                           appear in the process list. Env: GAUDI_DEVICE_PASS
 #                           has the same effect without putting it in argv.
 #   --remote-dir <dir>      remote working dir (default: ~/gaudi-device)
+#   --build-dir <dir>       build tree to sync and run (default: ../build_gaudi
+#                           next to this script; other values are resolved
+#                           relative to docker-gaudi/ too). The remote name stays
+#                           build_gaudi/ because docker-compose-run.yml mounts
+#                           exactly that path — a separate tree (e.g. a
+#                           profiling build) needs no compose change.
 #   --backend <name>        TEST_BACKEND (default: GAUDI0)
 #   --ops "OP1 OP2"         TEST_OPS filter (default: ADD)
 #   --env VAR=VAL           extra env for the container (repeatable)
@@ -63,6 +69,19 @@ while (("$#")); do
         --host)       _host="$2"; shift 2 ;;
         --pass)       _pass="$2"; shift 2 ;;
         --remote-dir) _remote_dir="$2"; shift 2 ;;
+        --build-dir)
+            # Resolved like the default ($_script_dir/../build_gaudi): a relative
+            # value is relative to docker-gaudi/, an absolute one is used as is.
+            case "$2" in
+                /*|[A-Za-z]:[\\/]*) _build_dir="$2" ;;
+                *) _build_dir="$_script_dir/$2" ;;
+            esac
+            _build_dir="${_build_dir%/}"
+            # normalise a lingering /./ so the printed path matches what is synced
+            if [ -d "$_build_dir" ]; then
+                _build_dir="$(cd "$_build_dir" && pwd)"
+            fi
+            shift 2 ;;
         --backend)    _backend="$2"; shift 2 ;;
         --ops)        _ops="$2"; shift 2 ;;
         --env)        _envs+=("$2"); shift 2 ;;
@@ -78,6 +97,10 @@ if [ -z "$_host" ]; then
     echo "--host <user@host> is required"
     exit 1
 fi
+# Models are resolved against the selected build tree's parent (the project
+# root for the default ../build_gaudi and for any sibling output tree), so a
+# second build dir still pushes from one repo models/ dir.
+_models_dir="$(dirname "$_build_dir")/models"
 if [ ! -f "$_build_dir/test-backend-ops" ]; then
     echo "no test-backend-ops in $_build_dir — run docker_compose_compile.sh first"
     exit 1
@@ -122,9 +145,34 @@ _sync_to() { # _sync_to <local-path> <remote-path>
     # every invocation push it over the tar fallback (no rsync on Git Bash),
     # which filled the 16 GB host's page cache and made the *next*
     # hlthunk_device_memory_alloc fail -- the "transient wedge" of 2026-10-30.
-    local dst_parent="$(dirname "$dst")" dst_name="$(basename "$src")"
-    tar -C "$(dirname "$src")" --exclude="$dst_name/models" -cf - "$(basename "$src")" \
-        | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf - && chmod -R +x $dst_parent/$dst_name"
+    #
+    # The archive carries the SOURCE's basename, but the destination may be a
+    # differently named path (--build-dir a prof tree: src build_gaudi_prof ->
+    # dst build_gaudi/, the only name compose mounts). Extract, then rename the
+    # top-level entry to the DESTINATION's basename so the remote name is what
+    # the container sees.
+    local dst_parent="$(dirname "$dst")" dst_name="$(basename "$dst")"
+    local src_name="$(basename "$src")"
+    # Cross-name swap (--build-dir a prof tree): the destination is renamed
+    # aside, the new tree takes its place, and the destination's models/ (the
+    # card host's own GGUFs, excluded from every sync by design) is carried
+    # over from the aside copy. The aside copy stays on any failure, so the
+    # remote keeps a usable build_gaudi/; only a fully successful swap deletes
+    # it. A stale .old from an earlier failed run is restored first if the
+    # destination is missing, otherwise dropped.
+    local _swap=''
+    if [ "$src_name" != "$dst_name" ]; then
+        local _d="$dst_parent/$dst_name" _o="$dst_parent/$dst_name.old" _s="$dst_parent/$src_name"
+        _swap=" && { if [ -e $_o ]; then if [ -d $_d ]; then rm -rf $_o; else mv $_o $_d || exit 1; fi; fi; }"
+        _swap="$_swap && if [ -d $_d ]; then mv $_d $_o || exit 1; fi"
+        _swap="$_swap && { mv $_s $_d || { [ -d $_o ] && mv $_o $_d; exit 1; }; }"
+        _swap="$_swap && if [ -d $_o/models ]; then [ -e $_d/models ] && rm -rf $_d/models; mv $_o/models $_d/models || exit 1; fi"
+        _swap="$_swap && rm -rf $_o"
+    fi
+    # The swap runs BEFORE the chmod: until the mv runs, $dst_parent/$dst_name
+    # may not exist, and a failing chmod would abort the chain under `set -e`.
+    tar -C "$(dirname "$src")" --exclude="$src_name/models" -cf - "$src_name" \
+        | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf -$_swap && chmod -R +x $dst_parent/$dst_name"
 }
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
     local rmt="${1%/}"
@@ -138,6 +186,7 @@ _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in 
 
 echo "host       : $_host"
 echo "remote dir : $_remote_dir"
+echo "build dir  : $_build_dir (remote name: build_gaudi/)"
 echo "backend    : $_backend (ops: $_ops)"
 [ $_stub -eq 1 ] && echo "mode       : STUB (no /dev/accel needed)"
 
@@ -159,7 +208,7 @@ _sync_to "$_script_dir/p1_race.sh" "$_remote_dir/build_gaudi/p1_race.sh"
 for _m in "${_models[@]:-}"; do
     [ -n "$_m" ] || continue
     echo "--- pushing model $_m ---"
-    _sync_to "$_script_dir/../models/$(basename "$_m")" "$_remote_dir/build_gaudi/models/$(basename "$_m")"
+    _sync_to "$_models_dir/$(basename "$_m")" "$_remote_dir/build_gaudi/models/$(basename "$_m")"
 done
 # 2) make sure the builder image is present (it is public on Docker Hub; CI
 #    pulls the same tag — a fresh host pulls once, ~1.5 GB)
