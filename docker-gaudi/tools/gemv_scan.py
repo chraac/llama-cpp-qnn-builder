@@ -13,18 +13,33 @@ import sys
 
 TOOL = str(pathlib.Path(__file__).resolve().parent / "tpcasm_slots.py")
 BODY = re.compile(r"body .*?-> (\d+) cycle-words, (\d+) ops, (\d+) empty words")
-VPU = re.compile(r"VPU\s+\d+\s+\d+% +(\S+)")
+# the whole mnemonic list, not just the first token: a kernel whose densest
+# loop leads with and.i8/shr.i8 still carries its mac.xN later on the line, and
+# the old (\S+) capture silently dropped the shipped q4_0 pair (zp decode and
+# the tok_zw tile) from the scan
+VPU = re.compile(r"VPU\s+\d+\s+\d+% +(\S.*)$")
 BOUND = re.compile(r"slot lower bound: (\d+) words \(scheduled (\d+); ([\d.]+)x")
-MAC = re.compile(r"mac\.[a-z0-9_]+x(\d+)")
+MAC = re.compile(r"mac\.([a-z0-9_]+?)x(\d+)")
 
 
 def macs(spec):
-    n = 0
+    """(i8 MACs, f32 MACs) in a VPU mnemonic list.
+
+    The two are different widths (mac.i8 is the 256-lane weight dot, mac.f32 the
+    4-lane block-scale fold), so they must not be summed into one 'MACs' figure:
+    71 words / 8 i8 MACs is q6_K's 8.9 w/MAC, while adding the 4 f32 folds
+    would report 5.9 and flatter the kernel.
+    """
+    i8 = f32 = 0
     for part in spec.split(","):
         m = MAC.match(part.strip())
-        if m:
-            n += int(m.group(1))
-    return n
+        if not m:
+            continue
+        if m.group(1).startswith("i8"):
+            i8 += int(m.group(2))
+        elif m.group(1).startswith("f32"):
+            f32 += int(m.group(2))
+    return i8, f32
 
 
 def scan(path):
@@ -42,7 +57,8 @@ def scan(path):
             continue
         m = VPU.search(line)
         if m and cur:
-            cur["macs"] = macs(m.group(1))
+            cur["mac_i8"], cur["mac_f32"] = macs(m.group(1))
+            cur["macs"] = cur["mac_i8"] or cur["mac_f32"]
             continue
         m = BOUND.search(line)
         if m and cur:
@@ -62,6 +78,8 @@ if __name__ == "__main__":
         name = f.rsplit("/", 1)[-1].replace("_gaudi2.tpcasm", "")
         rows.append((b["words"] / max(b["macs"], 1), name, b))
     rows.sort()
-    print(f"{'kernel':34}{'words':>6}{'macs':>5}{'w/MAC':>7}{'empty':>6}{'bound':>7}")
+    print(f"{'kernel':34}{'words':>6}{'macs':>5}{'kind':>6}{'w/MAC':>7}{'empty':>6}{'bound':>7}")
     for wpm, name, b in rows:
-        print(f"{name:34}{b['words']:6}{b['macs']:5}{wpm:7.1f}{b['empty']:6}{b['bound']:6.2f}x")
+        kind = "i8" if b["mac_i8"] else "f32"
+        print(f"{name:34}{b['words']:6}{b['macs']:5}{kind:>6}{wpm:7.1f}"
+              f"{b['empty']:6}{b['bound']:6.2f}x")
