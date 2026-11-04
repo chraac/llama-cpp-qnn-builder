@@ -13,6 +13,10 @@
 #            CSV exists and is non-empty
 #   closeout DEV BOX ONLY: delta_share.py over the fetched /mnt artifacts
 #            (default run_logs/gaudi/device/h59_sched.log + h59_prof.csv)
+#            H59_GRAPHS = the token window in delta_share's unit, GAUDI splits
+#            per decode step (default 337 for the 27B). NOT 15: 15 was the
+#            sched dump's llama-graph count, and a 15-split window is 4 % of a
+#            token (5.5 ms), which makes the family percentages meaningless.
 #
 # Copy policy: run_device.sh syncs exactly ONE tree, named by --build-dir, and
 # the container sees it under the fixed remote name build_gaudi/. There is
@@ -146,8 +150,9 @@ arm_closeout() {
     fi
     mkdir -p run_logs/gaudi/device
     out=run_logs/gaudi/device/h59_delta_share.log
-    echo "=== h59 closeout sched=$sched csv=$csv graphs=15 ($py -I) ==="
-    "$py" -I docker-gaudi/tools/delta_share.py "$sched" "$csv" --graphs 15 2>&1 | tee "$out"
+    graphs="${H59_GRAPHS:-337}"
+    echo "=== h59 closeout sched=$sched csv=$csv graphs=$graphs ($py -I) ==="
+    "$py" -I docker-gaudi/tools/delta_share.py "$sched" "$csv" --graphs "$graphs" 2>&1 | tee "$out"
     local rc=${PIPESTATUS[0]}
     echo "=== delta_share rc=$rc (log: $out) ==="
     return "$rc"
