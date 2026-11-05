@@ -147,6 +147,20 @@ case "$ARM" in
         echo "=== POLL rc=$rc cfg=$(grep -ac 's26-cfg' "$raw") poll_rows=$(grep -ac 's26-poll' "$raw")"
         grep -aE 's26-cfg|s26-so|s26-poll' "$raw" | head -80
         ;;
+    # the card-proven control: monitor A's action writes 1 into the QMAN fence
+    # register and the host reads it back (S26 §13). If this fails, the device or
+    # the toolchain is the problem, not the new rung.
+    sob0)
+        echo "=== RUNG sob_fence0 --lbwprobe (proven shim)"
+        GGML_GAUDI_BATCH=0 GAUDI_S26_LBWPROBE=1 ./gaudi-bringup sob_fence0 2>&1 | tail -20
+        ;;
+    # h67 rung: one monitor fire, N waits on the same fence id.
+    #   ./h66_probe.sh fmulti <att> "<n> <dec>"
+    fmulti)
+        echo "=== RUNG fence_multi N=${3:-1} DEC=${4:-1}"
+        GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N="${3:-1}" GAUDI_FENCE_MULTI_DEC="${4:-1}" \
+            ./gaudi-bringup fence_multi 2>&1 | tail -25
+        ;;
     # the rung question, without a model run: can the ENGINE write an SOB at
     # SO slot ARG? Prints the before/after cfg readback of that object.
     sosig)
