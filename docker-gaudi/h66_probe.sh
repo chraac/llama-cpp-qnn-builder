@@ -248,6 +248,17 @@ case "$ARM" in
             GAUDI_FENCE_MULTI_DATA=1 GAUDI_FENCE_MULTI_TPC=1 \
             ./gaudi-bringup fence_multi 2>&1 | tail -20
         ;;
+    # h68 item 1: the SAME rung, but the gate queue first runs an
+    # exec_eng_barrier'ed TPC launch (unwaited), so the gate is queued behind a
+    # live engine launch — the launcher's shape, and the last structural
+    # difference between it and the passing rung.
+    fmultiafter)
+        echo "=== RUNG fence_multi TPC, launch ahead of the gate (arm/thr=${3:-2} target=${4:-1})"
+        GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N=1 GAUDI_FENCE_MULTI_DEC=0 \
+            GAUDI_FENCE_MULTI_TARGET="${4:-1}" GAUDI_FENCE_MULTI_ARM="${3:-2}" \
+            GAUDI_FENCE_MULTI_DATA=1 GAUDI_FENCE_MULTI_TPC=1 GAUDI_FENCE_MULTI_GATE_AFTER=1 \
+            ./gaudi-bringup fence_multi 2>&1 | tail -25
+        ;;
     fmulti)
         echo "=== RUNG fence_multi N=${3:-1} DEC=${4:-1} SEQ=${5:-0} QID=${8:-132}"
         GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N="${3:-1}" GAUDI_FENCE_MULTI_DEC="${4:-1}" \
@@ -282,6 +293,61 @@ case "$ARM" in
             GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1
         _arm fencevendorearly
         echo "=== RESULT fencevendorearly compact=${ARM_SHA:-<none>}"
+        ;;
+    # h68 item 2: one op per pass. A pass then holds a single gate in a CS with
+    # a single launch, so if this retires while a 256-chunk pass hangs, the
+    # defect is how gates interact across edges, not any one gate.
+    fence1op)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_BATCH_FLUSH_EACH=1
+        _arm fence1op
+        echo "=== RESULT fence1op compact=${ARM_SHA:-<none>}"
+        ;;
+    # the one-op pass again, with the per-arm trace: proves the gates in the
+    # fence1op run were really emitted (and not all skipped to the spin).
+    fence1optrace)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_BATCH_FLUSH_EACH=1 \
+            GGML_GAUDI_ORDER_FENCE_TRACE=1
+        _arm fence1optrace
+        echo "=== RESULT fence1optrace compact=${ARM_SHA:-<none>}"
+        echo "--- arms ---"
+        tr '\r' '\n' < /mnt/run_logs/gaudi/h66_raw_fence1optrace_${ATT}.log 2>/dev/null |
+            grep -ac 's26-arm'
+        ;;
+    # a capped pass on the MONITOR carrier (fencesmall above runs the V2 signal,
+    # which §27.23 killed). Small enough that the §27.22 hang does not appear,
+    # large enough that intra-pass gates still exist — the first configuration
+    # that could show a working gate in the launcher.
+    fencesmallmon)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1
+        _arm fencesmallmon
+        echo "=== RESULT fencesmallmon(${3:-64}) compact=${ARM_SHA:-<none>}"
+        echo "--- arms ---"
+        tr '\r' '\n' < /mnt/run_logs/gaudi/h66_raw_fencesmallmon_${ATT}.log 2>/dev/null |
+            grep -ac 's26-arm'
+        ;;
+    # the same capped pass, but the arm CS is submitted and waited BEFORE any
+    # producer chunk — the only shape that can survive an edge-triggered monitor
+    # when the producer is fast.
+    fencesmallmonearly)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1
+        _arm fencesmallmonearly
+        echo "=== RESULT fencesmallmonearly(${3:-64}) compact=${ARM_SHA:-<none>}"
+        echo "--- arms ---"
+        tr '\r' '\n' < /mnt/run_logs/gaudi/h66_raw_fencesmallmonearly_${ATT}.log 2>/dev/null |
+            grep -ac 's26-arm'
+        ;;
+    # the in-flight state of the capped pass: does the monitor ever fire (f>0)
+    # or does the gate sit on a register nobody wrote?
+    fencesmallmonpoll)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_POLL=50
+        raw=/mnt/run_logs/gaudi/h66_smallpoll_${ATT}.log
+        echo "=== SMALLPOLL -n 4"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        echo "=== SMALLPOLL rows ==="
+        tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
         ;;
     '')
         echo "usage: ./h66_probe.sh {default|fence|nowait|nowrite|dcore3|sobase} [attempt] [arg]"
