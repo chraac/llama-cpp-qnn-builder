@@ -35,11 +35,6 @@ services:
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
-      # h62: claim the delta tower's dim-0 CONCAT, including the transposed
-      # src1 that the shuffle-transpose kernel materializes first. OPT-OUT:
-      # =0 keeps the whole CONCAT claim on the CPU (the item-1 A/B); an empty
-      # value (compose's unset form) keeps it on.
-      GGML_GAUDI_CONCAT: ${GGML_GAUDI_CONCAT:-}
       # S20: a graph's last pass stays in flight across the graph boundary
       GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
@@ -122,11 +117,6 @@ services:
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
-      # h62: claim the delta tower's dim-0 CONCAT, including the transposed
-      # src1 that the shuffle-transpose kernel materializes first. OPT-OUT:
-      # =0 keeps the whole CONCAT claim on the CPU (the item-1 A/B); an empty
-      # value (compose's unset form) keeps it on.
-      GGML_GAUDI_CONCAT: ${GGML_GAUDI_CONCAT:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
