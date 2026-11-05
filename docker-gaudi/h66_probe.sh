@@ -103,8 +103,76 @@ case "$ARM" in
         _arm default || exit 1
         echo "=== RESULT default compact=$ARM_SHA"
         ;;
+    # the fence carrier at a chosen pass size: ARG-3 = GGML_GAUDI_BATCH_CHUNKS
+    fencechunks)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_BATCH_CHUNKS="${3:-64}"
+        _arm fencechunks
+        echo "=== RESULT fencechunks(${3:-64}) compact=${ARM_SHA:-<none>}"
+        ;;
+    # control for fencesmall: the same tiny passes with the carrier OFF
+    smallbase)
+        export GGML_GAUDI_BATCH_CHUNKS=16
+        unset GGML_GAUDI_ORDER_FENCE
+        _arm smallbase
+        echo "=== RESULT smallbase compact=${ARM_SHA:-<none>}"
+        ;;
+    # the fence carrier with tiny passes: if a pass holding one or two gates
+    # retires and the full pass does not, the defect is how gates interact
+    # inside one CS, not any single gate.
+    fencesmall)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_BATCH_CHUNKS=16
+        _arm fencesmall
+        echo "=== RESULT fencesmall compact=${ARM_SHA:-<none>}"
+        ;;
+    # the producer queue writes the consumer's fence register, then the gate
+    fenceprod)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_PROBE=3
+        _arm fenceprod
+        echo "=== RESULT fenceprod compact=${ARM_SHA:-<none>}"
+        ;;
+    # the monitor's action without the LBW bit (the vendor source never sets it)
+    fencenolbw)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_LBW=0
+        _arm fencenolbw
+        echo "=== RESULT fencenolbw compact=${ARM_SHA:-<none>}"
+        ;;
+    # the QMAN itself writes 1 to the address we arm the monitor at, then the
+    # fence waits for it: separates "wrong address" from "CP does not see LBW"
+    fenceqman)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_PROBE=2
+        _arm fenceqman
+        echo "=== RESULT fenceqman compact=${ARM_SHA:-<none>}"
+        ;;
+    # a fence that is satisfied by construction (dec 0, target 0): if the pass
+    # still wedges, packet_fence cannot be used from this submission shape
+    fencezero)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_PROBE=1
+        _arm fencezero
+        echo "=== RESULT fencezero compact=${ARM_SHA:-<none>}"
+        ;;
+    # the vendor sets REGISTER|MESSAGE on every packet of the wait CB; ours carry
+    # no barrier by default.
+    fencebar)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_BARRIERS=1
+        _arm fencebar
+        echo "=== RESULT fencebar compact=${ARM_SHA:-<none>}"
+        ;;
+    # the QMAN producer signal instead of the TPC descriptor SO write
+    fencedsig)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_SIGNAL=1
+        _arm fencedsig
+        echo "=== RESULT fencedsig compact=${ARM_SHA:-<none>}"
+        ;;
+    # the fence carrier with pass pipelining OFF: two passes in flight share the
+    # same monitor ids and fence registers, and a later pass's arm overwrites a
+    # monitor whose wait is still pending.
+    fencenp)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_BATCH_PIPE=0
+        _arm fencenp
+        echo "=== RESULT fencenp compact=${ARM_SHA:-<none>}"
+        ;;
     fence)
-        export GGML_GAUDI_ORDER_FENCE=1
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_TRACE=1
         _arm fence
         echo "=== RESULT fence compact=${ARM_SHA:-<none>}"
         ;;
@@ -156,9 +224,36 @@ case "$ARM" in
         ;;
     # h67 rung: one monitor fire, N waits on the same fence id.
     #   ./h66_probe.sh fmulti <att> "<n> <dec>"
+    # the decisive producer question: a TPC descriptor's SO write (the engine,
+    # on retirement) releasing a gate that is ALREADY stalled. ARM=2 so the SOB
+    # has to reach 2; the descriptor writes exactly that.
+    # the in-flight poll on the monitor path with a leading arm CS
+    pollearly)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_ORDER_ARM_EARLY=1 GGML_GAUDI_ORDER_FENCE_POLL=50
+        raw=/mnt/run_logs/gaudi/h66_pollearly_${ATT}.log
+        echo "=== POLLEARLY -n 4"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        ;;
+    # the arm in a leading, waited CS (the shape fence_multi just proved)
+    fenceearly)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1
+        _arm fenceearly
+        echo "=== RESULT fenceearly compact=${ARM_SHA:-<none>}"
+        ;;
+    fmultitpc)
+        echo "=== RUNG fence_multi TPC producer (arm/thr=${3:-2} target=${4:-1})"
+        GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N=1 GAUDI_FENCE_MULTI_DEC=0 \
+            GAUDI_FENCE_MULTI_TARGET="${4:-1}" GAUDI_FENCE_MULTI_ARM="${3:-2}" \
+            GAUDI_FENCE_MULTI_DATA=1 GAUDI_FENCE_MULTI_TPC=1 \
+            ./gaudi-bringup fence_multi 2>&1 | tail -20
+        ;;
     fmulti)
-        echo "=== RUNG fence_multi N=${3:-1} DEC=${4:-1}"
+        echo "=== RUNG fence_multi N=${3:-1} DEC=${4:-1} SEQ=${5:-0} QID=${8:-132}"
         GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N="${3:-1}" GAUDI_FENCE_MULTI_DEC="${4:-1}" \
+            GAUDI_FENCE_MULTI_SEQ="${5:-0}" \
+            GAUDI_FENCE_MULTI_ARM="${6:-1}" GAUDI_FENCE_MULTI_DATA="${7:-1}" \
+            GAUDI_FENCE_MULTI_QID="${8:-132}" \
             ./gaudi-bringup fence_multi 2>&1 | tail -25
         ;;
     # the rung question, without a model run: can the ENGINE write an SOB at
@@ -170,6 +265,23 @@ case "$ARM" in
         fi
         echo "=== RUNG so_signal slot=$ARG"
         GGML_GAUDI_BATCH=0 GAUDI_SOSIG_SLOT="$ARG" ./gaudi-bringup so_signal 2>&1 | tail -30
+        ;;
+    # the arm CB byte-identical to Synapse's generateWaitCommand: no MON_STATUS
+    # clear, no mon_config write, payload low before high. The source diff of
+    # h68 leaves these two packets as the only difference between our arm CB
+    # and the one the released runtime emits.
+    fencevendor)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_VENDOR_ARM=1
+        _arm fencevendor
+        echo "=== RESULT fencevendor compact=${ARM_SHA:-<none>}"
+        ;;
+    # the same, with the vendor's leading arm CS (edge-triggered: the arm has to
+    # precede every producer)
+    fencevendorearly)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_VENDOR_ARM=1 \
+            GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1
+        _arm fencevendorearly
+        echo "=== RESULT fencevendorearly compact=${ARM_SHA:-<none>}"
         ;;
     '')
         echo "usage: ./h66_probe.sh {default|fence|nowait|nowrite|dcore3|sobase} [attempt] [arg]"
