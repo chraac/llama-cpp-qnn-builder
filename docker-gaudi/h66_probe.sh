@@ -1,0 +1,170 @@
+#!/bin/bash
+# h66 · isolate the S26 fence carrier's `tpc_lbw_bresp_err` on DCORE0_TPC0.
+#
+# h65 named three suspects and picked none. This probe separates them by
+# MECHANISM rather than by knob: the error is a TPC-initiated LBW access, and
+# the carrier has exactly one of those - the descriptor's completion SO write
+# (`so.message` -> the dcore's SM objects 32..37). The arm CB is QMAN packets
+# and the gate is a QMAN packet_fence, so neither can raise a TPC LBW error.
+#
+# ORDER_FENCE_NOWAIT=1 does NOT test this: it omits only packet_fence and keeps
+# so.message. GGML_GAUDI_ORDER_FENCE_SO_WRITE=0 (h66) drops the write itself.
+#
+#   ./run_device.sh --host <h> -- ./h66_probe.sh <arm> <attempt-tag> [arg]
+#
+# Arms (ONE model run each - the fault budget is one reset per invocation):
+#   default  no fence; the text baseline (expect compact 39661e80 len 42)
+#   fence    ORDER_FENCE=1, full carrier (expect the h65 fault)
+#   nowait   ORDER_FENCE=1 + NOWAIT=1   -> still faults? the fence is innocent
+#   nowrite  ORDER_FENCE=1 + NOWAIT=1 + SO_WRITE=0 -> still faults? the write is
+#            innocent and the arm CB is implicated
+#   dcore3   ORDER_FENCE=1 + TPC_DCORE_MASK=8 (dcore3 only): if coherent, the
+#            fault is dcore0-specific and no dcore0 TPC may write an SOB
+#   sobase   ORDER_FENCE=1 + SO_BASE=<arg> (moves the SOB objects; needs a value)
+#
+# ORDER_FENCE is never set to 0: env_on() treats "0" as ON.
+
+cd /mnt/build_gaudi || exit 1
+export LD_LIBRARY_PATH=/mnt/build_gaudi:$LD_LIBRARY_PATH
+mkdir -p /mnt/run_logs/gaudi
+
+M8=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
+
+ARM=${1:-}
+ATT=${2:-a1}
+ARG=${3:-}
+REV=$(cat build_rev.txt 2>/dev/null || echo unknown)
+
+echo "=== h66 arm=$ARM attempt=$ATT rev=$REV arg=${ARG:-<none>} ==="
+echo "  launch: GGML_GAUDI_LAUNCH=${GGML_GAUDI_LAUNCH:-<unset>}"
+
+if [ ! -x ./p1_race.sh ]; then
+    echo "FAIL: ./p1_race.sh is missing in $(pwd)"
+    exit 2
+fi
+
+# the h65 text extraction, unchanged: a failure is a non-empty text mismatch or
+# an empty extraction (never hash an empty side)
+_arm() {
+    local tag=$1
+    local raw out
+    raw=/mnt/run_logs/gaudi/h66_raw_${tag}_${ATT}.log
+    out=/mnt/run_logs/gaudi/h66_${tag}_${ATT}.log
+    echo "=== ARM ${tag}"
+    P1_MODEL=$M8 P1_RAW=$raw P1_RUNS=1 P1_TOK=8 ./p1_race.sh -c 512 2>&1 | tee "$out"
+    local rc=${PIPESTATUS[0]}
+
+    # h66 signals, always printed: the cfg line, the actual SO/monitor ids, the
+    # teardown counters, and any card-fault signature.
+    echo "--- cfg/ids ---"
+    grep -E '^\[s26-cfg\]|^\[s26-so\]' "$raw" | head -8
+    echo "--- teardown ---"
+    grep -E '^\[gaudi-timing\] --- S26' "$raw" | tail -1
+    echo "--- faults ---"
+    grep -E 'not completed|Compute error|EBUSY|reset|AXI' "$raw" | head -8
+
+    local txt sha len
+    txt=$(sed -n '/^> France$/,/^Exiting/p' "$raw" |
+        grep -v -E 't/s|llama_perf|^[[:space:]]*$|^Exiting|^> France')
+    if [ -z "$txt" ]; then
+        echo "=== ARM ${tag} rc=${rc} FAIL: empty extraction -- refusing to hash (e3b0c442 trap)"
+        ARM_SHA=""
+        return 1
+    fi
+    sha=$(printf '%s' "$txt" | sha256sum | cut -d' ' -f1)
+    len=${#txt}
+
+    local tmp54 sha54 len54
+    tmp54=/tmp/h66_${tag}_${ATT}_h54.txt
+    sed -n '/^> France$/,/^\[ Prompt:/p' "$raw" | sed '1d;$d' | sed '1{/^$/d}' > "$tmp54"
+    sha54=$(sha256sum "$tmp54" | cut -d' ' -f1)
+    len54=$(wc -c < "$tmp54")
+    printf '=== ARM %s rc=%d\n' "$tag" "$rc"
+    printf '    compact_sha256=%s compact_len=%d\n' "$sha" "$len"
+    printf '    h54_sha256=%s h54_len=%d\n' "$sha54" "$len54"
+    ARM_SHA=$sha
+    ARM_SHA54=$sha54
+    if [ "$rc" -ne 0 ]; then
+        echo "    FAIL: p1_race rc=$rc"
+        return 1
+    fi
+}
+
+# the round's baseline env for every arm, identical to h65's text1b
+export GGML_GAUDI_CLAIM_EXTRA=1
+export GGML_GAUDI_CLAIM_DELTA=1
+unset GGML_GAUDI_ORDER_FENCE GGML_GAUDI_ORDER_FENCE_NOWAIT \
+      GGML_GAUDI_ORDER_FENCE_SO_WRITE GGML_GAUDI_ORDER_FENCE_SO_BASE \
+      GGML_GAUDI_ORDER_FENCE_POLL GGML_GAUDI_ORDER_FENCE_TRACE \
+      GGML_GAUDI_TPC_DCORE_MASK
+
+case "$ARM" in
+    default)
+        _arm default || exit 1
+        echo "=== RESULT default compact=$ARM_SHA"
+        ;;
+    fence)
+        export GGML_GAUDI_ORDER_FENCE=1
+        _arm fence
+        echo "=== RESULT fence compact=${ARM_SHA:-<none>}"
+        ;;
+    nowait)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_NOWAIT=1
+        _arm nowait
+        echo "=== RESULT nowait compact=${ARM_SHA:-<none>}"
+        ;;
+    nowrite)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_NOWAIT=1
+        export GGML_GAUDI_ORDER_FENCE_SO_WRITE=0
+        _arm nowrite
+        echo "=== RESULT nowrite compact=${ARM_SHA:-<none>}"
+        ;;
+    dcore3)
+        export GGML_GAUDI_ORDER_FENCE=1
+        export GGML_GAUDI_TPC_DCORE_MASK=8
+        _arm dcore3
+        echo "=== RESULT dcore3 compact=${ARM_SHA:-<none>}"
+        ;;
+    sobase)
+        if [ -z "$ARG" ]; then
+            echo "FAIL: sobase needs an object id (e.g. 60)"
+            exit 2
+        fi
+        export GGML_GAUDI_ORDER_FENCE=1
+        export GGML_GAUDI_ORDER_FENCE_SO_SLOT="$ARG"
+        _arm sobase
+        echo "=== RESULT sobase($ARG) compact=${ARM_SHA:-<none>}"
+        ;;
+    # in-flight poll: the pass stalls, but the [s26-poll] rows printed while it
+    # is live say whether the producer SOB reached the arm target and whether
+    # the fence counter ever moved.
+    poll)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_FENCE_POLL=50
+        raw=/mnt/run_logs/gaudi/h66_poll_${ATT}.log
+        echo "=== POLL: --temp 0 -n 4, poll every 50 ms"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        rc=${PIPESTATUS[0]}
+        echo "=== POLL rc=$rc cfg=$(grep -ac 's26-cfg' "$raw") poll_rows=$(grep -ac 's26-poll' "$raw")"
+        grep -aE 's26-cfg|s26-so|s26-poll' "$raw" | head -80
+        ;;
+    # the rung question, without a model run: can the ENGINE write an SOB at
+    # SO slot ARG? Prints the before/after cfg readback of that object.
+    sosig)
+        if [ -z "$ARG" ]; then
+            echo "FAIL: sosig needs an SO slot (0 = id 438, 384 = id 1206)"
+            exit 2
+        fi
+        echo "=== RUNG so_signal slot=$ARG"
+        GGML_GAUDI_BATCH=0 GAUDI_SOSIG_SLOT="$ARG" ./gaudi-bringup so_signal 2>&1 | tail -30
+        ;;
+    '')
+        echo "usage: ./h66_probe.sh {default|fence|nowait|nowrite|dcore3|sobase} [attempt] [arg]"
+        exit 2
+        ;;
+    *)
+        echo "FAIL: unknown arm '$ARM'"
+        exit 2
+        ;;
+esac
+
+echo "=== h66 arm=$ARM attempt=$ATT DONE rev=$REV ==="
