@@ -259,6 +259,17 @@ case "$ARM" in
             GAUDI_FENCE_MULTI_DATA=1 GAUDI_FENCE_MULTI_TPC=1 GAUDI_FENCE_MULTI_GATE_AFTER=1 \
             ./gaudi-bringup fence_multi 2>&1 | tail -25
         ;;
+    # h68: the placement-induced cycle in isolation — two queues, two gates, two
+    # independent launches, no dependency edge that is cyclic.
+    fcycle)
+        echo "=== RUNG fence_cycle (gate A/q0 waits L1, gate B/q1 waits L0; L1 behind B, L0 behind A)"
+        GGML_GAUDI_BATCH=0 ./gaudi-bringup fence_cycle 2>&1 | tail -25
+        ;;
+    # the control: the same two gates and launches, submitted launches-first
+    fcycleorder)
+        echo "=== RUNG fence_cycle control (launches before the gates)"
+        GGML_GAUDI_BATCH=0 GAUDI_FCYCLE_ORDER=1 ./gaudi-bringup fence_cycle 2>&1 | tail -25
+        ;;
     fmulti)
         echo "=== RUNG fence_multi N=${3:-1} DEC=${4:-1} SEQ=${5:-0} QID=${8:-132}"
         GGML_GAUDI_BATCH=0 GAUDI_FENCE_MULTI_N="${3:-1}" GAUDI_FENCE_MULTI_DEC="${4:-1}" \
@@ -348,6 +359,20 @@ case "$ARM" in
         ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
         echo "=== SMALLPOLL rows ==="
         tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
+        ;;
+    # h68: only fan-out edges get a gate (one producer). The dependency signal
+    # is "queue q reached launch k" — queue-granular — so multi-producer arms
+    # overlap into a cycle (§27.28). If this retires and the text is the
+    # baseline, the single-producer carrier works end to end.
+    fencesingle)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_ORDER_FENCE_MAXPROD=1 GGML_GAUDI_BATCH_CHUNKS="${3:-64}" \
+            GGML_GAUDI_ORDER_FENCE_TRACE=1
+        _arm fencesingle
+        echo "=== RESULT fencesingle(${3:-64}) compact=${ARM_SHA:-<none>}"
+        echo "--- arms ---"
+        tr '\r' '\n' < /mnt/run_logs/gaudi/h66_raw_fencesingle_${ATT}.log 2>/dev/null |
+            grep -ac 's26-arm'
         ;;
     '')
         echo "usage: ./h66_probe.sh {default|fence|nowait|nowrite|dcore3|sobase} [attempt] [arg]"
