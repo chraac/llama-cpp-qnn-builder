@@ -374,6 +374,24 @@ case "$ARM" in
         echo "=== SMALLPOLL2 rows ==="
         tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
         ;;
+    # h69 discriminator, PRE-REGISTERED before the run: the non-early shape
+    # arms the monitor AFTER the launch it watches (arm chunk index > the
+    # needed launch's chunk), which is a lost edge for an edge-triggered
+    # monitor. This arm hoists the arm into a leading, waited CS and keeps both
+    # the [s26-bk] rows and the poll. Retires / coherent text => H4 (the
+    # emission shape was the defect). Still stalls => H3 (a gate opens and the
+    # queue does not act), and f0 is trustworthy here because the leading arm
+    # CS carries the fence-counter reset.
+    fencesmallmonearlypoll)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 GGML_GAUDI_ORDER_ARM_EARLY=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1 \
+            GGML_GAUDI_ORDER_FENCE_POLL=50
+        raw=/mnt/run_logs/gaudi/h69_earlypoll_${ATT}.log
+        echo "=== SMALLEARLYPOLL (leading arm CS + poll + trace) -n 4"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        echo "=== SMALLEARLYPOLL rows ==="
+        tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
+        ;;
     # h68: only fan-out edges get a gate (one producer). The dependency signal
     # is "queue q reached launch k" — queue-granular — so multi-producer arms
     # overlap into a cycle (§27.28). If this retires and the text is the
