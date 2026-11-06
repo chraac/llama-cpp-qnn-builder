@@ -392,6 +392,27 @@ case "$ARM" in
         echo "=== SMALLEARLYPOLL rows ==="
         tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
         ;;
+    # h69 last invocation: the same stalling shape as fencesmallmon (passes 1-4
+    # retire, pass 5 parks q20 at launch 0 of generation 5). This arm changes
+    # nothing about the emission; it makes the launcher dump the PASS STRUCTURE
+    # at the stall: per queue, every chunk in pass order with its kind (launch /
+    # gate / wait_idx / publish / signal), the gate targets, the arm words
+    # decoded by sm_objs::mon_arm_word, the producers' SOBs and the four fence
+    # registers. PRE-REGISTERED: q20's launch 0 behind a gate on q20 that waits
+    # on a later q20 launch => the §27.28 cycle (redesign, stop). q20's launch 0
+    # first on its queue and still not running => the block is outside q20's
+    # list; report what the CS holds, propose no fix.
+    fencesmalldump)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1
+        raw=/mnt/run_logs/gaudi/h69_dump_${ATT}.log
+        echo "=== SMALLDUMP (mon carrier + stall-time pass dump) -n 4"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        echo "=== SMALLDUMP stall ==="
+        tr '\r' '\n' < "$raw" | grep -a "s26-stall" | head -80
+        echo "=== SMALLDUMP faults ==="
+        tr '\r' '\n' < "$raw" | grep -a "not completed" | head -4
+        ;;
     # h68: only fan-out edges get a gate (one producer). The dependency signal
     # is "queue q reached launch k" — queue-granular — so multi-producer arms
     # overlap into a cycle (§27.28). If this retires and the text is the
