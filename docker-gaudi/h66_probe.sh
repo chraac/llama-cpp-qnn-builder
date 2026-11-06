@@ -360,6 +360,20 @@ case "$ARM" in
         echo "=== SMALLPOLL rows ==="
         tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
         ;;
+    # h69: h68's fencesmallmonpoll, WITHOUT the leading arm CS — the same
+    # emission shape as fencesmallmon (monitors embedded in the gate chunk), so
+    # the [s26-poll] sod/prod rows and the build-time [s26-bk] rows describe
+    # the same pass image.
+    fencesmallmonpoll2)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1 \
+            GGML_GAUDI_ORDER_FENCE_POLL=50
+        raw=/mnt/run_logs/gaudi/h69_smallpoll_${ATT}.log
+        echo "=== SMALLPOLL2 (no early arm) -n 4"
+        ./llama-cli -m "$M8" -p France -n 4 -ngl 99 --temp 0 -st 2>&1 | tee "$raw"
+        echo "=== SMALLPOLL2 rows ==="
+        tr '\r' '\n' < "$raw" | grep -a "s26-arm\|s26-poll" | tail -40
+        ;;
     # h68: only fan-out edges get a gate (one producer). The dependency signal
     # is "queue q reached launch k" — queue-granular — so multi-producer arms
     # overlap into a cycle (§27.28). If this retires and the text is the
