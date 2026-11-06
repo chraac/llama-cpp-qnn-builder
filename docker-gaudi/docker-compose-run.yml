@@ -215,6 +215,7 @@ services:
       # h28 probe A: the shipped wait chunks with an empty body (dispatch cost
       # without the dependency). Incoherent by construction — a probe.
       GGML_GAUDI_ORDER_NOSPIN: ${GGML_GAUDI_ORDER_NOSPIN:-}
+      GGML_GAUDI_ORDER_DRVWAIT: ${GGML_GAUDI_ORDER_DRVWAIT:-}
       GGML_GAUDI_BATCH_TRACE: ${GGML_GAUDI_BATCH_TRACE:-}
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}

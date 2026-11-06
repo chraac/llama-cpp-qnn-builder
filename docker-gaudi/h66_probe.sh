@@ -261,6 +261,25 @@ case "$ARM" in
         ;;
     # h68: the placement-induced cycle in isolation — two queues, two gates, two
     # independent launches, no dependency edge that is cyclic.
+    # h73: is the DRIVER signal CS ordered after the engine? K launches add 1 to
+    # an SOB, then signal(q0) + wait(q1), then the SOB is read: ordered => K.
+    # h73: the DRIVER-wait carrier — signal(producer) + wait(consumer) between
+    # pass segments, no monitor, no fence, no mailbox.
+    # h73: the determinism gate on the driver-wait carrier
+    drvwaitdet)
+        export GGML_GAUDI_ORDER_DRVWAIT=1
+        echo "=== DET DRVWAIT 8x64"
+        P1_MODEL=$M8 P1_RUNS=8 P1_TOK=64 ./p1_race.sh -c 512 2>&1 | tail -12
+        ;;
+    drvwait)
+        export GGML_GAUDI_ORDER_DRVWAIT=1
+        _arm drvwait
+        echo "=== RESULT drvwait compact=${ARM_SHA:-<none>}"
+        ;;
+    swait)
+        echo "=== RUNG signal_wait K=${3:-200}"
+        GGML_GAUDI_BATCH=0 GAUDI_SW_K="${3:-200}" ./gaudi-bringup signal_wait 2>&1 | tail -12
+        ;;
     fcycle)
         echo "=== RUNG fence_cycle (gate A/q0 waits L1, gate B/q1 waits L0; L1 behind B, L0 behind A)"
         GGML_GAUDI_BATCH=0 ./gaudi-bringup fence_cycle 2>&1 | tail -25
@@ -328,6 +347,18 @@ case "$ARM" in
     # which §27.23 killed). Small enough that the §27.22 hang does not appear,
     # large enough that intra-pass gates still exist — the first configuration
     # that could show a working gate in the launcher.
+    # h73: the W-chunk dump — does a wait depend on a launch placed after it, or
+    # on a publish a later chunk carries? Host-side data, printed at build time.
+    fencedump)
+        export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
+            GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_WDUMP=1 \
+            GGML_GAUDI_ORDER_FENCE_TRACE=1
+        _arm fencedump
+        echo "=== RESULT fencedump(${3:-64}) compact=${ARM_SHA:-<none>}"
+        echo "--- W chunks ---"
+        tr '\r' '\n' < /mnt/run_logs/gaudi/h66_raw_fencedump_${ATT}.log 2>/dev/null |
+            grep -a 's26-w' | head -40
+        ;;
     fencesmallmon)
         export GGML_GAUDI_ORDER_FENCE=1 GGML_GAUDI_ORDER_MON=1 \
             GGML_GAUDI_BATCH_CHUNKS="${3:-64}" GGML_GAUDI_ORDER_FENCE_TRACE=1
