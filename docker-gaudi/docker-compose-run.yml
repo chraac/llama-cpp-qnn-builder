@@ -52,6 +52,9 @@ services:
       # token-axis kernel is exact but slower than the CPU tower (see the
       # claim in ggml-gaudi.cpp); the knob is the A/B seam for the tile
       GGML_GAUDI_ATTN_PREFILL: ${GGML_GAUDI_ATTN_PREFILL:-}
+      # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
+      # "1" = tok4); empty = the shipped untiled f32 GEMV
+      GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -324,6 +327,9 @@ services:
       # ggml_gemv_q6_k_lanes_pre_k21, ggml_gemv_q6_k_lanes_tok4)
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
       GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
+      # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
+      # "1" = tok4); empty = the shipped untiled f32 GEMV
+      GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
