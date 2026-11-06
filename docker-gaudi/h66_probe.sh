@@ -276,6 +276,12 @@ case "$ARM" in
         _arm drvwait
         echo "=== RESULT drvwait compact=${ARM_SHA:-<none>}"
         ;;
+    # h73: the driver wait ONLY on cross-dcore edges — where the spin is already
+    # the fallback, so the cost replaces one instead of adding to a fast path.
+    drvwaitx)
+        echo "=== BENCH DRVWAIT=cross"
+        GGML_GAUDI_ORDER_DRVWAIT=cross P1_MODEL=$M8 P1_RUNS=1 P1_TOK=64 ./p1_race.sh -c 512 2>&1 | tail -8
+        ;;
     swait)
         echo "=== RUNG signal_wait K=${3:-200}"
         GGML_GAUDI_BATCH=0 GAUDI_SW_K="${3:-200}" ./gaudi-bringup signal_wait 2>&1 | tail -12
