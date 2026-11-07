@@ -19,6 +19,7 @@
 #   --targets         cmake --build targets (default: "test-backend-ops llama-cli llama-bench")
 #   --cmake-options   extra cmake defines, e.g. "-DLLAMA_SANITIZE_ADDRESS=on"
 #   --run-tests       after building, run docker_compose_run_test.sh -b CPU
+#   --ctest           after building, run the kernel gate selftests under ctest
 
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 _llama_cpp_repo_dir="$_script_dir/../../llama.cpp"
@@ -29,6 +30,7 @@ _build_type='Release'
 _user_id=$(id -u)
 _enable_ggml_gaudi=1
 _enable_gaudi_kernels=1
+_run_ctest=0
 _build_targets='test-backend-ops llama-cli llama-bench'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
@@ -76,6 +78,10 @@ while (("$#")); do
             _run_backend_tests=1
             shift
         ;;
+        --ctest)
+            _run_ctest=1
+            shift
+        ;;
         *) # preserve positional arguments
             echo "Invalid option $1"
             exit 1
@@ -120,6 +126,7 @@ export SHOULD_REBUILD=$_rebuild
 export HOST_USER_ID=$_user_id
 export GGML_GAUDI=$_enable_ggml_gaudi
 export GAUDI_KERNELS=$_enable_gaudi_kernels
+export GAUDI_CTEST=$_run_ctest
 export BUILD_TARGETS=$_build_targets
 export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
 

@@ -98,6 +98,17 @@ fi
 
 cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
 
+# h93: run the kernel gate selftests under ctest. The build dir is
+# container-local and only artifacts are copied out, so a ctest entry in the
+# kernels subdirectory is unreachable from the host; run it here when asked.
+# Scoped to the two gate selftests: they are script-only, while the top-level
+# suite expects a fully configured tree.
+if [ "${GAUDI_CTEST:-0}" -eq 1 ]; then
+    echo "h93: running the kernel gate selftests under ctest"
+    ctest --test-dir "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi/kernels" \
+          -R "vlm_gate_selftest|spill_gate_selftest" --output-on-failure
+fi
+
 # Copy the output files to the output directory
 chmod -R u+rw "$OUTPUT_DIR"
 
