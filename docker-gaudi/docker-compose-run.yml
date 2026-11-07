@@ -27,6 +27,8 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
+      # h104: the affine Q4_K gate/up pair (default OFF; =1 is the same-binary A/B)
+      GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h36: the delta-net block (hold the tower, fire one launch)
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
       GGML_GAUDI_GDN_BLOCK_CHECK: ${GGML_GAUDI_GDN_BLOCK_CHECK:-}
@@ -115,6 +117,8 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
+      # h104: the affine Q4_K gate/up pair (default OFF; =1 is the same-binary A/B)
+      GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h36: the delta-net block (hold the tower, fire one launch)
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
       GGML_GAUDI_GDN_BLOCK_CHECK: ${GGML_GAUDI_GDN_BLOCK_CHECK:-}
