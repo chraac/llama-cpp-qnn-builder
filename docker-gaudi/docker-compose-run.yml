@@ -338,6 +338,9 @@ services:
       # ggml_gemv_q6_k_lanes_pre_k21, ggml_gemv_q6_k_lanes_tok4)
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
       GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
+      # h109/K50(a): FA body by name (ggml_flash_attn_ext_f32_cephes = the
+      # Cephes exp + decay-select body; empty = the shipped LUT-exp body)
+      GGML_GAUDI_FA_KERNEL: ${GGML_GAUDI_FA_KERNEL:-}
       # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
       # "1" = tok4); empty = the shipped untiled f32 GEMV
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
