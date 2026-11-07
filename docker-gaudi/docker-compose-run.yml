@@ -20,8 +20,11 @@ services:
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
+      GGML_GAUDI_D4: ${GGML_GAUDI_D4:-}
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
       GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
+      # h89: V+K as one GEMV launch (reuses the shipped q8_0 pair kernel)
+      GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
       # h36: the delta-net block (hold the tower, fire one launch)
@@ -105,8 +108,11 @@ services:
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
+      GGML_GAUDI_D4: ${GGML_GAUDI_D4:-}
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
       GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
+      # h89: V+K as one GEMV launch (reuses the shipped q8_0 pair kernel)
+      GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
       # h36: the delta-net block (hold the tower, fire one launch)
