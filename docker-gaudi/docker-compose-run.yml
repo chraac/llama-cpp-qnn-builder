@@ -310,6 +310,7 @@ services:
       GAUDI_GEMV_WARMUP: ${GAUDI_GEMV_WARMUP:-}
       # H4 K6 probe: stage the activation in SRAM (removes the per-row x re-reads)
       GAUDI_GEMV_ACT_SRAM: ${GAUDI_GEMV_ACT_SRAM:-}
+      GAUDI_GEMV_W_SRAM: ${GAUDI_GEMV_W_SRAM:-}
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
@@ -385,6 +386,7 @@ services:
       # Q8_0 integer-dot GEMV bench (gaudi-bringup q8_perf)
       GAUDI_Q8_K: ${GAUDI_Q8_K:-}
       GAUDI_Q8_N: ${GAUDI_Q8_N:-}
+      GAUDI_Q8_W_SRAM: ${GAUDI_Q8_W_SRAM:-}
       # decode flash-attention KV-axis probe (gaudi-bringup fattn_kv, h11 item 0)
       GAUDI_FA_KV: ${GAUDI_FA_KV:-}
       GAUDI_FA_NHK: ${GAUDI_FA_NHK:-}
