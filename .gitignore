@@ -13,3 +13,4 @@ models
 *.so
 build_h*/*
 tmp_h115/*
+tmp_hlq/*
