@@ -189,6 +189,27 @@ services:
       GAUDI_FW_SCHED_ALL: ${GAUDI_FW_SCHED_ALL:-}
       GAUDI_FW_SCHED_MME: ${GAUDI_FW_SCHED_MME:-}
       GAUDI_FW_SCHED_STRICT: ${GAUDI_FW_SCHED_STRICT:-}
+      # M3b/MME bring-up knobs. Without these the --env value is silently
+      # dropped and the rung runs its default arm (cost a whole run: a
+      # GAUDI_M3B_GENERIC_DCCM=1 arm actually took the MME window loader).
+      GAUDI_M3B_NOVERIFY: ${GAUDI_M3B_NOVERIFY:-}
+      GAUDI_M3B_SKIP_CQ: ${GAUDI_M3B_SKIP_CQ:-}
+      GAUDI_M3B_GENERIC_DCCM: ${GAUDI_M3B_GENERIC_DCCM:-}
+      GAUDI_M3B_DCCM_PROBE: ${GAUDI_M3B_DCCM_PROBE:-}
+      GAUDI_M3B_DCCM_WALK: ${GAUDI_M3B_DCCM_WALK:-}
+      GAUDI_M3B_SKIP_DCCM_POLL: ${GAUDI_M3B_SKIP_DCCM_POLL:-}
+      GAUDI_M3B_MME_MUL: ${GAUDI_M3B_MME_MUL:-}
+      GAUDI_DCCM_SUBMIT: ${GAUDI_DCCM_SUBMIT:-}
+      GAUDI_ARCQ_NOPUSH: ${GAUDI_ARCQ_NOPUSH:-}
+      GAUDI_MME_ARM: ${GAUDI_MME_ARM:-}
+      GAUDI_MME_CHAIN: ${GAUDI_MME_CHAIN:-}
+      GAUDI_MME_CMD: ${GAUDI_MME_CMD:-}
+      GAUDI_MME_MASK_IDLE: ${GAUDI_MME_MASK_IDLE:-}
+      GAUDI_MME_POST_NULL: ${GAUDI_MME_POST_NULL:-}
+      GAUDI_MME_POST_DESC_CLR: ${GAUDI_MME_POST_DESC_CLR:-}
+      GAUDI_MME_WAIT1_MS: ${GAUDI_MME_WAIT1_MS:-}
+      GAUDI_MME_WAIT2_MS: ${GAUDI_MME_WAIT2_MS:-}
+      GAUDI_MME_DT: ${GAUDI_MME_DT:-}
       GGML_GAUDI_TPC: ${GGML_GAUDI_TPC:-}
       # H4 TPC descriptor launch (gaudi-bringup tpc_launch / tpc_replay)
       GAUDI_TPC_TEXT: ${GAUDI_TPC_TEXT:-}
