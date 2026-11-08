@@ -62,6 +62,8 @@ services:
       # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
       # "1" = tok4); empty = the shipped untiled f32 GEMV
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
+      # h115/D16: the tail-predicated ADD body (opt-in; =1 enables)
+      GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -349,6 +351,8 @@ services:
       # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
       # "1" = tok4); empty = the shipped untiled f32 GEMV
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
+      # h115/D16: the tail-predicated ADD body (opt-in; =1 enables)
+      GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
