@@ -250,7 +250,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     # §H4 M4: the SM environment (dcore3: monitor -> SOB -> CQ counter) and
     # the combined FW bring-up against the stub's stepped ARC model; P1a's
     # host-map rung (identity mapping on the stub, launch journaled)
-    for _rung in fw_sm_config fw_bringup host_map; do
+    for _rung in fw_sm_config fw_bringup host_map pdma_bw; do
         echo "=== gaudi-bringup $_rung (stub) ==="
         if GGML_GAUDI_FAKE="$PWD/bin/libggml-gaudi-stub.so"            GGML_GAUDI_KERNEL_PATH="$PWD/ggml/src/ggml-gaudi/kernels"            ./bin/gaudi-bringup "$_rung"                > "$OUTPUT_DIR/logs/gaudi-bringup-${_rung//_/-}-stub.log" 2>&1; then
             tail -n 6 "$OUTPUT_DIR/logs/gaudi-bringup-${_rung//_/-}-stub.log"

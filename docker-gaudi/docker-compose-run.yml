@@ -369,11 +369,18 @@ services:
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
       # S4/S5: per-launch cost-centre report (build / staging DMA / compute CS)
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
-      # M1 precondition probe: PDMA (LIN_DMA) device-to-device streaming bandwidth
+      # M1 precondition probe: PDMA (LIN_DMA) device-to-device streaming bandwidth.
+      # QIDS/ENGINES/STREAMS are the explicit-stream escape (the G3-only mask is
+      # not usable on G2); DST=sram and CB=dram are the M2 transport arms.
       GAUDI_PDMA_MB: ${GAUDI_PDMA_MB:-}
       GAUDI_PDMA_CHUNK_KB: ${GAUDI_PDMA_CHUNK_KB:-}
       GAUDI_PDMA_ENGINE: ${GAUDI_PDMA_ENGINE:-}
       GAUDI_PDMA_CHANNELS: ${GAUDI_PDMA_CHANNELS:-}
+      GAUDI_PDMA_QIDS: ${GAUDI_PDMA_QIDS:-}
+      GAUDI_PDMA_ENGINES: ${GAUDI_PDMA_ENGINES:-}
+      GAUDI_PDMA_STREAMS: ${GAUDI_PDMA_STREAMS:-}
+      GAUDI_PDMA_DST: ${GAUDI_PDMA_DST:-}
+      GAUDI_PDMA_CB: ${GAUDI_PDMA_CB:-}
       GAUDI_PDMA_RUNS: ${GAUDI_PDMA_RUNS:-}
       # Q8_0 integer-dot GEMV bench (gaudi-bringup q8_perf)
       GAUDI_Q8_K: ${GAUDI_Q8_K:-}
