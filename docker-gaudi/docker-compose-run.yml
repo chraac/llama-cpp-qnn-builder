@@ -189,6 +189,7 @@ services:
       GAUDI_FW_SCHED_ALL: ${GAUDI_FW_SCHED_ALL:-}
       GAUDI_FW_SCHED_MME: ${GAUDI_FW_SCHED_MME:-}
       GAUDI_FW_SCHED_STRICT: ${GAUDI_FW_SCHED_STRICT:-}
+      GAUDI_FW_NOLOCAL: ${GAUDI_FW_NOLOCAL:-}
       # M3b/MME bring-up knobs. Without these the --env value is silently
       # dropped and the rung runs its default arm (cost a whole run: a
       # GAUDI_M3B_GENERIC_DCCM=1 arm actually took the MME window loader).
