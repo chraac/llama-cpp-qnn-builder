@@ -11,6 +11,8 @@
 #   pre-registered: fitted alpha < 100 ms kills the fixed-chain hypothesis.
 #
 #   sweep27   27B Q4_0, -p 4,8,32,128,512 -n 0        <- the question (1 load)
+#   sweep27hi 27B Q4_0, -p 64,128,512 (h124's upper points)
+#   sweep27nkvo1 27B Q4_0, -p 4,32,128,512 -nkvo 1    <- h127: shipped-default regime
 #   sweep1b   1B Q8_0, same sweep                     <- the control (small load)
 #   both      sweep27 then sweep1b (default)
 #
@@ -40,12 +42,12 @@ _logs="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$_logs"
 REV=$(cat build_rev.txt 2>/dev/null || echo unknown)
 
-_sweep() { # _sweep <tag> <model> <pps> <extra-args>
+_sweep() { # _sweep <tag> <model> <pps> <extra-args>   (NKVO=0|1 sets -nkvo; default 0)
     local tag=$1 model=$2 pps=$3; shift 3
     local log="$_logs/h124_${tag}.${REV}.log"
     rm -f "$log"
-    echo "=== ARM $tag model=$model p=$pps rev=$REV ==="
-    ./llama-bench -m "$model" -p "$pps" -n 0 -ngl 99 -nkvo 0 -r 3 "$@" -v \
+    echo "=== ARM $tag model=$model p=$pps nkvo=${NKVO:-0} rev=$REV ==="
+    ./llama-bench -m "$model" -p "$pps" -n 0 -ngl 99 -nkvo "${NKVO:-0}" -r 3 "$@" -v \
         2>&1 | tee "$log"
     local rc=${PIPESTATUS[0]}
     echo "=== rc=$rc tag=$tag ==="
@@ -67,10 +69,11 @@ ARM=${1:-both}
 case "$ARM" in
 sweep27)   _sweep sweep27b    "$M27" "$PPS" -lm dio ;;
 sweep27hi) _sweep sweep27b_hi "$M27" 64,128,512 -lm dio ;;   # h124's missing points
+sweep27nkvo1) NKVO=1 _sweep sweep27b_nkvo1 "$M27" 4,32,128,512 -lm dio ;;  # h127: shipped-default regime
 sweep1b)   _sweep sweep1b     "$M1"  "$PPS" ;;
 both)
     _sweep sweep27b "$M27" "$PPS" -lm dio
     _sweep sweep1b  "$M1"  "$PPS"
     ;;
-*) echo "usage: $0 {sweep27|sweep27hi|sweep1b|both}"; exit 2 ;;
+*) echo "usage: $0 {sweep27|sweep27hi|sweep27nkvo1|sweep1b|both}"; exit 2 ;;
 esac
