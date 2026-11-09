@@ -32,6 +32,32 @@ case "${1:-}" in
     arm trace_items env GGML_GAUDI_Q4_TOK_KERNEL=$KS GGML_GAUDI_Q8_TRACE=1 \
       ./test-backend-ops test -o MUL_MAT -b GAUDI0 --test-file $LADDER
     ;;
+  test_ladder_off)
+    arm test_ladder_off ./test-backend-ops test -o MUL_MAT -b GAUDI0 --test-file $LADDER
+    ;;
+  text_gate)
+    # The ladder file's test mode is not a correctness oracle (its reference is
+    # NaN even for the shipped body), so the body's text gate is the oracle:
+    # two 1B Q4_0 loads, greedy, same prompt. The csplit path runs at n_tok=20.
+    M=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf
+    P="The capital of France is"
+    ./llama-cli -m "$M" -c 512 -p "$P" -n 32 -ngl 99 -nkvo -st --temp 0 \
+      > "$OUT/h138_text_off.${REV}.log" 2>&1
+    env GGML_GAUDI_Q4_TOK_KERNEL=$KS ./llama-cli -m "$M" -c 512 -p "$P" -n 32 \
+      -ngl 99 -nkvo -st --temp 0 > "$OUT/h138_text_on.${REV}.log" 2>&1
+    ext() { sed -n "/^\(> \)\?${P}/,/^\[ Prompt:/p" "$1" | sed '$d'; }
+    ext "$OUT/h138_text_off.${REV}.log" > "$OUT/h138_text_off.txt"
+    ext "$OUT/h138_text_on.${REV}.log"  > "$OUT/h138_text_on.txt"
+    echo "=== text off ==="; cat "$OUT/h138_text_off.txt"
+    echo "=== text on ===";  cat "$OUT/h138_text_on.txt"
+    if [ ! -s "$OUT/h138_text_off.txt" ] || [ ! -s "$OUT/h138_text_on.txt" ]; then
+      echo "=== text_gate: EMPTY OUTPUT — not a comparison ==="
+    elif diff -q "$OUT/h138_text_off.txt" "$OUT/h138_text_on.txt" >/dev/null; then
+      echo "=== text_gate: MATCH ==="
+    else
+      echo "=== text_gate: MISMATCH ==="
+    fi
+    ;;
   test_off)
     arm test_off ./test-backend-ops test -o MUL_MAT -b GAUDI0
     ;;
