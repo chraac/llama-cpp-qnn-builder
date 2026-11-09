@@ -40,18 +40,19 @@ _logs="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$_logs"
 REV=$(cat build_rev.txt 2>/dev/null || echo unknown)
 
-_sweep() { # _sweep <tag> <model> <extra-args>
-    local tag=$1 model=$2; shift 2
+_sweep() { # _sweep <tag> <model> <pps> <extra-args>
+    local tag=$1 model=$2 pps=$3; shift 3
     local log="$_logs/h124_${tag}.${REV}.log"
     rm -f "$log"
-    echo "=== ARM $tag model=$model p=$PPS rev=$REV ==="
-    ./llama-bench -m "$model" -p "$PPS" -n 0 -ngl 99 -nkvo 0 -r 3 "$@" -v \
+    echo "=== ARM $tag model=$model p=$pps rev=$REV ==="
+    ./llama-bench -m "$model" -p "$pps" -n 0 -ngl 99 -nkvo 0 -r 3 "$@" -v \
         2>&1 | tee "$log"
     local rc=${PIPESTATUS[0]}
     echo "=== rc=$rc tag=$tag ==="
+    # llama-bench table rows look like:  | model | ... | pp32 | 53.00 +- 0.10 |
     local rows
-    rows=$(grep -cE '^[[:space:]]*pp[0-9]+' "$log" 2>/dev/null || echo 0)
-    echo "pp rows in log: $rows (expect 5)"
+    rows=$(grep -cE '\|[[:space:]]*pp[0-9]+[[:space:]]*\|' "$log" 2>/dev/null || echo 0)
+    echo "pp rows in log: $rows (expect $(awk -F, '{print NF}' <<< "$pps"))"
     if grep -q "MOCK launcher" "$log"; then
         echo "FAIL: MOCK launcher -- nothing was computed"
         return 1
@@ -64,11 +65,12 @@ _sweep() { # _sweep <tag> <model> <extra-args>
 
 ARM=${1:-both}
 case "$ARM" in
-sweep27) _sweep sweep27b "$M27" -lm dio ;;
-sweep1b) _sweep sweep1b "$M1" ;;
+sweep27)   _sweep sweep27b    "$M27" "$PPS" -lm dio ;;
+sweep27hi) _sweep sweep27b_hi "$M27" 64,128,512 -lm dio ;;   # h124's missing points
+sweep1b)   _sweep sweep1b     "$M1"  "$PPS" ;;
 both)
-    _sweep sweep27b "$M27" -lm dio
-    _sweep sweep1b "$M1"
+    _sweep sweep27b "$M27" "$PPS" -lm dio
+    _sweep sweep1b  "$M1"  "$PPS"
     ;;
-*) echo "usage: $0 {sweep27|sweep1b|both}"; exit 2 ;;
+*) echo "usage: $0 {sweep27|sweep27hi|sweep1b|both}"; exit 2 ;;
 esac
