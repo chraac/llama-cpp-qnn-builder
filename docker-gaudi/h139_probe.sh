@@ -41,10 +41,15 @@ case "${1:-}" in
   text)
     # greedy text gate: the body's output is real, so the two bodies must match
     P="The capital of France is"
-    env $CLAIM_ENV ./llama-cli -m "$M27" -c 512 -p "$P" -n 32 -ngl 99 -nkvo -st --temp 0 \
+    # h139 engagement proof: Q8_TRACE prints "launch trace: <name> loaded at"
+    # from the hlthunk loader, so each log names the body it actually ran.
+    # ggml INFO maps to verbosity 4 (trace) and llama-cli's default thold is 3,
+    # so -v (INT_MAX) is required or the trace is filtered out.
+    env $CLAIM_ENV GGML_GAUDI_Q8_TRACE=1 \
+      ./llama-cli -m "$M27" -c 512 -p "$P" -n 32 -ngl 99 -nkvo -st --temp 0 -v \
       > "$OUT/h139_text_shipped.${REV}.log" 2>&1
-    env $CLAIM_ENV GGML_GAUDI_GDN_KERNEL=ggml_gated_delta_net_f32_uj8 \
-      ./llama-cli -m "$M27" -c 512 -p "$P" -n 32 -ngl 99 -nkvo -st --temp 0 \
+    env $CLAIM_ENV GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_GDN_KERNEL=ggml_gated_delta_net_f32_uj8 \
+      ./llama-cli -m "$M27" -c 512 -p "$P" -n 32 -ngl 99 -nkvo -st --temp 0 -v \
       > "$OUT/h139_text_uj8.${REV}.log" 2>&1
     ext() { sed -n "/^\(> \)\?${P}/,/^\[ Prompt:/p" "$1" | sed '$d'; }
     ext "$OUT/h139_text_shipped.${REV}.log" > "$OUT/h139_text_shipped.txt"
