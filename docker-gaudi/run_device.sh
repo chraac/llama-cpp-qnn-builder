@@ -171,8 +171,11 @@ _sync_to() { # _sync_to <local-path> <remote-path>
     fi
     # The swap runs BEFORE the chmod: until the mv runs, $dst_parent/$dst_name
     # may not exist, and a failing chmod would abort the chain under `set -e`.
+    # The chmod is best-effort: models/ is excluded from the sync, so a GGUF a
+    # previous container wrote as root stays root-owned and is not ours to
+    # chmod -- aborting the whole round on that would be a false failure.
     tar -C "$(dirname "$src")" --exclude="$src_name/models" -cf - "$src_name" \
-        | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf -$_swap && chmod -R +x $dst_parent/$dst_name"
+        | $_ssh "mkdir -p $dst_parent && tar -C $dst_parent -xf -$_swap && { chmod -R +x $dst_parent/$dst_name 2>/dev/null || true; }"
 }
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
     local rmt="${1%/}"
