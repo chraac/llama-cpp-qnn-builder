@@ -27,9 +27,9 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
-      # h104: the affine Q4_K gate/up pair (default OFF; =1 is the same-binary A/B)
+      # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
-      # h112: the affine Q5_K gate/up pair (opt-in; =1 enables)
+      # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
       GGML_GAUDI_D4_Q5K: ${GGML_GAUDI_D4_Q5K:-}
       # h36: the delta-net block (hold the tower, fire one launch)
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
@@ -66,7 +66,7 @@ services:
       # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
       # "1" = tok4); empty = the shipped untiled f32 GEMV
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
-      # h115/D16: the tail-predicated ADD body (opt-in; =1 enables)
+      # h115/D16: the tail-predicated ADD body (default ON; =0 is the A/B)
       GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
@@ -125,9 +125,9 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
-      # h104: the affine Q4_K gate/up pair (default OFF; =1 is the same-binary A/B)
+      # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
-      # h112: the affine Q5_K gate/up pair (opt-in; =1 enables)
+      # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
       GGML_GAUDI_D4_Q5K: ${GGML_GAUDI_D4_Q5K:-}
       # h36: the delta-net block (hold the tower, fire one launch)
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
@@ -310,16 +310,21 @@ services:
       # WAR ordering: on in batch mode (each slice is a 768 MiB-page alloc, so
       # per-op scratch is unaffordable); =0 disables
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
+      # h150: a consumer INPUT waits only on producers that actually wrote the
+      # range (RAW); default ON, =0 is the old every-overlap rule (the same-
+      # binary A/B). Unlisted until h154, so the off arm was unreachable here.
+      GGML_GAUDI_BATCH_RAWIN: ${GGML_GAUDI_BATCH_RAWIN:-}
       # S11 diagnostics: one op per pass, and a QMAN delay between ops
       GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
       GGML_GAUDI_BATCH_OP_DELAY: ${GGML_GAUDI_BATCH_OP_DELAY:-}
-      # S11 publish form: unset = TPC signal chunk (default), msg = QMAN msg_long
+      # S11 publish form: unset = the behalf carrier (default), signal = the old
+      # per-partition signal chunks, msg/kernel = the falsified A/Bs
       GGML_GAUDI_BATCH_PUB: ${GGML_GAUDI_BATCH_PUB:-}
       # S11: =0 drops the conservative "wait for the previous op" (INCOHERENT as
       # of 2026-10-28 - the range check misses an edge; diagnostic only)
       GGML_GAUDI_BATCH_PREVDEP: ${GGML_GAUDI_BATCH_PREVDEP:-}
-      # S11 ordering carrier: unset = in-kernel (sync_gaudi2.h), chunk = the
-      # older signal/wait chunks
+      # S11 ordering carrier: unset = chunk (default), kernel = the in-kernel
+      # sync_gaudi2.h carrier (faster, NOT deterministic; measurement only)
       GGML_GAUDI_BATCH_SYNC: ${GGML_GAUDI_BATCH_SYNC:-}
       # bisect the two halves: force the chunk publish on top of the in-kernel
       # wait (deterministic => sync_publish is the defect, racy => sync_wait)
@@ -373,10 +378,10 @@ services:
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of
-      # upconvert + 2 f32 MACs); =1 opts in, empty = the upconvert kernels
+      # upconvert + 2 f32 MACs); default ON, =0 restores the upconvert kernels
       GGML_GAUDI_WIDE_ACT: ${GGML_GAUDI_WIDE_ACT:-}
-      # h133: f16 token-tile prefill GEMM (n_tok >= 8, N % 128 == 0); empty =
-      # on, =0 restores the CPU fallback (the A/B control)
+      # h133: f16 token-tile prefill GEMM (n_tok >= 8, N % 128 == 0); =1 opts
+      # in, empty/0 = the CPU fallback (default OFF; the card measured -6.75 %)
       GGML_GAUDI_F16_GEMM: ${GGML_GAUDI_F16_GEMM:-}
       # K36: select a Q4_K tile variant by name (e.g. ggml_gemv_q4_k_tok2_uj4);
       # empty = the shipped 4x4 tile, the untiled kernel below 4 columns
@@ -394,7 +399,7 @@ services:
       # h73: f32 prefill token tile by name (ggml_gemv_f32_tok4 / _tok2;
       # "1" = tok4); empty = the shipped untiled f32 GEMV
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
-      # h115/D16: the tail-predicated ADD body (opt-in; =1 enables)
+      # h115/D16: the tail-predicated ADD body (default ON; =0 is the A/B)
       GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
       # K21: alternate Q4_0 *tiled* prefill kernel (n_tok >= 4 only), e.g.
       # ggml_gemv_q4_0_lanes_tok_zw4; empty = shipped tile
