@@ -254,13 +254,19 @@ attest_soft() { # log; llama-bench without -v emits no launcher line
     return 0
 }
 
-ts_of() { # log, test-name -> t/s (first numeric field of the row)
+ts_of() { # log, test-name -> t/s (column after the header's "test" column)
+    # The column layout depends on the run: llama-bench adds an `nkvo` column
+    # only when a row has -nkvo 1, so the test column index moves. Find it
+    # from the header instead of hardcoding $8.
     awk -F'|' -v t="$2" '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        !ti {
+            for (i = 2; i < NF; i++) if (trim($i) == "test") { ti = i; break }
+            next
+        }
         {
-            gsub(/^[ \t]+|[ \t]+$/, "", $8);
-            if ($8 == t) {
-                gsub(/^[ \t]+|[ \t]+$/, "", $9);
-                split($9, a, " ");
+            if (trim($ti) == t) {
+                split(trim($(ti + 1)), a, " ");
                 v = a[1];
             }
         }
