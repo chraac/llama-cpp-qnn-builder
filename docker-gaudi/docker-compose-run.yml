@@ -75,6 +75,10 @@ services:
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
       # h115/D16: the tail-predicated ADD body (default ON; =0 is the A/B)
       GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
+      # h150: the RAW-only batch dependency rule (default ON; =0 is the A/B).
+      # h169: listed here too — it was gaudi-device-only, so the CI/stub block
+      # could not A/B a shipped default-on arm.
+      GGML_GAUDI_BATCH_RAWIN: ${GGML_GAUDI_BATCH_RAWIN:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
