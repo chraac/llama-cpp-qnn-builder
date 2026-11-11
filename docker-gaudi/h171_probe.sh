@@ -68,6 +68,11 @@ bench32() { # $1 unique label, $2 kernel name
     ./llama-bench -m "$M27" -p 32 -n 0 -ngl 99 -nkvo 0 -r 3 -lm dio
 }
 
+bench512() { # $1 unique label, $2 kernel name -- the ship's prefill direction
+  arm "$1" env $CLAIM_ENV GGML_GAUDI_GDN_KERNEL="$2" \
+    ./llama-bench -m "$M27" -p 512 -n 0 -ngl 99 -nkvo 0 -r 3 -lm dio
+}
+
 textk() { # $1 unique label, $2 kernel name -- greedy text + engagement trace
   local label=$1 kern=$2 raw="$OUT/h171_${1}.${REV}.raw" log="$OUT/h171_${1}.${REV}.log"
   echo "=== arm $label ($kern) ==="
@@ -125,9 +130,13 @@ case "${1:-}" in
   pp32f) bench32 f_x2q "$X2Q";         bench32 f_shipped "$SHIPPED" ;;
   pp32g) bench32 g_shipped "$SHIPPED"; bench32 g_x2q4 "$X2Q4" ;;
   pp32h) bench32 h_x2q4 "$X2Q4";       bench32 h_shipped "$SHIPPED" ;;
+  pp512a) bench512 a_shipped "$SHIPPED"; bench512 a_rb4 "$RB4" ;;
+  pp512b) bench512 b_rb4 "$RB4";         bench512 b_shipped "$SHIPPED" ;;
+  pp512c) bench512 c_shipped "$SHIPPED"; bench512 c_x2q "$X2Q" ;;
+  pp512d) bench512 d_x2q "$X2Q";         bench512 d_shipped "$SHIPPED" ;;
   oracle) gate_oracle27 ;;
   *)
-    echo "usage: $0 free|textA|textB|textC|textD|pp32a|pp32b|pp32c|pp32d|pp32e|pp32f|pp32g|pp32h|oracle"
+    echo "usage: $0 free|textA|textB|textC|textD|pp32a|pp32b|pp32c|pp32d|pp32e|pp32f|pp32g|pp32h|pp512a|pp512b|pp512c|pp512d|oracle"
     exit 1
     ;;
 esac
