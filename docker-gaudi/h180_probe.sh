@@ -108,9 +108,13 @@ textk() { # $1 unique label, $2 kernel name -- greedy text + engagement trace
   sel=$(grep -c "launch trace: ${kern} entry" "$log" || true)
   shp=$(grep -c "launch trace: ${SHIPPED} entry" "$log" || true)
   echo "$label: trace selected=$sel shipped=$shp"
-  # engagement gate: the selected body ran; the shipped body did not.
+  # engagement gate: the selected body ran; the shipped body did not. The
+  # shipped mirror arm counts the same kernel twice, so its shipped==0 check
+  # does not apply.
   [ "$sel" -gt 0 ] || { echo "$label: FAIL (selected body never engaged)"; return 1; }
-  [ "$shp" -eq 0 ] || { echo "$label: FAIL (shipped body also ran)"; return 1; }
+  if [ "$kern" != "$SHIPPED" ]; then
+    [ "$shp" -eq 0 ] || { echo "$label: FAIL (shipped body also ran)"; return 1; }
+  fi
   echo "$label: PASS"
 }
 
