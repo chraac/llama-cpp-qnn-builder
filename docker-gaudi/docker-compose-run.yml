@@ -41,7 +41,6 @@ services:
       # h164: GDN body by name (empty = shipped ggml_gated_delta_net_f32;
       # ggml_gated_delta_net_f32_daddr = the derived-address prefetch body)
       GGML_GAUDI_GDN_KERNEL: ${GGML_GAUDI_GDN_KERNEL:-}
-      GGML_GAUDI_ARENA_VERIFY: ${GGML_GAUDI_ARENA_VERIFY:-}
       GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
@@ -79,6 +78,13 @@ services:
       # h169: listed here too — it was gaudi-device-only, so the CI/stub block
       # could not A/B a shipped default-on arm.
       GGML_GAUDI_BATCH_RAWIN: ${GGML_GAUDI_BATCH_RAWIN:-}
+      # h172: these four are default-ON launch-path knobs that were
+      # gaudi-device-only, so the CI/stub block could not A/B them (the
+      # same class as BATCH_RAWIN above). Empty keeps the source default.
+      GGML_GAUDI_BATCH_PREVDEP: ${GGML_GAUDI_BATCH_PREVDEP:-}
+      GGML_GAUDI_BOUNCE: ${GGML_GAUDI_BOUNCE:-}
+      GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
+      GGML_GAUDI_SO_PER_PART: ${GGML_GAUDI_SO_PER_PART:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -150,7 +156,6 @@ services:
       # h164: GDN body by name (empty = shipped ggml_gated_delta_net_f32;
       # ggml_gated_delta_net_f32_daddr = the derived-address prefetch body)
       GGML_GAUDI_GDN_KERNEL: ${GGML_GAUDI_GDN_KERNEL:-}
-      GGML_GAUDI_ARENA_VERIFY: ${GGML_GAUDI_ARENA_VERIFY:-}
       GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
       # net-negative as a perf claim on qwen35-27B; needed for -nkvo 0)
@@ -431,7 +436,6 @@ services:
       # N1 probe: 0 = all partitions share one SOB (the pre-N1 form)
       GGML_GAUDI_SO_PER_PART: ${GGML_GAUDI_SO_PER_PART:-}
       # N1 (b): 0 = disable the per-launch SO reset inside the launch CB (default: on)
-      GGML_GAUDI_SO_SET: ${GGML_GAUDI_SO_SET:-}
       # S8/S11-lite: 0 = wait per op (default: 1, pipelined launches)
       GGML_GAUDI_PIPELINE: ${GGML_GAUDI_PIPELINE:-}
       # H4 Phase 2 (K1): block GEMV rows per work item (1|2|4|8|16, default 1)
