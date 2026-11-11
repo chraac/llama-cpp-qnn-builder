@@ -19,6 +19,9 @@
 #   "ggml_gated_delta_net_f32"); h164's daddr arm lost -0.169 % pp32. The trace
 #   must print >= 1 "launch trace: ggml_gated_delta_net_f32 entry" and 0
 #   "..._f32_daddr entry" lines. h164's shipped control count was 1488.
+#   h175 extends the same zero-check to the h170/h171 probe bodies
+#   (ggml_gated_delta_net_f32_rb*, ggml_gdn_red_*, ggml_gated_delta_net_f32_uj8)
+#   and to the h167 ablations.
 #   -v is required: llama-bench / non-verbose llama-cli filters INFO logs.
 #
 # Every knob this script sets is forwarded by a compose block: D4_Q4_CHECK,
@@ -147,6 +150,19 @@ gate_gdn27() {
   echo "gdn27: ggml_gdn_abl*=${abl} (must be 0)"
   if [ "$abl" -ne 0 ]; then
     echo "gdn27: FAIL (an h167 ablation body is selected by default)"
+    return 1
+  fi
+  # h170/h171 probe bodies are A/B controls, never defaults. The shipped
+  # name is matched with its " entry" suffix above, so it does not satisfy
+  # the _rb prefix; rb* covers rb1/rb2/rb4/rb16, gdn_red_ covers x2q and its
+  # block-count variants, and uj8 is the h139 unroll body.
+  local rb red uj8
+  rb=$(grep -c "launch trace: ggml_gated_delta_net_f32_rb" "$log" || true)
+  red=$(grep -c "launch trace: ggml_gdn_red_" "$log" || true)
+  uj8=$(grep -c "launch trace: ggml_gated_delta_net_f32_uj8" "$log" || true)
+  echo "gdn27: rb*=${rb}  gdn_red_*=${red}  uj8=${uj8} (all must be 0)"
+  if [ "$rb" -ne 0 ] || [ "$red" -ne 0 ] || [ "$uj8" -ne 0 ]; then
+    echo "gdn27: FAIL (an h170/h171 probe body is selected by default)"
     return 1
   fi
   echo "gdn27: PASS"
