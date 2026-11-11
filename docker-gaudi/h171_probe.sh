@@ -34,6 +34,8 @@ M27=models/Qwen3.8-27B-q4.gguf
 SHIPPED=ggml_gated_delta_net_f32
 RB4=ggml_gated_delta_net_f32_rb4
 RB16=ggml_gated_delta_net_f32_rb16
+X2Q=ggml_gdn_red_x2q
+X2Q4=ggml_gdn_red_x2q_rb4
 CLAIM_ENV="GGML_GAUDI_CLAIM_EXTRA=1 GGML_GAUDI_CLAIM_DELTA=1"
 D4_ENV="GGML_GAUDI_D4_Q4_CHECK=1 GGML_GAUDI_CLAIM_EXTRA=1 GGML_GAUDI_CLAIM_DELTA=1"
 
@@ -86,7 +88,8 @@ textk() { # $1 unique label, $2 kernel name -- greedy text + engagement trace
     return 1
   fi
   printf '%s' "$gen" | md5sum | tee -a "$log"
-  echo "$label: trace shipped=$(grep -c "launch trace: ${SHIPPED} entry" "$log" || true)" \
+  echo "$label: trace selected=$(grep -c "launch trace: ${kern} entry" "$log" || true)" \
+       "shipped=$(grep -c "launch trace: ${SHIPPED} entry" "$log" || true)" \
        "rb4=$(grep -c "launch trace: ${RB4} entry" "$log" || true)" \
        "rb16=$(grep -c "launch trace: ${RB16} entry" "$log" || true)"
   echo "$label: PASS"
@@ -116,9 +119,15 @@ case "${1:-}" in
   pp32b) bench32 b_rb4 "$RB4";         bench32 b_shipped "$SHIPPED" ;;
   pp32c) bench32 c_shipped "$SHIPPED"; bench32 c_rb16 "$RB16" ;;
   pp32d) bench32 d_rb16 "$RB16";       bench32 d_shipped "$SHIPPED" ;;
+  textC) textk c_shipped "$SHIPPED"; textk c_x2q "$X2Q" ;;
+  textD) textk d_shipped "$SHIPPED"; textk d_x2q4 "$X2Q4" ;;
+  pp32e) bench32 e_shipped "$SHIPPED"; bench32 e_x2q "$X2Q" ;;
+  pp32f) bench32 f_x2q "$X2Q";         bench32 f_shipped "$SHIPPED" ;;
+  pp32g) bench32 g_shipped "$SHIPPED"; bench32 g_x2q4 "$X2Q4" ;;
+  pp32h) bench32 h_x2q4 "$X2Q4";       bench32 h_shipped "$SHIPPED" ;;
   oracle) gate_oracle27 ;;
   *)
-    echo "usage: $0 free|textA|textB|pp32a|pp32b|pp32c|pp32d|oracle"
+    echo "usage: $0 free|textA|textB|textC|textD|pp32a|pp32b|pp32c|pp32d|pp32e|pp32f|pp32g|pp32h|oracle"
     exit 1
     ;;
 esac
