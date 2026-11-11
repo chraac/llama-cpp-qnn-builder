@@ -76,13 +76,13 @@ textk() { # $1 unique label, $2 kernel name -- greedy text + engagement trace
     -ngl 99 -nkvo -st --temp 0 -v > "$raw" 2> "$log"
   echo "=== arm $label exit $? ==="
   attest "$log" || { echo "$label: FAIL (not on the Gaudi2)"; return 1; }
-  # generated text only: llama-cli writes a model-load spinner and a
-  # "[ Prompt: ... ]" timing banner to stdout, and both vary run to run (the
-  # spinner's frame count, the t/s). Hashing them compares the harness, not
-  # the generation -- this arm's first run produced two different hashes for
-  # bit-identical text for exactly that reason.
+  # generated text only: llama-cli writes a model-load spinner, a startup
+  # banner whose `build : bNNNNN-<rev>` line changes per build, and a
+  # "[ Prompt: ... ]" timing banner to stdout, and they vary run to run. Hashing
+  # them compares the harness, not the generation -- that is exactly how this
+  # arm's first run produced two different hashes for bit-identical text.
   local gen
-  gen=$(grep -v -e '^Loading model\.\.\.' -e '^\[ Prompt:' "$raw")
+  gen=$(grep -v -e '^Loading model\.\.\.' -e '^\[ Prompt:' -e '^build *:' "$raw")
   if [ -z "$gen" ]; then
     echo "$label: FAIL (empty generation; refusing to hash nothing)"
     return 1
