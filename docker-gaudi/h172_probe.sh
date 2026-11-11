@@ -92,10 +92,16 @@ done
 sed 's/=$//' "$TMP/probe_raw" | sort -u > "$TMP/probe"
 
 # ---- 4. reachability classes ----------------------------------------------
-# Names not listed in either block.
+# The gate certifies READS, so the classes partition the read set. The
+# compose-key totals are a different population (they include names nothing
+# reads); they are reported separately as dead-compose. Mixing the two is how
+# the first h172 draft printed 34+65+0+30+9 = 138 against read=136.
 comm -23 "$TMP/reads" "$TMP/compose_any" > "$TMP/unlisted"
 comm -12 "$TMP/unlisted" "$TMP/probe" > "$TMP/probeonly"
 comm -23 "$TMP/unlisted" "$TMP/probe" > "$TMP/unreachable"
+comm -12 "$TMP/reads" "$TMP/both"    > "$TMP/both_read"
+comm -12 "$TMP/reads" "$TMP/devonly" > "$TMP/devonly_read"
+comm -12 "$TMP/reads" "$TMP/runonly" > "$TMP/runonly_read"
 # Compose names no source file reads.
 comm -23 "$TMP/compose_any" "$TMP/reads" > "$TMP/dead_compose"
 
@@ -250,11 +256,16 @@ printf 'compose:  %s\n' "$COMPOSE"
 printf 'source:   %s (*.c,*.cpp,*.h)\n' "$SRC"
 printf 'read names: %s\n' "$(wc -l < "$TMP/reads" | tr -d ' ')"
 
-list "BOTH compose blocks"              "$TMP/both"
-list "DEVICE-ONLY (gaudi-device)"       "$TMP/devonly"
-list "RUN-ONLY (gaudi-run)"             "$TMP/runonly"
+# The five lists below partition the READ set (they sum to `read names`).
+list "BOTH compose blocks (reads)"      "$TMP/both_read"
+list "DEVICE-ONLY (reads)"              "$TMP/devonly_read"
+list "RUN-ONLY (reads)"                 "$TMP/runonly_read"
 list "PROBE-ONLY (no compose entry)"    "$TMP/probeonly"
 list "UNREACHABLE (neither)"            "$TMP/unreachable"
+printf '\ncompose keys: both=%s device-only=%s run-only=%s (a different population;\n' \
+  "$(wc -l < "$TMP/both" | tr -d ' ')" "$(wc -l < "$TMP/devonly" | tr -d ' ')" \
+  "$(wc -l < "$TMP/runonly" | tr -d ' ')"
+printf '  names with no reader are listed below as dead-compose)\n'
 
 printf '\nDEFAULT-ON audit (ON when unset; heuristic in the header)\n'
 if [ ! -s "$TMP/default_on" ]; then
@@ -306,9 +317,9 @@ fi
 
 printf '\nSUMMARY read=%s both=%s device-only=%s run-only=%s probe-only=%s unreachable=%s default-on=%s uncertain=%s dead-compose=%s -> %s\n' \
   "$(wc -l < "$TMP/reads" | tr -d ' ')" \
-  "$(wc -l < "$TMP/both" | tr -d ' ')" \
-  "$(wc -l < "$TMP/devonly" | tr -d ' ')" \
-  "$(wc -l < "$TMP/runonly" | tr -d ' ')" \
+  "$(wc -l < "$TMP/both_read" | tr -d ' ')" \
+  "$(wc -l < "$TMP/devonly_read" | tr -d ' ')" \
+  "$(wc -l < "$TMP/runonly_read" | tr -d ' ')" \
   "$(wc -l < "$TMP/probeonly" | tr -d ' ')" \
   "$(wc -l < "$TMP/unreachable" | tr -d ' ')" \
   "$(wc -l < "$TMP/default_on" | tr -d ' ')" \
