@@ -27,6 +27,8 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
+      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B)
+      GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -125,6 +127,8 @@ services:
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
       # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
+      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B)
+      GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
