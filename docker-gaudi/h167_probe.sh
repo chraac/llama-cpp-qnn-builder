@@ -66,9 +66,12 @@ case "${1:-}" in
   pp32b) bench32 state "$STATE"; bench32 attn "$ATTN" ;;
   pp32c) bench32 reduce "$REDUCE"; bench32 skeleton "$SKELETON" ;;
   rev)
-    # second pass on the two largest deltas, ORDER GIVEN (pass them reversed)
-    bench32 "rev1_${2##ggml_}" "$2"
-    bench32 "rev2_${3##ggml_}" "$3"
+    # second pass on the two largest deltas, ORDER GIVEN (pass them reversed).
+    # Label both arms with both names: a bare `rev2_<k2>` collides across two
+    # rev containers whose second arm is the same control, and the second
+    # container overwrote the first's log (h167 run, 2026-11-11).
+    bench32 "rev1_${2##ggml_}_then_${3##ggml_}" "$2"
+    bench32 "rev2_${2##ggml_}_then_${3##ggml_}" "$3"
     ;;
   text)
     # the shipped arm's engagement proof: llama-cli -v so the launcher's
