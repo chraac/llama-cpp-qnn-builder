@@ -63,6 +63,22 @@ trace() {  # $1 label, $2 kernel name
     | tee -a "$OUT/h161_trace_${lab}.${REV}.log"
 }
 
+ktrace() {  # $1 label, $2 kernel name -- which ELF actually launched
+  # GGML_GAUDI_Q8_TRACE is the launcher's per-kernel line (`launch trace: <k>
+  # entry`); GGML_GAUDI_OP_TRACE alone does NOT emit it (h161's first run
+  # counted 0 for both kernels and proved nothing).
+  local lab=$1 k=$2
+  echo "=== arm ktrace_$lab ==="
+  env GGML_GAUDI_D4_Q8_KERNEL="$k" GGML_GAUDI_Q8_TRACE=1 \
+    ./llama-cli -m "$M1Q8" -c 512 -p "The capital of France is" -n 8 \
+      -ngl 99 -nkvo -lm dio --temp 0 -st -lv 4 \
+      > "$OUT/h161_ktrace_${lab}.${REV}.out" 2> "$OUT/h161_ktrace_${lab}.${REV}.log"
+  echo "=== arm ktrace_$lab exit $? ==="
+  echo -n "entries for $k: "
+  grep -c "launch trace: ${k} entry" "$OUT/h161_ktrace_${lab}.${REV}.log" \
+    | tee -a "$OUT/h161_ktrace_${lab}.${REV}.log"
+}
+
 d4chk() {  # $1 kernel name
   local k=$1
   arm "d4chk_${k##*_gu}" env GGML_GAUDI_D4_Q8_KERNEL="$k" GGML_GAUDI_D4_Q4_CHECK=1 \
@@ -78,7 +94,10 @@ text() {  # $1 label, $2 kernel name
       -ngl 99 -nkvo -lm dio --temp 0 -st \
       > "$OUT/h161_text_${lab}.${REV}.out" 2> "$OUT/h161_text_${lab}.${REV}.log"
   echo "=== arm text_$lab exit $? ==="
-  md5sum "$OUT/h161_text_${lab}.${REV}.out" | tee -a "$OUT/h161_text_${lab}.${REV}.log"
+  # hash the GENERATED text only: llama-cli appends a "[ Prompt: ... ]" timing
+  # banner to stdout, which differs run to run and made the raw md5 a lie.
+  grep -v '^\[ Prompt:' "$OUT/h161_text_${lab}.${REV}.out" \
+    | md5sum | tee -a "$OUT/h161_text_${lab}.${REV}.log"
 }
 
 case "${1:-all}" in
@@ -86,6 +105,7 @@ case "${1:-all}" in
   bench)  bench ctl "$SHIPPED"; bench hoist "$HOIST"
           bench hoist_b "$HOIST"; bench ctl_b "$SHIPPED" ;;
   trace)  trace ctl "$SHIPPED"; trace hoist "$HOIST" ;;
+  ktrace) ktrace ctl "$SHIPPED"; ktrace hoist "$HOIST" ;;
   d4chk)  d4chk "$HOIST"; d4chk "$SHIPPED" ;;
   text)   text ctl "$SHIPPED"; text hoist "$HOIST" ;;
   all)
@@ -93,8 +113,9 @@ case "${1:-all}" in
     bench ctl "$SHIPPED"; bench hoist "$HOIST"
     bench hoist_b "$HOIST"; bench ctl_b "$SHIPPED"
     trace ctl "$SHIPPED"; trace hoist "$HOIST"
+    ktrace ctl "$SHIPPED"; ktrace hoist "$HOIST"
     d4chk "$HOIST"; d4chk "$SHIPPED"
     text ctl "$SHIPPED"; text hoist "$HOIST"
     ;;
-  *) echo "usage: $0 [all|mulmat|bench|trace|d4chk|text]"; exit 2 ;;
+  *) echo "usage: $0 [all|mulmat|bench|trace|ktrace|d4chk|text]"; exit 2 ;;
 esac
