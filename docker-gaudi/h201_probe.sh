@@ -148,11 +148,11 @@ trace_one() { # label -- greedy text + engagement
     return $st
 }
 
-bench_one() { # label -- pp32 (llama-bench)
-    local label=$1 log st k
+bench_one() { # order-prefix, label -- pp32 (llama-bench)
+    local pfx=$1 label=$2 log st k
     k="$(knob_env "$label")" || return 1
-    log="$OUT/h201_bench_${label}.${REV}.log"
-    echo "=== bench $label (${k:-GGML_GAUDI_ADD_BCAST unset}) ==="
+    log="$OUT/h201_bench_${pfx}_${label}.${REV}.log"
+    echo "=== bench $pfx/$label (${k:-GGML_GAUDI_ADD_BCAST unset}) ==="
     # shellcheck disable=SC2086
     env $CLAIM $k \
       ./llama-bench -m "$M27" -p 32 -n 0 -ngl 99 -nkvo 0 -lm dio -r 3 \
@@ -169,12 +169,12 @@ trace)
     trace_one off
     ;;
 pp32a)
-    bench_one default
-    bench_one off
+    bench_one a default
+    bench_one a off
     ;;
 pp32b)
-    bench_one off
-    bench_one default
+    bench_one b off
+    bench_one b default
     ;;
 *)
     echo "usage: $0 trace|pp32a|pp32b" >&2
