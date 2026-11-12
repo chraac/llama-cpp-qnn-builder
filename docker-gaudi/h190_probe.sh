@@ -20,6 +20,9 @@
 # Gates:
 #   trace  selected(pipe) > 0, shipped == 0 in the pipe arm, shipped > 0 in the
 #          mirror, and the greedy-text md5 == f5aecf77db9be5c5338c5d69f6564393.
+#          The oracle was recorded with -n 32 (h171/h173/h178_probe.sh); -n 16
+#          truncates the model's ~21-token thinking block and changes the hashed
+#          text for no kernel reason, so both arms run -n 32.
 #          A text mismatch means the body is not schedule-only -- stop.
 #   pp512  >= +1.0 % forward, confirmed in reverse, same-container pairs only.
 #
@@ -130,11 +133,11 @@ trace_one() { # label, body tag -- greedy text + engagement trace (llama-cli)
     echo "=== trace $label ($b) ==="
     if [ "$b" = shipped ]; then
         env $CLAIM GGML_GAUDI_Q8_TRACE=1 \
-          ./llama-cli -m "$M27" -c 512 -p "The capital of France is" -n 16 \
+          ./llama-cli -m "$M27" -c 512 -p "The capital of France is" -n 32 \
             -ngl 99 -st --temp 0 -v > "$raw" 2> "$log"
     else
         env $CLAIM GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_GDN_KERNEL="$k" \
-          ./llama-cli -m "$M27" -c 512 -p "The capital of France is" -n 16 \
+          ./llama-cli -m "$M27" -c 512 -p "The capital of France is" -n 32 \
             -ngl 99 -st --temp 0 -v > "$raw" 2> "$log"
     fi
     st=$?
