@@ -78,6 +78,10 @@ services:
       # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
       # any other value = claim. Default OFF until the pp32 pair clears.
       GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
+      # h198: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
+      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
+      # any other value = claim. Default OFF until the pp32 pair clears.
+      GGML_GAUDI_ADD_BCAST: ${GGML_GAUDI_ADD_BCAST:-}
       # h150: the RAW-only batch dependency rule (default ON; =0 is the A/B).
       # h169: listed here too — it was gaudi-device-only, so the CI/stub block
       # could not A/B a shipped default-on arm.
@@ -187,6 +191,10 @@ services:
       # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
       # any other value = claim. Default OFF until the pp32 pair clears.
       GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
+      # h198: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
+      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
+      # any other value = claim. Default OFF until the pp32 pair clears.
+      GGML_GAUDI_ADD_BCAST: ${GGML_GAUDI_ADD_BCAST:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
       # host_map rung sizing
