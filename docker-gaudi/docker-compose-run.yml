@@ -78,9 +78,9 @@ services:
       # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
       # any other value = claim. Default OFF until the pp32 pair clears.
       GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
-      # h198: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
-      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
-      # any other value = claim. Default OFF until the pp32 pair clears.
+      # h201: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
+      # DEFAULT ON (h198: +1.39 % fwd / +2.20 % rev pp32, bit-identical text);
+      # the literal 0 is the same-binary CPU A/B arm.
       GGML_GAUDI_ADD_BCAST: ${GGML_GAUDI_ADD_BCAST:-}
       # h150: the RAW-only batch dependency rule (default ON; =0 is the A/B).
       # h169: listed here too — it was gaudi-device-only, so the CI/stub block
@@ -191,9 +191,9 @@ services:
       # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
       # any other value = claim. Default OFF until the pp32 pair clears.
       GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
-      # h198: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
-      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
-      # any other value = claim. Default OFF until the pp32 pair clears.
+      # h201: claim the 48 prefill strict-bcast ADDs (alpha + ssm_dt.bias).
+      # DEFAULT ON (h198: +1.39 % fwd / +2.20 % rev pp32, bit-identical text);
+      # the literal 0 is the same-binary CPU A/B arm.
       GGML_GAUDI_ADD_BCAST: ${GGML_GAUDI_ADD_BCAST:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
