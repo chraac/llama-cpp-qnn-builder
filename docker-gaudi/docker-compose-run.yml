@@ -74,6 +74,10 @@ services:
       GGML_GAUDI_F32_KERNEL: ${GGML_GAUDI_F32_KERNEL:-}
       # h115/D16: the tail-predicated ADD body (default ON; =0 is the A/B)
       GGML_GAUDI_ADD_TAIL: ${GGML_GAUDI_ADD_TAIL:-}
+      # h192: claim the 112 strided prefill RMS_NORMs (delta q/k + attn Q).
+      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
+      # any other value = claim. Default OFF until the pp32 pair clears.
+      GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
       # h150: the RAW-only batch dependency rule (default ON; =0 is the A/B).
       # h169: listed here too — it was gaudi-device-only, so the CI/stub block
       # could not A/B a shipped default-on arm.
@@ -179,6 +183,10 @@ services:
       # token-axis kernel is exact but slower than the CPU tower (see the
       # claim in ggml-gaudi.cpp); the knob is the A/B seam for the tile
       GGML_GAUDI_ATTN_PREFILL: ${GGML_GAUDI_ATTN_PREFILL:-}
+      # h192: claim the 112 strided prefill RMS_NORMs (delta q/k + attn Q).
+      # STRICT knob: unset/empty/0 = the op stays on the CPU (the A/B off arm);
+      # any other value = claim. Default OFF until the pp32 pair clears.
+      GGML_GAUDI_RMS_STRIDED: ${GGML_GAUDI_RMS_STRIDED:-}
       # debug: print the first 8 GEMV outputs (device vs mock oracle)
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
       # host_map rung sizing
