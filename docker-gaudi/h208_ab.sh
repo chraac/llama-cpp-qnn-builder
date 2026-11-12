@@ -37,4 +37,9 @@ q4 zp_base    GAUDI_SPMU_Q4X_BODY=q4_0_zp
 q4 acc16_u8   GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_acc16c2_u8
 q4 acc16zp_u8 GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_acc16c2zp_u8
 q4 acc16zp_u4 GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_acc16c2zp_u4
+# h208 ablation ladder (wrong arithmetic by design; timing only):
+#   abl_mac  = fair body minus widen/merge/scale (raw short stores)
+#   abl_skel = fair body minus the MAC (load/nibble skeleton, raw char stores)
+q4 abl_mac    GAUDI_Q4X_NOSCHECK=1 GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_acc16c2zp_u8_abl_mac
+q4 abl_skel   GAUDI_Q4X_NOSCHECK=1 GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_acc16c2zp_u8_abl_skel
 echo "===== ACC16 ZP AB DONE"
