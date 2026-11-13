@@ -106,7 +106,7 @@ cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
 if [ "${GAUDI_CTEST:-0}" -eq 1 ]; then
     echo "h93: running the kernel gate selftests under ctest"
     ctest --test-dir "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi/kernels" \
-          -R "vlm_gate_selftest|spill_gate_selftest" --output-on-failure
+          -R "vlm_gate_selftest|spill_gate_selftest|elf_manifest_drift" --output-on-failure
 fi
 
 # Copy the output files to the output directory
