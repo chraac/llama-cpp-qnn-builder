@@ -119,6 +119,21 @@ if [ -n "$_pass" ]; then
     _ssh_cmd='sshpass -e ssh'
 fi
 _ssh="$_ssh_cmd $_host"
+
+# Resolve the remote working dir to an absolute path once, creating it.
+# Why: rsync's remote process inherits the ssh login cwd, and if that directory
+# was removed between invocations the receiver dies with
+#   rsync: [Receiver] getcwd(): No such file or directory (2)
+# (util1.c). An absolute destination plus `cd /` in --rsync-path (below) makes
+# the sync independent of whatever cwd the login gives us.
+if ! _remote_dir_abs="$($_ssh "mkdir -p $_remote_dir && cd $_remote_dir && pwd" 2>/dev/null)"; then
+    _remote_dir_abs=''
+fi
+if [ -z "$_remote_dir_abs" ]; then
+    echo "cannot create/resolve the remote dir '$_remote_dir' on $_host"
+    exit 1
+fi
+_remote_dir="$_remote_dir_abs"
 _remote_logs="$_remote_dir/run_logs"
 
 # sync over ssh; the dev box (Git Bash) has no rsync, so fall back to a
@@ -133,12 +148,24 @@ _remote_logs="$_remote_dir/run_logs"
 _sync_to() { # _sync_to <local-path> <remote-path>
     local src="${1%/}" dst="${2%/}"
     if command -v rsync >/dev/null 2>&1; then
+        # `cd /` before the remote rsync keeps the receiver's cwd on a directory
+        # that always exists, so a deleted login/subdir cwd cannot fail the sync
+        # with "getcwd(): No such file or directory". Destinations are absolute
+        # (_remote_dir is resolved once above), so the cwd is not load-bearing.
         if [ -d "$src" ]; then
-            rsync -av -e "$_ssh_cmd" --delete --exclude='.*.swp' --exclude='models' "$src/" "$_host:$dst/"
+            if rsync -av -e "$_ssh_cmd" --rsync-path='cd / && rsync' --delete \
+                    --exclude='.*.swp' --exclude='models' "$src/" "$_host:$dst/"; then
+                return
+            fi
         else
-            rsync -av -e "$_ssh_cmd" "$src" "$_host:$dst"
+            if rsync -av -e "$_ssh_cmd" --rsync-path='cd / && rsync' "$src" "$_host:$dst"; then
+                return
+            fi
         fi
-        return
+        # An rsync-specific failure must not end the round: fall through to the
+        # tar pipe the Windows/Git-Bash path already uses. A real transport fault
+        # fails there too, and the caller still sees the error.
+        echo "rsync push to $_host:$dst failed; retrying over the tar pipe" >&2
     fi
     # The model GGUFs are the card host's own copy (see --push-models); they must
     # never be re-streamed here. A 43 GB models/ tree inside build_gaudi/ made
@@ -180,8 +207,10 @@ _sync_to() { # _sync_to <local-path> <remote-path>
 _sync_from() { # _sync_from <remote-path> <local-path>: remote contents land in local
     local rmt="${1%/}"
     if command -v rsync >/dev/null 2>&1; then
-        rsync -av -e "$_ssh_cmd" "$_host:$rmt/" "$2/"
-        return
+        if rsync -av -e "$_ssh_cmd" --rsync-path='cd / && rsync' "$_host:$rmt/" "$2/"; then
+            return
+        fi
+        echo "rsync pull from $_host:$rmt failed; retrying over the tar pipe" >&2
     fi
     local rmt_parent="$(dirname "$rmt")" rmt_name="$(basename "$rmt")"
     $_ssh "tar -C $rmt_parent -cf - $rmt_name" | tar -C "$2" --strip-components=1 -xf -
