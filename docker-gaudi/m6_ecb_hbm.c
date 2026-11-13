@@ -90,34 +90,38 @@ static void sample(const char * tag, uint64_t base)
 /* h245: the dcore3 MON_ARM window. 0x1000007FFC70E500 = CFG_BASE + 0x470E500
  * = DCORE3_SYNC_MNGR_OBJS (base 0x4700000) + 0xE500 = MON_ARM[320]
  * (§11.72; sob_objs_regs.h: mon_arm[2048] @0xE000, 4 B each, so MON_ARM[20]
- * = +0xE050). The block base is 0x1000007FFC700000. */
+ * = +0xE050). The block base is 0x1000007FFC700000.
+ *
+ * h250: the extent is DERIVED from the intended window, not read off the
+ * array label. Intended window 0xE000..0xE5FF:
+ *     0xE5FF - 0xE000 + 1 = 0x600 bytes = 6 x 256-B chunks.
+ * h245 used MON_ARM_LEN = 0xE600 (a digit slip) and read to block+0x1C5FF,
+ * 0x6BFF past DCORE3_SYNC_MNGR_OBJS's declared max 0x15A00; the reset
+ * (PCIE_ADDR_DEC_ERR / LBW) followed that read. Never derive a byte count
+ * from an endpoint label. */
 #define MON_ARM_BASE  0x1000007FFC70E000ull
-#define MON_ARM_LEN   0xE600u
+#define MON_ARM_LEN   0x600u
 
-static void monarm_dump(const char * tag)
+/* Returns the number of chunks whose READBLOCK failed (0 = clean). */
+static unsigned monarm_dump(const char * tag)
 {
     static uint8_t buf[CHUNK];
     unsigned nonzero = 0, badrc = 0;
-    /* optional: the block's first 64 dwords (one 256 B chunk) */
-    memset(buf, 0, sizeof(buf));
-    int hrc = dbg_read_block(0x1000007FFC700000ull, buf, CHUNK);
-    printf("[mon] block head 0x1000007ffc700000 rc=%d:", hrc);
-    for (unsigned i = 0; i < 64; i++) {
-        uint32_t v;
-        memcpy(&v, buf + 4 * i, 4);
-        printf(" %08x", v);
-    }
-    printf("\n");
-    printf("[mon] ===== %s: MON_ARM window 0x%llx..0x%llx (%u bytes, %u B chunks) =====\n",
+    /* strictly clamped: block+0xE000..block+0xE5FF only */
+    printf("[mon] ===== %s: MON_ARM window 0x%llx..0x%llx "
+           "(0x%llx-0x%llx+1 = %u bytes, %u x %u B chunks) =====\n",
            tag, (unsigned long long) MON_ARM_BASE,
-           (unsigned long long) (MON_ARM_BASE + MON_ARM_LEN - 1), MON_ARM_LEN, CHUNK);
+           (unsigned long long) (MON_ARM_BASE + MON_ARM_LEN - 1),
+           (unsigned long long) (MON_ARM_BASE + MON_ARM_LEN - 1),
+           (unsigned long long) MON_ARM_BASE, MON_ARM_LEN,
+           MON_ARM_LEN / CHUNK, CHUNK);
     fflush(stdout);
     for (unsigned off = 0; off < MON_ARM_LEN; off += CHUNK) {
         memset(buf, 0, sizeof(buf));
         const int rc = dbg_read_block(MON_ARM_BASE + off, buf, CHUNK);
-        printf("[mon] chunk off=0x%05x addr=0x%llx rc=%d\n", off,
+        printf("[mon] chunk off=0x%03x addr=0x%llx rc=%d\n", off,
                (unsigned long long) (MON_ARM_BASE + off), rc);
-        if (rc) badrc++;
+        if (rc) { badrc++; continue; }
         for (unsigned i = 0; i < CHUNK / 4; i++) {
             uint32_t v;
             memcpy(&v, buf + 4 * i, 4);
@@ -128,10 +132,9 @@ static void monarm_dump(const char * tag)
             }
         }
     }
-    /* the two arms the plan names, read unchunked so the line is unambiguous.
-     * MON_ARM_BASE is already block_base + 0xE000, so the array offsets are
-     * MON_ARM[20] = +0x50 and MON_ARM[320] = +0x500 (i.e. block +0xE050 /
-     * +0xE500). */
+    /* the two flag words the plan names; both lie inside the clamped window.
+     * MON_ARM_BASE is block_base + 0xE000, so the array offsets are
+     * MON_ARM[20] = +0x50 and MON_ARM[320] = +0x500 (block +0xE050 / +0xE500). */
     uint32_t a20 = 0, a320 = 0;
     const int rc20 = dbg_read_block(MON_ARM_BASE + 0x50, &a20, 4);
     const int rc320 = dbg_read_block(MON_ARM_BASE + 0x500, &a320, 4);
@@ -141,6 +144,7 @@ static void monarm_dump(const char * tag)
            (unsigned long long) (MON_ARM_BASE + 0x500), a320, rc320);
     printf("[mon] ===== %s: nonzero_dwords=%u badrc_chunks=%u =====\n", tag, nonzero, badrc);
     fflush(stdout);
+    return badrc;
 }
 
 /* raw dword sweep, for addresses whose names we do not have */
@@ -273,12 +277,38 @@ static void build_engine_desc_blob(uint8_t *base, unsigned off, const uint64_t a
 int main(int argc, char **argv)
 {
     const char *busid = (argc > 1) ? argv[1] : "0000:01:00.0";
-    /* argv[2] selects the arm: "full" = the vendor's three static descriptors and
-     * blobs; anything else = the previous behaviour (unchanged control). */
-    const bool full4 = (argc > 2 && strcmp(argv[2], "full4") == 0);
-    const bool full = (argc > 2 && (strcmp(argv[2], "full") == 0 || full4));
+    /* argv[2] selects the arm.
+     *   read   : scal_init + PDMA + the clamped window dump ONLY, no sched submit
+     *   nodump : the h244/h245 scheduler program, monitor dump disabled
+     *   quiet  : read-arm setup, sample the window at t=1 s and t=5 s, no polling
+     *   polled : the same two samples, with a 250 ms poll of MON_ARM[20]/[320]
+     *            between them (the only variable is the presence of the poll)
+     *   full / full4 : the vendor static-descriptor arms (h245 brief)
+     *   anything else: the previous control behaviour.
+     *
+     * h250 correction: the h245 faulting run was arm=control, not full — the
+     * h245 log's first line is "[ecb] fd=6 arm=control" and the h245 commit
+     * says "one control-arm run". `nodump` therefore reproduces the CONTROL
+     * program (full=false), which is the program that actually faulted. */
+    const char *arm = (argc > 2) ? argv[2] : "control";
+    const bool full4  = strcmp(arm, "full4") == 0;
+    const bool full   = strcmp(arm, "full") == 0 || full4;
+    const bool arm_read   = strcmp(arm, "read") == 0;
+    const bool arm_nodump = strcmp(arm, "nodump") == 0;
+    const bool arm_quiet  = strcmp(arm, "quiet") == 0;
+    const bool arm_polled = strcmp(arm, "polled") == 0;
+    /* qquiet: the nodump program + submit, but sample (QMAN CINST/CDATA and
+     * MON_ARM) once at t=1 s and once at t=5 s with NO poll. The comparison
+     * partner is the nodump poll run. */
+    const bool arm_qquiet = strcmp(arm, "qquiet") == 0;
+    /* arms that never submit the scheduler program (the PDMA is their only submit) */
+    const bool arm_windowless = arm_read || arm_quiet || arm_polled;
+    /* the monitor (MON_ARM) dump is disabled wholesale in the nodump arm */
+    const bool arm_dump_on = !arm_nodump;
     g_fd = hlthunk_open(HLTHUNK_DEVICE_DONT_CARE, busid);
-    printf("[ecb] fd=%d arm=%s\n", g_fd, full ? "full" : "control");
+    printf("[ecb] fd=%d arm=%s (program=%s, monitor_dump=%s)\n", g_fd, arm,
+           full ? (full4 ? "full4" : "full") : "control",
+           arm_dump_on ? "on" : "off");
     if (g_fd < 0) return 1;
 
     struct hl_debug_args m;
@@ -325,6 +355,11 @@ int main(int argc, char **argv)
             fflush(stdout);
         }
     }
+
+    /* h250 Item 1: the init-window baseline, captured after scal_init and
+     * before any submit. This makes the [20]/[320] reading a before/after
+     * delta rather than a value match. Disabled in the nodump arm. */
+    if (arm_dump_on) monarm_dump("init baseline (post-scal_init, pre-submit)");
 
     scal_pool_handle_t ph = NULL, pd = NULL;
     scal_buffer_handle_t ccbH = NULL, listH = NULL, cbH = NULL, listD = NULL, cbD = NULL;
@@ -518,6 +553,44 @@ int main(int argc, char **argv)
         sample("after pdma", 0x1000007FFC0C0000ull);
     }
 
+    /* ---- h250 Item 2/3: arms that never submit the scheduler program ----
+     * The PDMA above is the only submit they make. */
+    if (arm_windowless) {
+        if (arm_read) {
+            const unsigned bad = monarm_dump("read arm: after pdma (no sched submit)");
+            printf("[ecb] read arm done: bad_chunks=%u %s\n", bad,
+                   bad ? "-> READBLOCK FAULT (stop)" : "-> clean");
+            fflush(stdout);
+            scal_destroy(s);
+            hlthunk_close(g_fd);
+            return bad ? 4 : 0;
+        }
+        /* Item 3: time- vs event-bounded. Sample the clamped window once at
+         * t=1 s and once at t=5 s. `quiet` sleeps the intervals; `polled`
+         * reads MON_ARM[20]/[320] every 250 ms instead. One variable: the
+         * presence of the poll. */
+        for (int phase = 0; phase < 2; phase++) {
+            const int iters = (phase == 0) ? 4 : 16;   /* 1 s, then 4 s */
+            if (arm_polled) {
+                for (int i = 0; i < iters; i++) {
+                    uint32_t w = 0;
+                    dbg_read_block(MON_ARM_BASE + 0x50, &w, 4);
+                    dbg_read_block(MON_ARM_BASE + 0x500, &w, 4);
+                    usleep(250000);
+                }
+            } else {
+                usleep(phase == 0 ? 1000000 : 4000000);
+            }
+            monarm_dump(phase == 0 ? "t=1s (cumulative)" : "t=5s (cumulative)");
+        }
+        printf("[ecb] %s arm done (no sched submit, monitor poll %s)\n",
+               arm, arm_polled ? "present" : "absent");
+        fflush(stdout);
+        scal_destroy(s);
+        hlthunk_close(g_fd);
+        return 0;
+    }
+
     /* ---- scheduler program ---- */
     uint8_t *P = (uint8_t *)biCcbH.host_address;
     memset(P, 0, 4096);
@@ -629,6 +702,22 @@ int main(int argc, char **argv)
     rc = scal_stream_submit(st, off, si.submission_alignment);
     printf("[ecb] submit rc=%d (pi=%u align=%u)\n", rc, off, si.submission_alignment);
     fflush(stdout);
+
+    /* h250 Item 3: the same submitted program, sampled once at t=1 s and once
+     * at t=5 s with NO polling. Comparison partner: the nodump poll run.
+     * Samples both the QMAN CINST/CDATA window (which h245 saw all-zero through
+     * the poll and changed afterwards) and the MON_ARM window. */
+    if (arm_qquiet) {
+        usleep(1000000);
+        sample("qquiet t=1s (no poll)", 0x1000007FFC0C0000ull);
+        monarm_dump("qquiet t=1s (no poll)");
+        usleep(4000000);
+        sample("qquiet t=5s (no poll)", 0x1000007FFC0C0000ull);
+        monarm_dump("qquiet t=5s (no poll)");
+        scal_destroy(s);
+        hlthunk_close(g_fd);
+        return 0;
+    }
     /* §11.69: the MME CP moves only after the submit; poll instead of sampling
      * once, so the transition is visible and the next arm can target it.
      * h245: CQ accounting (CQ_TSZ +0xA1B0, CQ_PTR +0xA1C4, CP_STS_4 +0xA378)
@@ -655,7 +744,7 @@ int main(int argc, char **argv)
     }
     sample("sched after submit", 0x1000007FFCE92000ull);
     sample("after sched submit", 0x1000007FFC0C0000ull);
-    monarm_dump("after sched submit");
+    if (arm_dump_on) monarm_dump("after sched submit");
     sweep("dupq submit", 0x1000007FFCE892D8ull, 4);
     sweep("eng_aux submit", 0x1000007FFC0C8580ull, 4);
 
@@ -672,7 +761,7 @@ int main(int argc, char **argv)
     }
     sample("sched after wait", 0x1000007FFCE92000ull);
     sample("after wait", 0x1000007FFC0C0000ull);
-    monarm_dump("after wait");
+    if (arm_dump_on) monarm_dump("after wait");
     /* witness: did the scheduler's own state move across the submit? */
     if (g_sched_regs_a_valid) {
         uint32_t regs[256];
