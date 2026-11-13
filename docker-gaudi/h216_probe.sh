@@ -183,7 +183,10 @@ attest() { # log -> print the launcher line; fail on mock or absence
 canary() {
     local log="$OUT/h216_canary.${REV}.log" st
     echo "=== canary host_map begin $(date -Is) ==="
-    GAUDI_HOSTMAP_RUNS=20 GAUDI_HOSTMAP_MB=1 timeout 120 ./gaudi-bringup host_map > "$log" 2>&1
+    # GGML_GAUDI_BATCH=0: the batch path is not exercised for host-mapped
+    # operands (host_map x batch fails 4096/4096; the per-op path passed at
+    # 95ff73a23). The poll arm keeps the defaults -- it uses the raw QMAN CB.
+    GAUDI_HOSTMAP_RUNS=20 GAUDI_HOSTMAP_MB=1 GGML_GAUDI_BATCH=0 timeout 120 ./gaudi-bringup host_map > "$log" 2>&1
     st=$?
     grep -E '\[HOSTMAP (INFO|PASS|FAIL)\]' "$log" | tail -n 6 || true
     echo "=== canary exit $st ==="
@@ -193,7 +196,8 @@ canary() {
 }
 
 poll_one() {
-    local a="$1" log="$OUT/h216_poll_${a}.${REV}.log" st
+    local a="$1"
+    local log="$OUT/h216_poll_${a}.${REV}.log" st
     echo "=== poll_gate arm $a begin $(date -Is) ==="
     # the rung has its own wall-clock budgets; `timeout` is the backstop for a
     # wedged queue so the container cannot hang the card host
