@@ -134,6 +134,31 @@ services:
       GGML_GAUDI_ORDER_VENDOR_ARM: ${GGML_GAUDI_ORDER_VENDOR_ARM:-}
       GGML_GAUDI_ORDER_WDUMP: ${GGML_GAUDI_ORDER_WDUMP:-}
       GGML_GAUDI_PUB_OP: ${GGML_GAUDI_PUB_OP:-}
+      # h247: the gaudi-bringup probe registry's body/selection knobs. Every
+      # row is mirrored in gaudi-run and gaudi-device so --env reaches the
+      # container whichever service runs; tools/probe_registry_check.py fails
+      # when a probe-read knob is neither forwarded here nor classified
+      # card-only (tools/probe_registry_card_only.def).
+      GAUDI_SPMU_STIM: ${GAUDI_SPMU_STIM:-}
+      GAUDI_SPMU_SWEEP: ${GAUDI_SPMU_SWEEP:-}
+      GAUDI_SPMU_RUNS: ${GAUDI_SPMU_RUNS:-}
+      GAUDI_SPMU_WARMUP: ${GAUDI_SPMU_WARMUP:-}
+      GAUDI_SPMU_Q4X_BODY: ${GAUDI_SPMU_Q4X_BODY:-}
+      GAUDI_SPMU_Q4X_KERNEL: ${GAUDI_SPMU_Q4X_KERNEL:-}
+      GAUDI_SPMU_Q6K_BODY: ${GAUDI_SPMU_Q6K_BODY:-}
+      GAUDI_SPMU_Q8_KERNEL: ${GAUDI_SPMU_Q8_KERNEL:-}
+      GAUDI_SPMU_GEMV_KERNEL: ${GAUDI_SPMU_GEMV_KERNEL:-}
+      GAUDI_SPMU_MX_KERNEL: ${GAUDI_SPMU_MX_KERNEL:-}
+      GAUDI_SPMU_FA_KERNEL: ${GAUDI_SPMU_FA_KERNEL:-}
+      GAUDI_Q4X_K: ${GAUDI_Q4X_K:-}
+      GAUDI_Q4X_N: ${GAUDI_Q4X_N:-}
+      GAUDI_Q4X_ROW_MAP: ${GAUDI_Q4X_ROW_MAP:-}
+      GAUDI_Q8_TILE: ${GAUDI_Q8_TILE:-}
+      GAUDI_Q8_TOK: ${GAUDI_Q8_TOK:-}
+      GAUDI_GDN_KERNEL: ${GAUDI_GDN_KERNEL:-}
+      GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
+      GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
+      GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -587,6 +612,32 @@ services:
       GGML_GAUDI_PUB_OP: ${GGML_GAUDI_PUB_OP:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}
+      # h247: the gaudi-bringup probe registry's body/selection knobs. Every
+      # row is mirrored in gaudi-run and gaudi-device so --env reaches the
+      # container whichever service runs; tools/probe_registry_check.py fails
+      # when a probe-read knob is neither forwarded here nor classified
+      # card-only (tools/probe_registry_card_only.def). The compile service is
+      # build-side and carries no probe read.
+      GAUDI_SPMU_STIM: ${GAUDI_SPMU_STIM:-}
+      GAUDI_SPMU_SWEEP: ${GAUDI_SPMU_SWEEP:-}
+      GAUDI_SPMU_RUNS: ${GAUDI_SPMU_RUNS:-}
+      GAUDI_SPMU_WARMUP: ${GAUDI_SPMU_WARMUP:-}
+      GAUDI_SPMU_Q4X_BODY: ${GAUDI_SPMU_Q4X_BODY:-}
+      GAUDI_SPMU_Q4X_KERNEL: ${GAUDI_SPMU_Q4X_KERNEL:-}
+      GAUDI_SPMU_Q6K_BODY: ${GAUDI_SPMU_Q6K_BODY:-}
+      GAUDI_SPMU_Q8_KERNEL: ${GAUDI_SPMU_Q8_KERNEL:-}
+      GAUDI_SPMU_GEMV_KERNEL: ${GAUDI_SPMU_GEMV_KERNEL:-}
+      GAUDI_SPMU_MX_KERNEL: ${GAUDI_SPMU_MX_KERNEL:-}
+      GAUDI_SPMU_FA_KERNEL: ${GAUDI_SPMU_FA_KERNEL:-}
+      GAUDI_Q4X_K: ${GAUDI_Q4X_K:-}
+      GAUDI_Q4X_N: ${GAUDI_Q4X_N:-}
+      GAUDI_Q4X_ROW_MAP: ${GAUDI_Q4X_ROW_MAP:-}
+      GAUDI_Q8_TILE: ${GAUDI_Q8_TILE:-}
+      GAUDI_Q8_TOK: ${GAUDI_Q8_TOK:-}
+      GAUDI_GDN_KERNEL: ${GAUDI_GDN_KERNEL:-}
+      GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
+      GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
+      GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w

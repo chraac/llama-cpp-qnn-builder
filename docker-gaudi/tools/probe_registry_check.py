@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""probe_registry_check.py -- h247: the gaudi-bringup probe registry validator.
+
+The probe's body table lives in
+`ggml/src/ggml-gaudi/tests/probe_bodies.def` (X-macro-included by
+`tests/gaudi-bringup.cpp`, so the dispatch and this check read ONE file).
+This script ties that registry to the two facts it can drift from:
+
+  A. every registry row's kernel name resolves to a row in
+     `kernels/elf_manifest.cmake` (the truth for "does this ELF exist");
+  B. every env knob `tests/gaudi-bringup.cpp` actually READS is carried by a
+     `${VAR:-}` row in BOTH run services of `docker-compose-run.yml`
+     (`gaudi-run` and `gaudi-device`), or is listed in
+     `tools/probe_registry_card_only.def` with a reason.
+
+A lexical GAUDI_* hit is not a read (h231's caveat): only `getenv`/`env_*`
+call sites count, and the constructible `GAUDI_SPMU_EV%u` family is expanded
+from its snprintf. A manifest kernel with no registry row is a WARNING (the
+probe does not exercise every ELF), never a failure.
+
+Exit: 0 = agree, 1 = drift, 2 = the checker could not run.
+
+Usage:
+  python3 -I docker-gaudi/tools/probe_registry_check.py [--dev <llama.cpp>]
+      [--builder <llama-cpp-qnn-builder>]
+"""
+
+import argparse
+import os
+import re
+import sys
+
+PF_VALUES = {
+    "PF_GEMV_PROBE", "PF_GEMV", "PF_SPMU_Q4X", "PF_Q4X_VARIANT",
+    "PF_SPMU_Q6K", "PF_Q8_PERF", "PF_SPMU_Q8", "PF_SPMU_MX",
+    "PF_FA_KV", "PF_SPMU_FA", "PF_GDN", "PF_STREAM",
+}
+PB_VALUES = {
+    "PB_STREAM", "PB_LANES", "PB_WIDE", "PB_HALFW", "PB_F16",
+    "PB_ACC16", "PB_BLK128", "PB_SPLIT1", "PB_NAMED_KERNEL",
+}
+PR_VALUES = {"PR_NONE", "PR_KROW", "PR_ROW", "PR_KDIM", "PR_WSEL",
+             "PR_LDDUMP", "PR_FLAT"}
+RUN_SERVICES = ("gaudi-run", "gaudi-device")
+FIELDS = 10  # manifest pipe fields
+
+READ_CALL_RE = re.compile(
+    r"\b(?:getenv|env_u32|env_u64|env_flag|env_flag_default_on|"
+    r"gemv_env_u32|counters_env_u64|s11_kernel_path)\s*\(\s*"
+    r"\"([A-Z][A-Z0-9_]+)\"")
+BODY_RE = re.compile(
+    r"^\s*PROBE_BODY\(\s*([A-Za-z0-9_]+)\s*,\s*\"([^\"]+)\"\s*,\s*"
+    r"(PF_[A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*,\s*(PR_[A-Z0-9_]+)\s*,\s*"
+    r"(\d+)\s*,\s*(\d+)\s*\)")
+KNOB_RE = re.compile(
+    r"^\s*PROBE_KNOB\(\s*([A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*\)")
+
+
+class CheckError(Exception):
+    pass
+
+
+def read(path):
+    return open(path, encoding="utf-8", errors="replace").read()
+
+
+def strip_comments_c(text):
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    return re.sub(r"//[^\n]*", " ", text)
+
+
+def norm_kernel(name):
+    """probe/ELF spelling -> manifest NAME (gaudi-kernel-loader strips ggml_)."""
+    if name.startswith("ggml_"):
+        name = name[5:]
+    if name.endswith("_gaudi2"):
+        name = name[:-len("_gaudi2")]
+    return name
+
+
+def parse_registry(path):
+    bodies, knobs = [], []
+    for ln in read(path).splitlines():
+        m = BODY_RE.match(ln)
+        if m:
+            bodies.append({
+                "alias": m.group(1), "kernel": m.group(2),
+                "fixture": m.group(3),
+                "flags": [f for f in m.group(4).split("|") if f and f != "0"],
+                "ref": m.group(5), "kind": int(m.group(6)),
+                "rows": int(m.group(7)),
+            })
+            continue
+        m = KNOB_RE.match(ln)
+        if m:
+            knobs.append({"name": m.group(1),
+                          "flags": [f for f in m.group(2).split("|")
+                                    if f and f != "0"]})
+    if not bodies:
+        raise CheckError("registry: no PROBE_BODY row in %s" % path)
+    return bodies, knobs
+
+
+def parse_manifest(path):
+    text = read(path)
+    m = re.search(r"set\(\s*ELF_MANIFEST_ROWS\b(.*?)\n\)", text, re.S)
+    if not m:
+        raise CheckError("manifest: set(ELF_MANIFEST_ROWS ...) not found")
+    rows = []
+    for raw in re.findall(r'"([^"]*)"', m.group(1)):
+        fields = raw.split("|")
+        if len(fields) == FIELDS:
+            rows.append(fields[0])
+    if not rows:
+        raise CheckError("manifest: no rows in %s" % path)
+    return set(rows)
+
+
+def probe_reads(path):
+    text = strip_comments_c(read(path))
+    names = set(READ_CALL_RE.findall(text))
+    # constructed read: snprintf(nm, ..., "GAUDI_SPMU_EV%u", i) -> _EV0.._EV5
+    if re.search(r'"GAUDI_SPMU_EV%u"', text):
+        nevents = 6  # SPMU_MAX_COUNTERS clamp in rung_spmu_probe
+        names |= {"GAUDI_SPMU_EV%d" % i for i in range(nevents)}
+    if not names:
+        raise CheckError("probe: no env read call sites found in %s" % path)
+    return names
+
+
+def parse_compose(path):
+    """Return {service: set(env keys)} for the run services."""
+    services, current, in_env = {}, None, False
+    for ln in read(path).splitlines():
+        s = ln.strip()
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", ln)
+        if m:
+            current, in_env = m.group(1), False
+            services.setdefault(current, set())
+            continue
+        if re.match(r"^    environment:\s*$", ln):
+            in_env = True
+            continue
+        if in_env:
+            m = re.match(r"^      ([A-Z][A-Z0-9_]*):", ln)
+            if m:
+                services[current].add(m.group(1))
+            elif ln and not ln.startswith("      "):
+                in_env = False
+    missing = [svc for svc in RUN_SERVICES if svc not in services]
+    if missing:
+        raise CheckError("compose: service(s) not found: %s"
+                         % ", ".join(missing))
+    return services
+
+
+def parse_card_only(path):
+    out = {}
+    for ln in read(path).splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        name, sep, reason = ln.partition("|")
+        name, reason = name.strip(), reason.strip()
+        if not sep or not reason:
+            raise CheckError("card-only: row %r is not 'NAME | reason'" % ln)
+        out[name] = reason
+    return out
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__)
+    here = os.path.dirname(os.path.abspath(__file__))
+    builder = os.path.abspath(os.path.join(here, "..", ".."))
+    dev_default = os.environ.get(
+        "LLAMA_CPP_REPO", os.path.join(os.path.dirname(builder), "llama.cpp"))
+    ap.add_argument("--dev", default=dev_default)
+    ap.add_argument("--builder", default=builder)
+    a = ap.parse_args(argv)
+
+    dev = os.path.abspath(a.dev)
+    bld = os.path.abspath(a.builder)
+    reg_path = os.path.join(dev, "ggml", "src", "ggml-gaudi", "tests",
+                            "probe_bodies.def")
+    probe_path = os.path.join(dev, "ggml", "src", "ggml-gaudi", "tests",
+                              "gaudi-bringup.cpp")
+    manifest_path = os.path.join(dev, "ggml", "src", "ggml-gaudi", "kernels",
+                                 "elf_manifest.cmake")
+    compose_path = os.path.join(bld, "docker-gaudi", "docker-compose-run.yml")
+    card_path = os.path.join(bld, "docker-gaudi", "tools",
+                             "probe_registry_card_only.def")
+
+    errors, warns = [], []
+    try:
+        bodies, knobs = parse_registry(reg_path)
+        manifest = parse_manifest(manifest_path)
+        reads = probe_reads(probe_path)
+        services = parse_compose(compose_path)
+        card_only = parse_card_only(card_path)
+    except CheckError as e:
+        print("probe_registry_check: %s" % e)
+        return 2
+    except OSError as e:
+        print("probe_registry_check: %s" % e)
+        return 2
+
+    # registry self-checks
+    for b in bodies:
+        if b["fixture"] not in PF_VALUES:
+            errors.append("registry: %s/%s has unknown fixture %s"
+                          % (b["fixture"], b["alias"], b["fixture"]))
+        if b["ref"] not in PR_VALUES:
+            errors.append("registry: %s/%s has unknown ref %s"
+                          % (b["fixture"], b["alias"], b["ref"]))
+        for f in b["flags"]:
+            if f not in PB_VALUES:
+                errors.append("registry: %s/%s has unknown flag %s"
+                              % (b["fixture"], b["alias"], f))
+    for k in knobs:
+        for f in k["flags"]:
+            if f not in PB_VALUES:
+                errors.append("registry: knob %s has unknown flag %s"
+                              % (k["name"], f))
+
+    # A. every row's kernel exists in the manifest
+    used = set()
+    for b in bodies:
+        base = norm_kernel(b["kernel"])
+        used.add(base)
+        if base not in manifest:
+            errors.append("table row '%s' -> kernel '%s' (ELF base '%s') has "
+                          "no elf_manifest.cmake row"
+                          % (b["alias"], b["kernel"], base))
+    # C. manifest kernels with no row: warning only
+    unrowed = sorted(manifest - used)
+    if unrowed:
+        warns.append("%d manifest kernel(s) with no probe row (warn only): %s"
+                     % (len(unrowed), ", ".join(unrowed[:8])
+                        + (" ..." if len(unrowed) > 8 else "")))
+
+    # B. every probe read is forwarded by a run service or classified card-only.
+    # The card path is gaudi-device. A knob in gaudi-run but NOT gaudi-device
+    # is the dangerous direction (--env silently drops it on the card), so it
+    # fails; the legacy device-only rows are reported as a warning (they were
+    # forwarded there before h247 and are not this check's to re-home).
+    fwd_any = services["gaudi-run"] | services["gaudi-device"]
+    both = services["gaudi-run"] & services["gaudi-device"]
+    for n in sorted((services["gaudi-run"] - services["gaudi-device"]) & reads):
+        errors.append("probe knob %s is forwarded by gaudi-run but not by "
+                      "gaudi-device (the card --env drops it)" % n)
+    dev_only = sorted((services["gaudi-device"] - services["gaudi-run"]) & reads)
+    if dev_only:
+        warns.append("%d probe knob(s) forwarded only by gaudi-device (legacy; "
+                     "the two run services are not fully in agreement): %s"
+                     % (len(dev_only), ", ".join(dev_only[:6])
+                        + (" ..." if len(dev_only) > 6 else "")))
+    for n in sorted(reads):
+        if n in fwd_any:
+            if n in card_only:
+                errors.append("%s is forwarded by a run service but also "
+                              "listed card-only (stale classification)" % n)
+            continue
+        if n in card_only:
+            continue
+        errors.append("probe-read knob %s is neither forwarded by a run "
+                      "service nor listed in probe_registry_card_only.def" % n)
+    for n in sorted(set(card_only) - reads):
+        errors.append("card-only entry %s is never read by the probe (stale)" % n)
+
+    # D. the split-1 attribute is actually declared on the q8 probe knob
+    if not any(k["name"] == "GAUDI_SPMU_Q8_KERNEL" and "PB_SPLIT1" in k["flags"]
+               for k in knobs):
+        errors.append("registry: GAUDI_SPMU_Q8_KERNEL must carry PB_SPLIT1")
+    for b in bodies:
+        if "PB_BLK128" in b["flags"] and b["fixture"] != "PF_Q4X_VARIANT":
+            errors.append("registry: PB_BLK128 row %s must be PF_Q4X_VARIANT"
+                          % b["alias"])
+        if "PB_ACC16" in b["flags"] and b["fixture"] != "PF_Q4X_VARIANT":
+            errors.append("registry: PB_ACC16 row %s must be PF_Q4X_VARIANT"
+                          % b["alias"])
+
+    print("== probe registry check ==")
+    print("registry   %s -- %d body rows, %d knob rows"
+          % (reg_path, len(bodies), len(knobs)))
+    print("manifest   %s -- %d rows" % (manifest_path, len(manifest)))
+    print("probe      %s -- %d env reads" % (probe_path, len(reads)))
+    print("compose    %s -- gaudi-run %d keys / gaudi-device %d keys"
+          % (compose_path, len(services["gaudi-run"]),
+             len(services["gaudi-device"])))
+    print("  OK      table rows resolve to manifest ELFs       %d rows"
+          % len(bodies))
+    print("  OK      probe reads forwarded by a run service    %d forwarded "
+          "(%d in both)" % (len(reads & fwd_any), len(reads & both)))
+    print("  OK      probe reads classified card-only          %d classified"
+          % len(reads & set(card_only)))
+    for w in warns:
+        print("  WARN    %s" % w)
+    if errors:
+        for e in errors:
+            print("  FAIL    %s" % e)
+        print("\nFAIL: %d disagreement(s)" % len(errors))
+        return 1
+    print("\nOK: the registry, the manifest and both forwarding services agree")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
