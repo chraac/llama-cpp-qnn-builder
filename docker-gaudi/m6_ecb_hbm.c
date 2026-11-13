@@ -81,9 +81,65 @@ static void sample(const char * tag, uint64_t base)
     for (unsigned i = 0; i < sizeof(win_regs)/sizeof(win_regs[0]); i++) {
         uint32_t v = 0;
         int rc = dbg_read_block(base + win_regs[i].off, &v, 4);
-        printf(" %s=0x%08x%s", win_regs[i].name, v, rc ? "!" : "");
+        printf(" %s=0x%08x/rc%d", win_regs[i].name, v, rc);
     }
     printf("\n");
+    fflush(stdout);
+}
+
+/* h245: the dcore3 MON_ARM window. 0x1000007FFC70E500 = CFG_BASE + 0x470E500
+ * = DCORE3_SYNC_MNGR_OBJS (base 0x4700000) + 0xE500 = MON_ARM[320]
+ * (§11.72; sob_objs_regs.h: mon_arm[2048] @0xE000, 4 B each, so MON_ARM[20]
+ * = +0xE050). The block base is 0x1000007FFC700000. */
+#define MON_ARM_BASE  0x1000007FFC70E000ull
+#define MON_ARM_LEN   0xE600u
+
+static void monarm_dump(const char * tag)
+{
+    static uint8_t buf[CHUNK];
+    unsigned nonzero = 0, badrc = 0;
+    /* optional: the block's first 64 dwords (one 256 B chunk) */
+    memset(buf, 0, sizeof(buf));
+    int hrc = dbg_read_block(0x1000007FFC700000ull, buf, CHUNK);
+    printf("[mon] block head 0x1000007ffc700000 rc=%d:", hrc);
+    for (unsigned i = 0; i < 64; i++) {
+        uint32_t v;
+        memcpy(&v, buf + 4 * i, 4);
+        printf(" %08x", v);
+    }
+    printf("\n");
+    printf("[mon] ===== %s: MON_ARM window 0x%llx..0x%llx (%u bytes, %u B chunks) =====\n",
+           tag, (unsigned long long) MON_ARM_BASE,
+           (unsigned long long) (MON_ARM_BASE + MON_ARM_LEN - 1), MON_ARM_LEN, CHUNK);
+    fflush(stdout);
+    for (unsigned off = 0; off < MON_ARM_LEN; off += CHUNK) {
+        memset(buf, 0, sizeof(buf));
+        const int rc = dbg_read_block(MON_ARM_BASE + off, buf, CHUNK);
+        printf("[mon] chunk off=0x%05x addr=0x%llx rc=%d\n", off,
+               (unsigned long long) (MON_ARM_BASE + off), rc);
+        if (rc) badrc++;
+        for (unsigned i = 0; i < CHUNK / 4; i++) {
+            uint32_t v;
+            memcpy(&v, buf + 4 * i, 4);
+            if (v != 0) {
+                printf("[mon]   addr=0x%llx value=0x%08x\n",
+                       (unsigned long long) (MON_ARM_BASE + off + 4 * i), v);
+                nonzero++;
+            }
+        }
+    }
+    /* the two arms the plan names, read unchunked so the line is unambiguous.
+     * MON_ARM_BASE is already block_base + 0xE000, so the array offsets are
+     * MON_ARM[20] = +0x50 and MON_ARM[320] = +0x500 (i.e. block +0xE050 /
+     * +0xE500). */
+    uint32_t a20 = 0, a320 = 0;
+    const int rc20 = dbg_read_block(MON_ARM_BASE + 0x50, &a20, 4);
+    const int rc320 = dbg_read_block(MON_ARM_BASE + 0x500, &a320, 4);
+    printf("[mon] MON_ARM[20]  addr=0x%llx value=0x%08x rc=%d\n",
+           (unsigned long long) (MON_ARM_BASE + 0x50), a20, rc20);
+    printf("[mon] MON_ARM[320] addr=0x%llx value=0x%08x rc=%d\n",
+           (unsigned long long) (MON_ARM_BASE + 0x500), a320, rc320);
+    printf("[mon] ===== %s: nonzero_dwords=%u badrc_chunks=%u =====\n", tag, nonzero, badrc);
     fflush(stdout);
 }
 
@@ -574,22 +630,32 @@ int main(int argc, char **argv)
     printf("[ecb] submit rc=%d (pi=%u align=%u)\n", rc, off, si.submission_alignment);
     fflush(stdout);
     /* §11.69: the MME CP moves only after the submit; poll instead of sampling
-     * once, so the transition is visible and the next arm can target it. */
+     * once, so the transition is visible and the next arm can target it.
+     * h245: CQ accounting (CQ_TSZ +0xA1B0, CQ_PTR +0xA1C4, CP_STS_4 +0xA378)
+     * in the same line as the CP instruction, with the numeric rc of every
+     * read so 0 ms / 1 s / 5 s samples live in one run. */
     for (int t = 0; t < 20; t++) {
         uint32_t inst_l = 0, inst_h = 0, data_l = 0, data_h = 0, cmd = 0, sts4 = 0;
-        const int rc0 = dbg_read_block(0x1000007FFC0C0000ull + 0x38C, &inst_l, 4);
-        dbg_read_block(0x1000007FFC0C0000ull + 0x3A0, &inst_h, 4);
-        dbg_read_block(0x1000007FFC0C0000ull + 0x404, &data_l, 4);
-        dbg_read_block(0x1000007FFC0C0000ull + 0x418, &data_h, 4);
-        dbg_read_block(0x1000007FFC0C0000ull + 0xB004, &cmd, 4);
-        dbg_read_block(0x1000007FFC0C0000ull + 0x378, &sts4, 4);
-        printf("[poll] %3dms rc=%d inst=%08x%08x data=%08x%08x cmd=%08x sts4=%08x\n", t * 250,
-               rc0, inst_h, inst_l, data_h, data_l, cmd, sts4);
+        uint32_t cqtsz = 0, cqptr = 0;
+        const uint64_t base = 0x1000007FFC0C0000ull;
+        const int r1 = dbg_read_block(base + 0x38C, &inst_l, 4);
+        const int r2 = dbg_read_block(base + 0x3A0, &inst_h, 4);
+        const int r3 = dbg_read_block(base + 0x404, &data_l, 4);
+        const int r4 = dbg_read_block(base + 0x418, &data_h, 4);
+        const int r5 = dbg_read_block(base + 0xB004, &cmd, 4);
+        const int r6 = dbg_read_block(base + 0x378, &sts4, 4);
+        const int r7 = dbg_read_block(base + 0xA1B0, &cqtsz, 4);
+        const int r8 = dbg_read_block(base + 0xA1C4, &cqptr, 4);
+        printf("[poll] %3dms inst=%08x%08x data=%08x%08x cmd=%08x sts4=%08x "
+               "cqtsz=%08x cqptr=%08x rc=%d,%d,%d,%d,%d,%d,%d,%d\n", t * 250,
+               inst_h, inst_l, data_h, data_l, cmd, sts4, cqtsz, cqptr,
+               r1, r2, r3, r4, r5, r6, r7, r8);
         fflush(stdout);
         usleep(250000);
     }
     sample("sched after submit", 0x1000007FFCE92000ull);
     sample("after sched submit", 0x1000007FFC0C0000ull);
+    monarm_dump("after sched submit");
     sweep("dupq submit", 0x1000007FFCE892D8ull, 4);
     sweep("eng_aux submit", 0x1000007FFC0C8580ull, 4);
 
@@ -606,6 +672,7 @@ int main(int argc, char **argv)
     }
     sample("sched after wait", 0x1000007FFCE92000ull);
     sample("after wait", 0x1000007FFC0C0000ull);
+    monarm_dump("after wait");
     /* witness: did the scheduler's own state move across the submit? */
     if (g_sched_regs_a_valid) {
         uint32_t regs[256];
