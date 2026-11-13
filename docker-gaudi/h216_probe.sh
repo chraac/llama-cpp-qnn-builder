@@ -207,7 +207,7 @@ poll_one() {
 
 case "$arm" in
 both)
-    canary || { echo "STOP: the canary is not attested; a poll result would be a rumour"; exit 1; }
+    canary || { echo "STOP: the canary did not pass (attestation or the host_map launch); a poll result off an unproven launch path would be a rumour"; exit 1; }
     poll_one both
     ;;
 control) poll_one control ;;
