@@ -7,7 +7,9 @@
 #
 # Section A is a unified diff for gaudi-launch.h (insert after `class launcher`
 # closes). Section B is the small non-template glue to add to gaudi-ops.cpp.
-# Section C is the per-op wrapper pattern Item 2 uses.
+# Section C1 is the per-op wrapper pattern Item 2 uses. Section C2 (phase 2a)
+# is the dump extension: the pre-change arm that makes the logical descriptor
+# fully observable. C2 is dump-only and touches no descriptor behaviour.
 #
 # Design facts this draft is pinned to
 # ------------------------------------
@@ -255,7 +257,7 @@ uint64_t gaudi_desc_addr(const ggml_tensor * t, int fd) {
 
 
 ================================================================================
-Section C — per-op wrappers (Item 2 pattern; examples that are the witness)
+Section C1 — per-op wrappers (Item 2 pattern; examples that are the witness)
 ================================================================================
 
 // In gaudi-ops.cpp's anonymous namespace. One named wrapper per claimed op;
@@ -343,3 +345,154 @@ bool desc_cast_f32_f16(ggml::gaudi::launcher & l, const ggml_tensor * x, uint64_
 //   return l.launch(d) == 0;
 //
 // Slot i is pack position i; the split is the tag types, not a literal.
+
+
+================================================================================
+Section C2 — the dump extension (phase 2a)
+================================================================================
+
+// Purpose: today GGML_GAUDI_DUMP_DESC is honoured only by the hlthunk launcher
+// (gaudi-launch-hlthunk.cpp:534) and tpc::desc_dump exposes the *hardware*
+// encoding, which has no n_inputs/n_outputs split, no parts_hint, and element
+// size only as a 2-bit type inside `cfg`. The mock has no DUMP_DESC branch at
+// all, so `run_device.sh --stub` produces no dump. C2 emits the *logical*
+// gaudi_launch_desc from both launchers. It is dump-only: no descriptor byte,
+// no control flow (beyond the env test), and no return value changes.
+//
+// Why the mock hook lives in launch() and not only in debug_dump(): the op
+// suite (test-backend-ops) never calls debug_dump() — its only callers are
+// gaudi-bringup.cpp:6840 and tests/test-gaudi-launch-hlthunk.cpp:196 — so a
+// dump that only replays records_ is never produced by the oracle run.
+
+--------------------------------------------------------------------------------
+C2.1  ggml/src/ggml-gaudi/gaudi-launch-mock.cpp
+--------------------------------------------------------------------------------
+
+// Anchor 1 — insert immediately after gaudi_mock_env_compute() (line 47),
+// before `class mock_launcher` (line 50). It is in the file's anonymous
+// namespace, so it adds no linkage surface and no public name.
+static void gaudi_mock_dump_desc(const gaudi_launch_desc & d) {
+    GGML_LOG_INFO("[gaudi-desc] mock hdr kernel=%s is=(%u,%u,%u,%u,%u) "
+                  "n_in=%u n_out=%u parts=%u\n",
+                  d.kernel_name,
+                  d.index_space[0], d.index_space[1], d.index_space[2],
+                  d.index_space[3], d.index_space[4],
+                  d.n_inputs, d.n_outputs, d.parts_hint);
+    const uint32_t nt = d.n_inputs + d.n_outputs;
+    for (uint32_t i = 0; i < GAUDI_MAX_TENSORS; i++) {
+        const gaudi_tensor_view & v = d.tensors[i];
+        GGML_LOG_INFO("[gaudi-desc] mock t%02u state=%s addr=0x%016llx es=%u "
+                      "dims=(%u,%u,%u,%u,%u) strides=(%u,%u,%u,%u,%u) pad=%u\n",
+                      i, i < nt ? "used" : "unused",
+                      (unsigned long long) v.device_addr, v.element_size,
+                      v.dims[0], v.dims[1], v.dims[2], v.dims[3], v.dims[4],
+                      v.strides[0], v.strides[1], v.strides[2], v.strides[3], v.strides[4],
+                      v.padding_value);
+    }
+}
+
+// Anchor 2 — launch(), line 1295, immediately after records_.push_back(d) and
+// BEFORE `if (!compute_)`, so the dump is emitted even when the mock records
+// without computing (the fallback arm):
+        if (const char * dump = getenv("GGML_GAUDI_DUMP_DESC"); dump != nullptr && dump[0] != '\0') {
+            gaudi_mock_dump_desc(d);
+        }
+
+// Anchor 3 — debug_dump(), line 1470: keep the existing summary line exactly,
+// add the full record beside it (explicit replay for bringup/test callers):
+        for (const auto & r : records_) {
+            GGML_LOG_INFO("gaudi-mock:   %s index_space={%u,%u,%u,%u,%u} in=%u out=%u\n", r.kernel_name,
+                          r.index_space[0], r.index_space[1], r.index_space[2], r.index_space[3], r.index_space[4],
+                          r.n_inputs, r.n_outputs);            // unchanged
+            gaudi_mock_dump_desc(r);
+        }
+
+--------------------------------------------------------------------------------
+C2.2  ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp  (the block at :534-536)
+--------------------------------------------------------------------------------
+
+// Only the condition's block changes: one added line before desc_dump. The
+// desc_dump call and all of its fields stay exactly as they are.
+        if (const char * dump = getenv("GGML_GAUDI_DUMP_DESC"); dump != nullptr && dump[0] != '\0') {
+            GGML_LOG_INFO("[gaudi-desc] hdr kernel=%s n_in=%u n_out=%u parts=%u\n",
+                          d.kernel_name, d.n_inputs, d.n_outputs, d.parts_hint);
+            GGML_LOG_INFO("%s", tpc::desc_dump(desc, n_tensors, d.kernel_name).c_str());
+        }
+
+--------------------------------------------------------------------------------
+Normalization rule for the oracle (phase 2b)
+--------------------------------------------------------------------------------
+
+// 1. Keep only lines containing "[gaudi-desc]". Drop everything else.
+// 2. Mask addresses:  addr=0x[0-9a-f]+  ->  addr=*   (mock)
+//                     base=0x[0-9a-f]+  ->  base=*   (hlthunk t-lines)
+//                     kbase=0x[0-9a-f]+ ->  kbase=*  (hlthunk hdr)
+//                     so=(0x...,0x...)  ->  so=(*,*)   (hlthunk hdr)
+//    Scratch VAs are device addresses too and are masked by the same rules.
+// 3. Drop every mock slot line whose state is `unused`. Their content is
+//    zero-init (`gaudi_launch_desc d = {}`) and is never operand data; the
+//    header still carries n_in/n_out, so a count change cannot hide.
+// 4. Keep all remaining lines in file order. Do NOT sort and do NOT reorder
+//    slots: slot index is the ABI, so a renumbering must produce a diff.
+//    Slot order is 0..n_in-1 (inputs), then n_in..nt-1 (outputs).
+// 5. Compare the resulting text exactly. Separately compare the per-case
+//    OK/FAIL set (the mock is red at baseline: 877 OK / 180 case-FAIL of 1057
+//    at 077f8b98c) and gate on the delta only.
+// 6. Compare mock-arm and hlthunk-arm dumps separately; they are different
+//    line sets (the hlthunk arm lacks padding_value and uses encode-time
+//    strides/dims, which is exactly the equivalence the hardware arm proves).
+
+--------------------------------------------------------------------------------
+Coverage proof: every ABI member -> the printf that emits it
+--------------------------------------------------------------------------------
+
+// gaudi_launch_desc
+//   kernel_name      mock hdr `kernel=`            hlthunk hdr `kernel=`, desc_dump `kernel=`
+//   index_space[0..4] mock hdr `is=(a,b,c,d,e)`    hlthunk desc_dump `tid0..4=(base,size)`
+//                                                  (base is always 0; size == index_space)
+//   tensors[0..11]   mock `mock t%02u` (12 max)    hlthunk desc_dump `t0..t15` (`(unused)` past nt)
+//   n_inputs         mock hdr `n_in=`              hlthunk hdr `n_in=`  (new)
+//   n_outputs        mock hdr `n_out=`             hlthunk hdr `n_out=` (new)
+//   parts_hint       mock hdr `parts=`             hlthunk hdr `parts=` (new)
+//
+// gaudi_tensor_view (each used slot)
+//   device_addr      mock `addr=`                  hlthunk `base=` (masked)
+//   dims[0..4]       mock `dims=(...)`             hlthunk `d0..4=(size,stride)` size field
+//   element_size     mock `es=` (raw bytes)        hlthunk `cfg=0x...` low 2 bits (type, lossy)
+//   strides[0..4]    mock `strides=(...)`          hlthunk `d0..4=(size,stride)` stride field
+//   padding_value    mock `pad=`                   NOT emitted (see below)
+//
+// Deliberately not compared, and why:
+//   * padding_value on the hlthunk path: tpc::desc_dump does not print the
+//     `padding_value` word (gaudi-tpc-desc.h:226-234), and C2.2 is scoped to
+//     the three count fields so the existing line's fields do not move. Every
+//     dispatch site constructs the record with the default 0; the mock arm
+//     compares it on every slot, so a non-zero padding cannot ship unseen.
+//   * element_size precision on the hlthunk path: `config` stores a 2-bit
+//     element-size *type* (1/2/4/8 B). An es of 3 or 16 B would collapse to
+//     type 0 in the hardware word; the mock line carries the raw byte count
+//     and is the arm that can catch it.
+//   * unused mock slots: dropped (rule 3) — never data.
+//   * TPC slots t12..t15: hlthunk prints them as `(unused)` beyond nt; they
+//     are outside the logical descriptor (GAUDI_MAX_TENSORS = 12) and carry
+//     no compared data.
+
+--------------------------------------------------------------------------------
+Files touched, and the no-behaviour-change argument
+--------------------------------------------------------------------------------
+
+//   ggml/src/ggml-gaudi/gaudi-launch-mock.cpp      (+ helper, + 2 call sites)
+//   ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp   (+ 1 log line in an
+//                                                   existing env-gated block)
+// Neither edit writes to `d` or `desc`, allocates, or alters any branch/return:
+// C2.1's launch() hook runs after the record is appended, before the compute
+// gate; C2.1's debug_dump() hook only formats records_ it already had. The
+// only new work is formatting when GGML_GAUDI_DUMP_DESC is non-empty, i.e.
+// exactly the runs where a dump was already requested on the hlthunk arm.
+// Risk to the pre-change arm's per-case results: none — test-backend-ops
+// compares values, not log volume. Residual risks: (a) log size (13 lines per
+// launch) and I/O time on the mock arm; (b) getenv is read per launch, as the
+// hlthunk site already does; (c) if a future ABI member is added, this helper
+// must be extended in the same commit as the struct (the coverage table above
+// is the checklist).
+
