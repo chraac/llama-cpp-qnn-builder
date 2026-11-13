@@ -216,7 +216,8 @@ int main(int argc, char **argv)
     const char *busid = (argc > 1) ? argv[1] : "0000:01:00.0";
     /* argv[2] selects the arm: "full" = the vendor's three static descriptors and
      * blobs; anything else = the previous behaviour (unchanged control). */
-    const bool full = (argc > 2 && strcmp(argv[2], "full") == 0);
+    const bool full4 = (argc > 2 && strcmp(argv[2], "full4") == 0);
+    const bool full = (argc > 2 && (strcmp(argv[2], "full") == 0 || full4));
     g_fd = hlthunk_open(HLTHUNK_DEVICE_DONT_CARE, busid);
     printf("[ecb] fd=%d arm=%s\n", g_fd, full ? "full" : "control");
     if (g_fd < 0) return 1;
@@ -480,13 +481,19 @@ int main(int argc, char **argv)
         memset(a, 0, sizeof(*a));
         a->opcode = SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2;
         a->comp_group_index = cgi.index_in_scheduler;
-        a->target_value = ci.numCompletions;
+        a->target_value = full4 ? 36u : ci.numCompletions;
         /* production's alloc barrier (0x41804806) sets both: the SO set is
          * allocated and released by this very command */
         a->rel_so_set = 1;
         a->allocate_so_set = 1;
-        a->num_engine_group_type = 1;
-        a->engine_group_type[0] = grp;
+        if (full4) {
+            a->num_engine_group_type = 4;
+            a->engine_group_type[0] = 0; a->engine_group_type[1] = 1;
+            a->engine_group_type[2] = 2; a->engine_group_type[3] = 3;
+        } else {
+            a->num_engine_group_type = 1;
+            a->engine_group_type[0] = grp;
+        }
         off += (unsigned)sizeof(*a);
     }
     {
@@ -510,8 +517,14 @@ int main(int argc, char **argv)
             (struct sched_arc_cmd_dispatch_barrier_t *)(P + off);
         memset(b, 0, sizeof(*b));
         b->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_BARRIER;
-        b->num_engine_group_type = 1;
-        b->engine_group_type[0] = grp;
+        if (full4) {
+            b->num_engine_group_type = 4;
+            b->engine_group_type[0] = 0; b->engine_group_type[1] = 1;
+            b->engine_group_type[2] = 2; b->engine_group_type[3] = 3;
+        } else {
+            b->num_engine_group_type = 1;
+            b->engine_group_type[0] = grp;
+        }
         off += (unsigned)sizeof(*b);
     }
     printf("[ecb] program %u bytes, recipe base 0x%llx, dyn list core 0x%x\n", off,
