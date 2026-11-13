@@ -7,6 +7,8 @@
 #
 #   pp32tg16 : llama-bench -p 32 -n 16   -> one row carrying pp32 and tg16
 #   pp512    : llama-bench -p 512 -n 0
+#   tg128    : llama-bench -p 0 -n 128   -> the long-decode cell the table
+#              lacked (one load; run as its own container, never with the pair)
 #
 # Bars: pp32 against 68.48 (h201 pair, 12dd84932) / 66.53 (h173, adafbd985);
 # tg16 against 9.14 (h173); pp512 against 94.93 (h173). A mean inside the run's
@@ -57,8 +59,11 @@ case "${1:-}" in
   pp512)
     arm pp512 env $CLAIM_ENV ./llama-bench -m "$M27" -p 512 -n 0 -ngl 99 -nkvo 0 -lm dio -r 3
     ;;
+  tg128)
+    arm tg128 env $CLAIM_ENV ./llama-bench -m "$M27" -p 0 -n 128 -ngl 99 -nkvo 0 -lm dio -r 3
+    ;;
   *)
-    echo "usage: $0 pp32tg16|pp512"
+    echo "usage: $0 pp32tg16|pp512|tg128"
     exit 1
     ;;
 esac
