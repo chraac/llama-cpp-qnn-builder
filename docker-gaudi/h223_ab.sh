@@ -11,8 +11,12 @@
 #                 keyed on this kernel-name prefix (gaudi-bringup ~8322).
 #
 # restructured_noshuf (the scalar-broadcast control) is NOT run: it needs a
-# distinct scalar-broadcast kernel ELF that this session did not build (the
-# build budget is spent). Recorded as not-run in the outcome.
+# distinct scalar-broadcast kernel ELF and the phase-2 build budget went to the
+# parity-fix rebuild. Recorded as not-run in the outcome.
+#
+# The build's gtest logs (written by build_in_container.sh into
+# /mnt/build_gaudi/logs/) are copied into the run log here so the "all green"
+# claim has a fetched path instead of a console line.
 #
 # Run inside the device container with cwd = the build tree:
 #   bash run_device.sh --host <card> -- ./h223_ab.sh
@@ -20,6 +24,29 @@ set -u
 REV=$(cat build_rev.txt 2>/dev/null || echo unknown)
 OUT=/mnt/run_logs/gaudi
 mkdir -p "$OUT" || exit 1
+
+GT="$OUT/h223_gtests.${REV}.log"
+# Only this build's logs: build_gaudi/logs/ is never cleaned, and two stale
+# files (sim-gemv_q4_0_split4.log Oct 31, sim-ssm_conv_f32.log Nov 4) contain
+# old FAILED lines that the build's gtest list does not even run.
+{
+    echo "=== gaudi gtest suite, build rev $REV (logs from /mnt/build_gaudi/logs) ==="
+    find /mnt/build_gaudi/logs -maxdepth 1 -name '*.log' -mmin -90 -print | sort | while read -r f; do
+        case "$(basename "$f")" in
+            test-gaudi-*|sim-*|test-tpc-elf-extract.log) ;;
+            *) continue ;;
+        esac
+        echo "--- $(basename "$f") ---"
+        tail -n 3 "$f"
+    done
+    echo "=== totals over this build's logs ==="
+    grep -hE "^\[  PASSED  \] [0-9]+ tests?" /mnt/build_gaudi/logs/test-* /mnt/build_gaudi/logs/sim-* 2>/dev/null \
+        | awk '{s+=$4} END {print "PASSED_TOTAL", s+0}'
+    echo "=== test-gaudi-q8-repack.log (full) ==="
+    cat /mnt/build_gaudi/logs/test-gaudi-q8-repack.log
+} > "$GT" 2>&1
+grep -E "PASSED_TOTAL|\[  FAILED  \]|Repack" "$GT" | tail -20
+echo "gtests log: $GT"
 
 q4() {
     local label="$1"; shift
