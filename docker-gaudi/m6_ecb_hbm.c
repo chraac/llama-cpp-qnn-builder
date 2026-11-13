@@ -34,6 +34,9 @@
 #define LAT_OFF      0x580u                    /* offsetof(ExecBlobForMme, baseRegLatencyWaBlob) */
 
 static int g_fd;
+static scal_core_handle_t g_sched_core;
+static uint32_t g_sched_regs_a[256];
+static int g_sched_regs_a_valid;
 
 static int dbg_memcpy_to_dev(uint64_t dstDev, const void *src, uint32_t n)
 {
@@ -235,8 +238,37 @@ int main(int argc, char **argv)
     sample("after scal_init", 0x1000007FFC0C0000ull);
     sample("sched after init", 0x1000007FFCE92000ull);
     sweep("dupcfg init", 0x1000007FFCE89060ull, 4);
+    sweep("dupmask init", 0x1000007FFCE89200ull, 8);
     sweep("dupq init", 0x1000007FFCE892D8ull, 4);
     sweep("eng_aux init", 0x1000007FFC0C8580ull, 4);
+    {
+        /* §11.61 next step: the scheduler's own state, not another list variant */
+        scal_core_handle_t core = NULL;
+        const int grc = scal_get_core_handle_by_id(s, 0, &core);
+        printf("[sched] get_core(0) rc=%d\n", grc);
+        if (grc == 0) {
+            scal_control_core_info_t ci2;
+            memset(&ci2, 0, sizeof ci2);
+            const int irc = scal_control_core_get_info(core, &ci2);
+            printf("[sched] info rc=%d name=%s dccm_mq=0x%llx\n", irc,
+                   ci2.name != NULL ? ci2.name : "?",
+                   (unsigned long long) ci2.dccm_message_queue_address);
+            uint32_t regs[256];
+            memset(regs, 0, sizeof regs);
+            scal_control_core_debug_info_t di;
+            memset(&di, 0, sizeof di);
+            const int drc = scal_control_core_get_debug_info(core, regs, 256, &di);
+            printf("[sched] debug rc=%d isScheduler=%d hb=%u returned=%u\n", drc,
+                   (int) di.isScheduler, di.heartBeat, di.returnedSize);
+            for (unsigned i = 0; i < 256 && i < di.returnedSize; i++) {
+                if (regs[i] != 0) printf("[sched] reg[%u]=0x%08x\n", i, regs[i]);
+            }
+            g_sched_core          = core;
+            g_sched_regs_a_valid  = 1;
+            memcpy(g_sched_regs_a, regs, sizeof g_sched_regs_a);
+            fflush(stdout);
+        }
+    }
 
     scal_pool_handle_t ph = NULL, pd = NULL;
     scal_buffer_handle_t ccbH = NULL, listH = NULL, cbH = NULL, listD = NULL, cbD = NULL;
@@ -541,17 +573,58 @@ int main(int argc, char **argv)
     rc = scal_stream_submit(st, off, si.submission_alignment);
     printf("[ecb] submit rc=%d (pi=%u align=%u)\n", rc, off, si.submission_alignment);
     fflush(stdout);
+    /* §11.69: the MME CP moves only after the submit; poll instead of sampling
+     * once, so the transition is visible and the next arm can target it. */
+    for (int t = 0; t < 20; t++) {
+        uint32_t inst_l = 0, inst_h = 0, data_l = 0, data_h = 0, cmd = 0, sts4 = 0;
+        const int rc0 = dbg_read_block(0x1000007FFC0C0000ull + 0x38C, &inst_l, 4);
+        dbg_read_block(0x1000007FFC0C0000ull + 0x3A0, &inst_h, 4);
+        dbg_read_block(0x1000007FFC0C0000ull + 0x404, &data_l, 4);
+        dbg_read_block(0x1000007FFC0C0000ull + 0x418, &data_h, 4);
+        dbg_read_block(0x1000007FFC0C0000ull + 0xB004, &cmd, 4);
+        dbg_read_block(0x1000007FFC0C0000ull + 0x378, &sts4, 4);
+        printf("[poll] %3dms rc=%d inst=%08x%08x data=%08x%08x cmd=%08x sts4=%08x\n", t * 250,
+               rc0, inst_h, inst_l, data_h, data_l, cmd, sts4);
+        fflush(stdout);
+        usleep(250000);
+    }
     sample("sched after submit", 0x1000007FFCE92000ull);
     sample("after sched submit", 0x1000007FFC0C0000ull);
     sweep("dupq submit", 0x1000007FFCE892D8ull, 4);
     sweep("eng_aux submit", 0x1000007FFC0C8580ull, 4);
 
     if (rc == 0) {
-        int w = scal_completion_group_wait(cg, 1, 5000000);
-        printf("[ecb] wait rc=%d\n", w);
+        /* the PDMA barrier already took the counter to 1; the scheduler
+         * program is the SECOND completion. Waiting on 1 was a no-op (§11.69). */
+        int w = scal_completion_group_wait(cg, 2, 5000000);
+        printf("[ecb] wait target=2 rc=%d (0 = scheduler completed, -2 = timed out)\n", w);
+        if (w != 0) {
+            uint32_t probe1 = 0, probe8 = 0;
+            printf("[ecb] completion counters unreadable through scal; see regs\n");
+            (void) probe1; (void) probe8;
+        }
     }
     sample("sched after wait", 0x1000007FFCE92000ull);
     sample("after wait", 0x1000007FFC0C0000ull);
+    /* witness: did the scheduler's own state move across the submit? */
+    if (g_sched_regs_a_valid) {
+        uint32_t regs[256];
+        memset(regs, 0, sizeof regs);
+        scal_control_core_debug_info_t di;
+        memset(&di, 0, sizeof di);
+        const int drc = scal_control_core_get_debug_info(g_sched_core, regs, 256, &di);
+        unsigned moved = 0;
+        printf("[sched] after submit: rc=%d hb=%u returned=%u\n", drc, di.heartBeat,
+               di.returnedSize);
+        for (unsigned i = 0; i < 256; i++) {
+            if (regs[i] != g_sched_regs_a[i]) {
+                printf("[sched] moved reg[%u]: 0x%08x -> 0x%08x\n", i, g_sched_regs_a[i], regs[i]);
+                moved++;
+            }
+        }
+        printf("[sched] moved dwords: %u\n", moved);
+        fflush(stdout);
+    }
     sweep("dupq wait", 0x1000007FFCE892D8ull, 4);
     sweep("eng_aux wait", 0x1000007FFC0C8580ull, 4);
 
