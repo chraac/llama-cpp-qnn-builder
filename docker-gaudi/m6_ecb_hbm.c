@@ -68,6 +68,19 @@ static void sample(const char * tag, uint64_t base)
     fflush(stdout);
 }
 
+/* raw dword sweep, for addresses whose names we do not have */
+static void sweep(const char * tag, uint64_t addr, unsigned n)
+{
+    printf("[raw] %-18s @0x%llx:", tag, (unsigned long long) addr);
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t v = 0;
+        int rc = dbg_read_block(addr + 4 * i, &v, 4);
+        printf(" %08x%s", v, rc ? "!" : "");
+    }
+    printf("\n");
+    fflush(stdout);
+}
+
 static void eng_nop(uint8_t *base, unsigned off, unsigned padDwords, bool switchCq)
 {
     struct eng_arc_cmd_nop_t *n = (struct eng_arc_cmd_nop_t *)(base + off);
@@ -77,12 +90,27 @@ static void eng_nop(uint8_t *base, unsigned off, unsigned padDwords, bool switch
     n->switch_cq = switchCq ? 1 : 0;
 }
 
-static void eng_list_size(uint8_t *base, unsigned off, uint32_t sz)
+static void eng_list_size(uint8_t *base, unsigned off, uint32_t sz, bool topologyStart)
 {
     struct eng_arc_cmd_list_size_t *c = (struct eng_arc_cmd_list_size_t *)(base + off);
     memset(c, 0, sizeof(*c));
     c->cmd_type = ECB_CMD_LIST_SIZE;
+    c->topology_start = topologyStart ? 1 : 0;
     c->list_size = sz;
+}
+
+/* the dynamic list's GC-context DMA (ECB_CMD_SCHED_DMA) */
+static void eng_sched_dma(uint8_t *base, unsigned off, uint32_t addrIndex, uint32_t size,
+                          uint32_t gcCtxtOffset, uint32_t addrOffset)
+{
+    struct eng_arc_cmd_sched_dma_t *d = (struct eng_arc_cmd_sched_dma_t *)(base + off);
+    memset(d, 0, sizeof(*d));
+    d->cmd_type = ECB_CMD_SCHED_DMA;
+    d->yield = 1;
+    d->addr_index = addrIndex;
+    d->size = size;
+    d->gc_ctxt_offset = gcCtxtOffset;
+    d->addr_offset = addrOffset;
 }
 
 /* the dynamic list's execution command (ECB_CMD_WD_FENCE_AND_EXE) */
@@ -93,6 +121,7 @@ static void eng_wd_fence_and_exec(uint8_t *base, unsigned off, uint32_t dmaCompl
         (struct eng_arc_cmd_wd_fence_and_exec_t *)(base + off);
     memset(w, 0, sizeof(*w));
     w->cmd_type = ECB_CMD_WD_FENCE_AND_EXE;
+    w->yield = 1;
     w->dma_completion = dmaCompletion;
     w->wd_ctxt_id = wdCtxtId;
 }
@@ -128,7 +157,10 @@ int main(int argc, char **argv)
     printf("[ecb] scal_init rc=%d\n", rc);
     if (rc) return 2;
     sample("after scal_init", 0x1000007FFC0C0000ull);
-    sample("sched after init", 0x1000007FFCE90000ull);
+    sample("sched after init", 0x1000007FFCE92000ull);
+    sweep("dupcfg init", 0x1000007FFCE89060ull, 4);
+    sweep("dupq init", 0x1000007FFCE892D8ull, 4);
+    sweep("eng_aux init", 0x1000007FFC0C8580ull, 4);
 
     scal_pool_handle_t ph = NULL, pd = NULL;
     scal_buffer_handle_t ccbH = NULL, listH = NULL, cbH = NULL, listD = NULL, cbD = NULL;
@@ -211,10 +243,23 @@ int main(int argc, char **argv)
     /* ---- ECB list in host staging ---- */
     uint8_t *L = (uint8_t *)biListH.host_address;
     memset(L, 0, LIST_SIZE);
-    eng_list_size(L, 0, CHUNK);
-    eng_wd_fence_and_exec(L, 4, 0 /* dma_completion */, 0 /* wd_ctxt_id */);
-    eng_nop(L, 8, (CHUNK - 8) / 4 - 1, true);           /* fills to 256 */
-    eng_list_size(L, CHUNK, CHUNK);
+    /* dynamic list at 0x000: production DynamicEcbCmdBuf shape (§11.48/§11.62) */
+    eng_list_size(L, 0, CHUNK, true);                   /* word 0x00010020: topology_start=1 */
+    eng_nop(L, 4, 0, true);                             /* nop(switch) */
+    eng_sched_dma(L, 8, 2 /*DYNAMIC_ADDR_BASE*/, 36, 0 /*gc_ctxt_offset*/, 0x300);
+    eng_wd_fence_and_exec(L, 16, 1 /*dma_completion*/, 0 /*wd_ctxt_id*/);
+    eng_nop(L, 20, 0, false);                           /* nop(fence alignment) */
+    eng_nop(L, 24, 57, false);                          /* nop(padding): fills to 0x100 */
+    /* the 36-byte mme_wd_ctxt_t the sched_dma delivers (hl-thunk-open ABI), at 0x300 */
+    {
+        uint32_t *w = (uint32_t *)(L + 0x300);
+        memset(w, 0, 36);
+        w[0] = 0x3FFu;   /* mme_commit_reg = getCommitRegVal() */
+        w[1] = 0x40u;    /* sob_offset=0 | switch_bit=1 (bit 6) | virtual_sob_bitmap=0 */
+        /* w[2..8] = virtual_sob[7], all zero */
+    }
+    /* static list at 0x100: control, unchanged */
+    eng_list_size(L, CHUNK, CHUNK, false);
     /* [0] patching recipe (addr_index 0) */
     eng_static_desc(L, CHUNK + 4, 0 /*cpu*/, 64, 0 /*off*/, 0 /*idx*/, false);
     /* [1] engine descriptor program at the EXECUTE recipe (addr_index 1), yields */
@@ -235,7 +280,7 @@ int main(int argc, char **argv)
         t->signal_to_cg = 0;
         t->workload_type = 0; /* ENG_PDMA_ARC_CMD_BATCH_USER_DATA */
         t->batch_count = 1;
-        t->batch_params[0].transfer_size = 512;
+        t->batch_params[0].transfer_size = 0x400; /* list 0x000, static 0x100, wd ctxt 0x300 */
         t->batch_params[0].src_addr = biListH.device_address;
         t->batch_params[0].dst_addr = biListD.device_address;
         (void)payload_addr;
@@ -291,29 +336,21 @@ int main(int argc, char **argv)
             (struct sched_arc_cmd_update_recipe_base_v2_t *)(P + off);
         memset(u, 0, 16);
         u->opcode = SCHED_COMPUTE_ARC_CMD_UPDATE_RECIPE_BASE_V2;
-        u->num_recipe_addrs = 2;
+        u->num_recipe_addrs = 3;
         u->num_engine_group_type = 1;
         u->recipe_base_index0 = 0;   /* PATCHING */
         u->recipe_base_index1 = 1;   /* EXECUTE  */
+        u->recipe_base_index2 = 2;   /* DYNAMIC  */
         u->engine_group_type[0] = grp;
         size_t aoff = offsetof(struct sched_arc_cmd_update_recipe_base_v2_t, recipe_base_addr);
-        uint64_t bases[2];
-        bases[0] = biListD.device_address;  /* patching recipe (staging: the list buffer) */
-        bases[1] = biCbD.device_address;    /* execute recipe: the engine descriptor program */
+        uint64_t bases[3];
+        /* §11.64: all three bases are the HBM list region; the sched_dma's
+         * addr_offset 0x300 selects the wd ctxt inside it */
+        bases[0] = biListD.device_address;  /* patching */
+        bases[1] = biListD.device_address;  /* execute  */
+        bases[2] = biListD.device_address;  /* dynamic  */
         memcpy(P + off + aoff, bases, sizeof(bases));
-        off += (unsigned)(aoff + 8 * 2);
-    }
-    {
-        struct sched_arc_cmd_dispatch_compute_ecb_list_t *d =
-            (struct sched_arc_cmd_dispatch_compute_ecb_list_t *)(P + off);
-        memset(d, 0, sizeof(*d));
-        d->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3;
-        d->engine_group_type = grp;
-        d->single_static_chunk = 1;
-        d->single_dynamic_chunk = 1;
-        d->static_ecb_list_offset = CHUNK >> 8;
-        d->dynamic_ecb_list_addr_256 = biListD.core_address >> 8;
-        off += (unsigned)sizeof(*d);
+        off += (unsigned)(aoff + 8 * 3);
     }
     {
         struct sched_arc_cmd_nop_t *n = (struct sched_arc_cmd_nop_t *)(P + off);
@@ -337,6 +374,22 @@ int main(int argc, char **argv)
         off += (unsigned)sizeof(*a);
     }
     {
+        /* §11.50: production dispatches after the alloc barrier and names the
+         * MME static chunk with static_ecb_list_eng_offset = 1 */
+        struct sched_arc_cmd_dispatch_compute_ecb_list_t *d =
+            (struct sched_arc_cmd_dispatch_compute_ecb_list_t *)(P + off);
+        memset(d, 0, sizeof(*d));
+        d->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3;
+        d->engine_group_type = grp;
+        d->single_static_chunk = 1;
+        d->single_dynamic_chunk = 1;
+        d->use_gc_nop = 0;
+        d->static_ecb_list_offset = CHUNK >> 8;
+        d->static_ecb_list_eng_offset = 1;
+        d->dynamic_ecb_list_addr_256 = biListD.core_address >> 8;
+        off += (unsigned)sizeof(*d);
+    }
+    {
         struct sched_arc_cmd_dispatch_barrier_t *b =
             (struct sched_arc_cmd_dispatch_barrier_t *)(P + off);
         memset(b, 0, sizeof(*b));
@@ -348,18 +401,30 @@ int main(int argc, char **argv)
     printf("[ecb] program %u bytes, recipe base 0x%llx, dyn list core 0x%x\n", off,
            (unsigned long long)biCbH.device_address, biListD.core_address);
 
+    // control: if argv[2] == "bad", corrupt the first opcode (0x3F is not a
+    // scheduler command). If the completion wait still returns 0, then
+    // "wait rc=0" is NOT evidence that the scheduler executed the program.
+    if (argc > 2 && strcmp(argv[2], "bad") == 0) {
+        printf("[ecb] CONTROL: first opcode forced to 0x3F (was 0x%02x)\n", P[0]);
+        P[0] = 0x3F;
+    }
+
     rc = scal_stream_submit(st, off, si.submission_alignment);
     printf("[ecb] submit rc=%d (pi=%u align=%u)\n", rc, off, si.submission_alignment);
     fflush(stdout);
-    sample("sched after submit", 0x1000007FFCE90000ull);
+    sample("sched after submit", 0x1000007FFCE92000ull);
     sample("after sched submit", 0x1000007FFC0C0000ull);
+    sweep("dupq submit", 0x1000007FFCE892D8ull, 4);
+    sweep("eng_aux submit", 0x1000007FFC0C8580ull, 4);
 
     if (rc == 0) {
         int w = scal_completion_group_wait(cg, 1, 5000000);
         printf("[ecb] wait rc=%d\n", w);
     }
-    sample("sched after wait", 0x1000007FFCE90000ull);
+    sample("sched after wait", 0x1000007FFCE92000ull);
     sample("after wait", 0x1000007FFC0C0000ull);
+    sweep("dupq wait", 0x1000007FFCE892D8ull, 4);
+    sweep("eng_aux wait", 0x1000007FFC0C8580ull, 4);
 
     {
         uint32_t after[2] = { 0, 0 };
