@@ -42,6 +42,25 @@ fa() {
     echo "exit $rc (log $log)"
 }
 
+# h256 (card phase): the numeric gate. The SPMU fa stimulus is a delivery /
+# sanity check by construction (its own comment says rung_fattn_kv owns NMSE),
+# so each arm also runs the fattn_kv rung at the SAME pinned shape with the
+# same ELF named through its dispatch seam. verify is on (kv 4096 <= 16384)
+# and the gate is NMSE < 5e-4 in double over every output element.
+kv() {
+    local label="$1"; shift
+    local log="$OUT/h256_${label}_nmse.${REV}.log"
+    echo "===== $label nmse ====="
+    env GAUDI_FA_DK=256 GAUDI_FA_KV=4096 GAUDI_FA_NHK=8 \
+        GAUDI_FA_GQA=1 GAUDI_FA_NT=1 GAUDI_FA_VERIFY=1 \
+        "$@" ./gaudi-bringup fattn_kv > "$log" 2>&1
+    local rc=$?
+    grep -E "^\[FA KV\]|\[FA KV FAIL\]" "$log" | head -4
+    echo "exit $rc (log $log)"
+}
+
 fa chains2 GAUDI_SPMU_FA_KERNEL=ggml_flash_attn_ext_f32_chains2
+kv chains2 GGML_GAUDI_FA_KERNEL=ggml_flash_attn_ext_f32_chains2
 fa accx2   GAUDI_SPMU_FA_KERNEL=ggml_flash_attn_ext_f32_chains2_accx2
+kv accx2   GGML_GAUDI_FA_KERNEL=ggml_flash_attn_ext_f32_chains2_accx2
 echo "===== H256 ACCX2 AB DONE"
