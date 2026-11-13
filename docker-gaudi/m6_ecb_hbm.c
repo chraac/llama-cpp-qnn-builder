@@ -1,0 +1,377 @@
+/* MME ECB dispatch with the ECB lists in HBM (the §11.39 / §11.45 arm).
+ * Reference shape kept, but the dynamic list is published at an hbm_shared core
+ * address, as production Synapse does (0x5200_xxxx), instead of host_shared. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stddef.h>
+#include <unistd.h>
+#include <stdbool.h>
+#include "scal.h"
+#include "habanalabs/hlthunk.h"
+#include "habanalabs/drm/habanalabs_accel.h"
+#include "gaudi2_arc_sched_packets.h"
+
+#define CCB_SIZE   65536u
+#define LIST_SIZE  4096u
+#define CB_SIZE    4096u
+#define CHUNK      256u
+
+static int g_fd;
+
+static int dbg_memcpy_to_dev(uint64_t dstDev, const void *src, uint32_t n)
+{
+    struct hl_debug_params_mem_access p;
+    memset(&p, 0, sizeof(p));
+    p.cfg_address = dstDev;
+    p.user_address = (uint64_t)(uintptr_t)src;
+    p.size = n;
+    struct hl_debug_args a;
+    memset(&a, 0, sizeof(a));
+    a.input_ptr = (uint64_t)(uintptr_t)&p;
+    a.input_size = sizeof(p);
+    a.op = HL_DEBUG_OP_MEMCPY;
+    return hlthunk_debug(g_fd, &a);
+}
+
+static int dbg_read_block(uint64_t addr, void *dst, uint32_t n)
+{
+    struct hl_debug_params_read_block p = { addr, (uint64_t)(uintptr_t)dst, n, 0 };
+    struct hl_debug_args a;
+    memset(&a, 0, sizeof(a));
+    a.input_ptr = (uint64_t)(uintptr_t)&p;
+    a.input_size = sizeof(p);
+    a.op = HL_DEBUG_OP_READBLOCK;
+    return hlthunk_debug(g_fd, &a);
+}
+
+/* h244: the QMAN register window, sampled at each step of the dispatch. */
+static const struct { uint32_t off; const char * name; } win_regs[] = {
+    { 0xA080, "PQ_PI" },   { 0xA090, "PQ_CI" },
+    { 0xA1B0, "CQ_TSZ" },  { 0xA1C4, "CQ_PTR" },
+    { 0xA368, "CP_STS0" }, { 0xA378, "CP_STS4" },
+    { 0xA38C, "CINST_L" }, { 0xA3A0, "CINST_H" },
+    { 0xA404, "CDATA_L" }, { 0xA418, "CDATA_H" },
+    { 0xA860, "CQI_0" },   { 0xA878, "CQC_0" },
+    { 0xB000, "MME_CTRL" }, { 0xB004, "MME_CMD" },
+};
+
+static void sample(const char * tag, uint64_t base)
+{
+    printf("[win] %-18s:", tag);
+    for (unsigned i = 0; i < sizeof(win_regs)/sizeof(win_regs[0]); i++) {
+        uint32_t v = 0;
+        int rc = dbg_read_block(base + win_regs[i].off, &v, 4);
+        printf(" %s=0x%08x%s", win_regs[i].name, v, rc ? "!" : "");
+    }
+    printf("\n");
+    fflush(stdout);
+}
+
+static void eng_nop(uint8_t *base, unsigned off, unsigned padDwords, bool switchCq)
+{
+    struct eng_arc_cmd_nop_t *n = (struct eng_arc_cmd_nop_t *)(base + off);
+    memset(n, 0, sizeof(*n));
+    n->cmd_type = ECB_CMD_NOP;
+    n->padding = padDwords;
+    n->switch_cq = switchCq ? 1 : 0;
+}
+
+static void eng_list_size(uint8_t *base, unsigned off, uint32_t sz)
+{
+    struct eng_arc_cmd_list_size_t *c = (struct eng_arc_cmd_list_size_t *)(base + off);
+    memset(c, 0, sizeof(*c));
+    c->cmd_type = ECB_CMD_LIST_SIZE;
+    c->list_size = sz;
+}
+
+/* the dynamic list's execution command (ECB_CMD_WD_FENCE_AND_EXE) */
+static void eng_wd_fence_and_exec(uint8_t *base, unsigned off, uint32_t dmaCompletion,
+                                  uint32_t wdCtxtId)
+{
+    struct eng_arc_cmd_wd_fence_and_exec_t *w =
+        (struct eng_arc_cmd_wd_fence_and_exec_t *)(base + off);
+    memset(w, 0, sizeof(*w));
+    w->cmd_type = ECB_CMD_WD_FENCE_AND_EXE;
+    w->dma_completion = dmaCompletion;
+    w->wd_ctxt_id = wdCtxtId;
+}
+
+static void eng_static_desc(uint8_t *base, unsigned off, uint32_t cpu, uint32_t size,
+                            uint32_t addrOffset, uint32_t addrIndex, bool yield)
+{
+    struct eng_arc_cmd_static_desc_v2_t *d = (struct eng_arc_cmd_static_desc_v2_t *)(base + off);
+    memset(d, 0, sizeof(*d));
+    d->cmd_type = ECB_CMD_STATIC_DESC_V2;
+    d->yield = yield ? 1 : 0;
+    d->cpu_index = cpu;
+    d->size = size;
+    d->addr_index = addrIndex;
+    d->addr_offset = addrOffset;
+}
+
+int main(int argc, char **argv)
+{
+    const char *busid = (argc > 1) ? argv[1] : "0000:01:00.0";
+    g_fd = hlthunk_open(HLTHUNK_DEVICE_DONT_CARE, busid);
+    printf("[ecb] fd=%d\n", g_fd);
+    if (g_fd < 0) return 1;
+
+    struct hl_debug_args m;
+    memset(&m, 0, sizeof(m));
+    m.op = HL_DEBUG_OP_SET_MODE;
+    m.enable = 1;
+    printf("[ecb] setmode %d\n", hlthunk_debug(g_fd, &m));
+
+    scal_handle_t s = NULL;
+    int rc = scal_init(g_fd, ":/default.json", &s, NULL);
+    printf("[ecb] scal_init rc=%d\n", rc);
+    if (rc) return 2;
+    sample("after scal_init", 0x1000007FFC0C0000ull);
+    sample("sched after init", 0x1000007FFCE90000ull);
+
+    scal_pool_handle_t ph = NULL, pd = NULL;
+    scal_buffer_handle_t ccbH = NULL, listH = NULL, cbH = NULL, listD = NULL, cbD = NULL;
+    scal_buffer_info_t biCcbH, biListH, biCbH, biListD, biCbD;
+    memset(&biCcbH, 0, sizeof(biCcbH));
+    memset(&biListH, 0, sizeof(biListH));
+    memset(&biCbH, 0, sizeof(biCbH));
+    memset(&biListD, 0, sizeof(biListD));
+    memset(&biCbD, 0, sizeof(biCbD));
+
+    printf("[ecb] pool host_shared %d\n", scal_get_pool_handle_by_name(s, "host_shared", &ph));
+    printf("[ecb] pool hbm_shared %d\n", scal_get_pool_handle_by_name(s, "hbm_shared", &pd));
+    printf("[ecb] alloc ccb %d\n", scal_allocate_buffer(ph, CCB_SIZE, &ccbH));
+    printf("[ecb] alloc list(host) %d\n", scal_allocate_buffer(ph, LIST_SIZE, &listH));
+    printf("[ecb] alloc cb %d\n", scal_allocate_buffer(ph, CB_SIZE, &cbH));
+    printf("[ecb] alloc list(hbm) %d\n", scal_allocate_buffer(pd, LIST_SIZE, &listD));
+    printf("[ecb] alloc cb(hbm) %d\n", scal_allocate_buffer(pd, CB_SIZE, &cbD));
+    scal_buffer_get_info(ccbH, &biCcbH);
+    scal_buffer_get_info(listH, &biListH);
+    scal_buffer_get_info(cbH, &biCbH);
+    scal_buffer_get_info(listD, &biListD);
+    scal_buffer_get_info(cbD, &biCbD);
+    printf("[ecb] ccb  host=%p dev=0x%llx core=0x%x\n", biCcbH.host_address,
+           (unsigned long long)biCcbH.device_address, biCcbH.core_address);
+    printf("[ecb] list host=%p dev=0x%llx core=0x%x\n", biListH.host_address,
+           (unsigned long long)biListH.device_address, biListH.core_address);
+    printf("[ecb] listHBM host=%p dev=0x%llx core=0x%x\n", biListD.host_address,
+           (unsigned long long)biListD.device_address, biListD.core_address);
+    printf("[ecb] cb   host=%p dev=0x%llx core=0x%x\n", biCbH.host_address,
+           (unsigned long long)biCbH.device_address, biCbH.core_address);
+    if (!biListH.host_address || !biCcbH.host_address) { printf("[ecb] no host mapping\n"); return 3; }
+
+    scal_cluster_handle_t cl = NULL;
+    scal_cluster_info_t ci;
+    memset(&ci, 0, sizeof(ci));
+    printf("[ecb] cluster mme %d\n", scal_get_cluster_handle_by_name(s, "mme", &cl));
+    scal_cluster_get_info(cl, &ci);
+    printf("[ecb] mme engines=%u completions=%u\n", ci.numEngines, ci.numCompletions);
+
+    scal_comp_group_handle_t cg = NULL;
+    scal_completion_group_info_t cgi;
+    memset(&cgi, 0, sizeof(cgi));
+    printf("[ecb] cg %d\n",
+           scal_get_completion_group_handle_by_name(s, "compute_completion_queue0", &cg));
+    scal_completion_group_get_info(cg, &cgi);
+    printf("[ecb] cg index_in_sched=%u sos_base=%u sos_num=%u\n",
+           cgi.index_in_scheduler, cgi.sos_base, cgi.sos_num);
+
+    scal_stream_handle_t st = NULL;
+    scal_stream_info_t si;
+    memset(&si, 0, sizeof(si));
+    printf("[ecb] stream %d\n", scal_get_stream_handle_by_name(s, "compute0", &st));
+    printf("[ecb] setprio %d\n", scal_stream_set_priority(st, SCAL_HIGH_PRIORITY_STREAM));
+    printf("[ecb] setbuf %d\n", scal_stream_set_commands_buffer(st, ccbH));
+    scal_stream_get_info(st, &si);
+    printf("[ecb] stream %s prio=%u sub_align=%u cmd_align=%u\n", si.name, si.priority,
+           si.submission_alignment, si.command_alignment);
+
+    /* ---- CB program: NULL-descriptor write + execute command, rest QMAN NOPs ----
+     * wreg_bulk(0x008, 182 zero dwords) then wreg32(0x004, 0x83FF = nullDesc|... )
+     * ctl = (reg_offset << 8) | (opcode << 24) | (eng_barrier << 29) */
+    uint32_t *cb = (uint32_t *)biCbH.host_address;
+    {
+        unsigned d = 0;
+        uint32_t zeros[182];
+        memset(zeros, 0, sizeof(zeros));
+        cb[d++] = 182 / 2;                              /* size64 */
+        cb[d++] = (0x008u << 8) | (2u << 24);           /* WREG_BULK */
+        for (unsigned i = 0; i < 182; i++) cb[d++] = zeros[i];
+        cb[d++] = 0x83FFu;                              /* value */
+        cb[d++] = (0x004u << 8) | (1u << 24);           /* WREG_32 */
+        for (; d + 1 < CB_SIZE / 4; d += 2) { cb[d] = 0; cb[d + 1] = 0x0A000000u; }
+        printf("[ecb] CB built: %u dwords before nop fill\n", d);
+    }
+
+    uint32_t before[2] = { 0, 0 };
+    printf("[ecb] mme ctrl before: rc=%d 0x%08x 0x%08x\n",
+           dbg_read_block(0x1000007ffc0cb000ULL, before, 8), before[0], before[1]);
+
+    /* ---- ECB list in host staging ---- */
+    uint8_t *L = (uint8_t *)biListH.host_address;
+    memset(L, 0, LIST_SIZE);
+    eng_list_size(L, 0, CHUNK);
+    eng_wd_fence_and_exec(L, 4, 0 /* dma_completion */, 0 /* wd_ctxt_id */);
+    eng_nop(L, 8, (CHUNK - 8) / 4 - 1, true);           /* fills to 256 */
+    eng_list_size(L, CHUNK, CHUNK);
+    /* [0] patching recipe (addr_index 0) */
+    eng_static_desc(L, CHUNK + 4, 0 /*cpu*/, 64, 0 /*off*/, 0 /*idx*/, false);
+    /* [1] engine descriptor program at the EXECUTE recipe (addr_index 1), yields */
+    eng_static_desc(L, CHUNK + 16, 0, CB_SIZE, 0 /*off*/, 1 /*idx*/, true);
+    eng_nop(L, CHUNK + 28, (CHUNK - 28) / 4 - 1, true); /* fills to 512 */
+
+    /* ---- publish the list into HBM with a PDMA batch transfer ---- */
+    {
+        uint8_t *P = (uint8_t *)biCcbH.host_address;
+        memset(P, 0, 4096);
+        unsigned o = 0;
+        uint32_t payload_addr = 0;
+        /* 1. the copy itself */
+        struct sched_arc_cmd_pdma_batch_transfer_t *t = (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + o);
+        memset(t, 0, sizeof(*t) + sizeof(t->batch_params[0]));
+        t->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
+        t->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
+        t->signal_to_cg = 0;
+        t->workload_type = 0; /* ENG_PDMA_ARC_CMD_BATCH_USER_DATA */
+        t->batch_count = 1;
+        t->batch_params[0].transfer_size = 512;
+        t->batch_params[0].src_addr = biListH.device_address;
+        t->batch_params[0].dst_addr = biListD.device_address;
+        (void)payload_addr;
+        o += (unsigned)(sizeof(*t) + sizeof(t->batch_params[0]));
+        /* 1b. the CB program too: same transfer shape, CB_SIZE bytes */
+        struct sched_arc_cmd_pdma_batch_transfer_t *t2 = (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + o);
+        memset(t2, 0, sizeof(*t2) + sizeof(t2->batch_params[0]));
+        t2->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
+        t2->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
+        t2->signal_to_cg = 0;
+        t2->workload_type = 0;
+        t2->batch_count = 1;
+        t2->batch_params[0].transfer_size = CB_SIZE;
+        t2->batch_params[0].src_addr = biCbH.device_address;
+        t2->batch_params[0].dst_addr = biCbD.device_address;
+        o += (unsigned)(sizeof(*t2) + sizeof(t2->batch_params[0]));
+        /* 2. zero-size transfer signalled to the completion group = PDMA barrier */
+        struct sched_arc_cmd_pdma_batch_transfer_t *b = (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + o);
+        memset(b, 0, sizeof(*b) + sizeof(b->batch_params[0]));
+        b->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
+        b->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
+        b->signal_to_cg = 1;
+        b->workload_type = 0;
+        b->batch_count = 1;
+        b->batch_params[0].transfer_size = 0;
+        b->pay_addr = cgi.index_in_scheduler;
+        o += (unsigned)(sizeof(*b) + sizeof(b->batch_params[0]));
+
+        rc = scal_stream_submit(st, o, si.submission_alignment);
+        printf("[ecb] pdma submit rc=%d (%u bytes)\n", rc, o);
+        fflush(stdout);
+        if (rc == 0) {
+            int w = scal_completion_group_wait(cg, 1, 5000000);
+            printf("[ecb] pdma wait rc=%d\n", w);
+        }
+        uint8_t back2[64];
+        memset(back2, 0, sizeof(back2));
+        printf("[ecb] verify rc=%d:", dbg_read_block(biListD.device_address, back2, sizeof(back2)));
+        for (unsigned i = 0; i < sizeof(back2); i++) printf(" %02x", back2[i]);
+        printf("\n");
+        fflush(stdout);
+        sample("after pdma", 0x1000007FFC0C0000ull);
+    }
+
+    /* ---- scheduler program ---- */
+    uint8_t *P = (uint8_t *)biCcbH.host_address;
+    memset(P, 0, 4096);
+    unsigned off = 0;
+    uint8_t grp = (uint8_t)SCAL_MME_COMPUTE_GROUP;
+
+    {
+        struct sched_arc_cmd_update_recipe_base_v2_t *u =
+            (struct sched_arc_cmd_update_recipe_base_v2_t *)(P + off);
+        memset(u, 0, 16);
+        u->opcode = SCHED_COMPUTE_ARC_CMD_UPDATE_RECIPE_BASE_V2;
+        u->num_recipe_addrs = 2;
+        u->num_engine_group_type = 1;
+        u->recipe_base_index0 = 0;   /* PATCHING */
+        u->recipe_base_index1 = 1;   /* EXECUTE  */
+        u->engine_group_type[0] = grp;
+        size_t aoff = offsetof(struct sched_arc_cmd_update_recipe_base_v2_t, recipe_base_addr);
+        uint64_t bases[2];
+        bases[0] = biListD.device_address;  /* patching recipe (staging: the list buffer) */
+        bases[1] = biCbD.device_address;    /* execute recipe: the engine descriptor program */
+        memcpy(P + off + aoff, bases, sizeof(bases));
+        off += (unsigned)(aoff + 8 * 2);
+    }
+    {
+        struct sched_arc_cmd_dispatch_compute_ecb_list_t *d =
+            (struct sched_arc_cmd_dispatch_compute_ecb_list_t *)(P + off);
+        memset(d, 0, sizeof(*d));
+        d->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3;
+        d->engine_group_type = grp;
+        d->single_static_chunk = 1;
+        d->single_dynamic_chunk = 1;
+        d->static_ecb_list_offset = CHUNK >> 8;
+        d->dynamic_ecb_list_addr_256 = biListD.core_address >> 8;
+        off += (unsigned)sizeof(*d);
+    }
+    {
+        struct sched_arc_cmd_nop_t *n = (struct sched_arc_cmd_nop_t *)(P + off);
+        memset(n, 0, sizeof(*n));
+        n->opcode = SCHED_COMPUTE_ARC_CMD_NOP;
+        off += (unsigned)sizeof(*n);
+    }
+    {
+        struct sched_arc_cmd_alloc_barrier_v2_t *a =
+            (struct sched_arc_cmd_alloc_barrier_v2_t *)(P + off);
+        memset(a, 0, sizeof(*a));
+        a->opcode = SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2;
+        a->comp_group_index = cgi.index_in_scheduler;
+        a->target_value = ci.numCompletions;
+        /* production's alloc barrier (0x41804806) sets both: the SO set is
+         * allocated and released by this very command */
+        a->rel_so_set = 1;
+        a->allocate_so_set = 1;
+        a->num_engine_group_type = 1;
+        a->engine_group_type[0] = grp;
+        off += (unsigned)sizeof(*a);
+    }
+    {
+        struct sched_arc_cmd_dispatch_barrier_t *b =
+            (struct sched_arc_cmd_dispatch_barrier_t *)(P + off);
+        memset(b, 0, sizeof(*b));
+        b->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_BARRIER;
+        b->num_engine_group_type = 1;
+        b->engine_group_type[0] = grp;
+        off += (unsigned)sizeof(*b);
+    }
+    printf("[ecb] program %u bytes, recipe base 0x%llx, dyn list core 0x%x\n", off,
+           (unsigned long long)biCbH.device_address, biListD.core_address);
+
+    rc = scal_stream_submit(st, off, si.submission_alignment);
+    printf("[ecb] submit rc=%d (pi=%u align=%u)\n", rc, off, si.submission_alignment);
+    fflush(stdout);
+    sample("sched after submit", 0x1000007FFCE90000ull);
+    sample("after sched submit", 0x1000007FFC0C0000ull);
+
+    if (rc == 0) {
+        int w = scal_completion_group_wait(cg, 1, 5000000);
+        printf("[ecb] wait rc=%d\n", w);
+    }
+    sample("sched after wait", 0x1000007FFCE90000ull);
+    sample("after wait", 0x1000007FFC0C0000ull);
+
+    {
+        uint32_t after[2] = { 0, 0 };
+        int rr = dbg_read_block(0x1000007ffc0cb000ULL, after, 8);
+        printf("[ecb] mme ctrl after : rc=%d 0x%08x 0x%08x   (before 0x%08x 0x%08x)\n",
+               rr, after[0], after[1], before[0], before[1]);
+        printf("[ecb] cmd register consumed? %s\n",
+               (after[1] == 0x000083FFu) ? "YES (engine executed the CB)" : "no");
+    }
+
+    sleep(1);
+    scal_destroy(s);
+    hlthunk_close(g_fd);
+    return 0;
+}
