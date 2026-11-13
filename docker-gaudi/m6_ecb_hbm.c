@@ -1,6 +1,10 @@
 /* MME ECB dispatch with the ECB lists in HBM (the §11.39 / §11.45 arm).
  * Reference shape kept, but the dynamic list is published at an hbm_shared core
- * address, as production Synapse does (0x5200_xxxx), instead of host_shared. */
+ * address, as production Synapse does (0x5200_xxxx), instead of host_shared.
+ *
+ * argv[2] == "full" (h245 arm): the vendor's three static descriptors and their
+ * blobs (recipe/mme_template_gen.h:32-45 + template_structs.h), laid out in the
+ * same HBM list buffer. Anything else = the previous behaviour, unchanged. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +20,18 @@
 #define LIST_SIZE  4096u
 #define CB_SIZE    4096u
 #define CHUNK      256u
+
+/* "full" arm layout inside the HBM list buffer (listD).
+ * The vendor has one 0x100 static chunk per MME engine
+ * (mme_template_gen.h:269, STATIC_COMPUTE_ECB_LIST_BUFF_SIZE = 256). */
+#define NR_ENGINES   2u
+#define STATIC_OFF   0x100u                    /* static ECB list */
+#define STATIC_LEN   (NR_ENGINES * CHUNK)      /* 0x200 */
+#define WDCTXT_OFF   0x300u                    /* 36-byte mme_wd_ctxt_t */
+#define PATCH_OFF    0x400u                    /* 32-byte PatchingBlobsBuffer */
+#define EXEC_OFF     0x500u                    /* ExecBlobForMme */
+#define ENG_DESC_SZ  0x2C0u                    /* sizeof(MmeEngineDescBlob) = 704 */
+#define LAT_OFF      0x580u                    /* offsetof(ExecBlobForMme, baseRegLatencyWaBlob) */
 
 static int g_fd;
 
@@ -139,11 +155,70 @@ static void eng_static_desc(uint8_t *base, unsigned off, uint32_t cpu, uint32_t 
     d->addr_offset = addrOffset;
 }
 
+/* ---- "full" arm: the vendor's static blobs -------------------------------
+ * All words little-endian. QMAN packet bit layouts (specs/gaudi2/gaudi2_packets.h):
+ *   wreg32        {value, ctl: pred:5 reg:1 :2 reg_offset:16 opcode:5 eng_barrier:1
+ *                         swtc:1 msg_barrier:1}
+ *   wreg_bulk     {size64:16 :16, ctl: pred:5 :3 reg_offset:16 opcode:5 ... }
+ *   fence         {cfg: dec_val:4 :12 target_val:8 :6 id:2, ctl: ... opcode:5 ...}
+ *   wreg64_long   {dw_enable:2 :30, ctl: pred:5 base:4 rel:1 dreg_offset:14 opcode:5 ...,
+ *                  u64 offset}
+ * packet_id: WREG_32=1, WREG_BULK=2, FENCE=8, WREG_64_LONG=0x13 (gaudi2_packets.h:16-34).
+ */
+static void wr32(uint8_t *base, unsigned off, uint32_t v) { memcpy(base + off, &v, 4); }
+static void wr64(uint8_t *base, unsigned off, uint64_t v) { memcpy(base + off, &v, 8); }
+
+/* PatchingBlobsBuffer (template_structs.h:39-53):
+ * one WREG_BULK to qman_wr64_base_addr0 = 0xA000 + 0x900 (recipe_hal_defs.h:18),
+ * size64 = 3 duplets (maxMmeTensorsNr = 3, recipe_hal_base.h:28), payload = A/B/COut. */
+static void build_patching_blob(uint8_t *base, unsigned off, const uint64_t addr[3])
+{
+    wr32(base, off + 0, 3u);                                        /* size64 = 3 */
+    wr32(base, off + 4, (0xA900u << 8) | (2u << 24) | (1u << 31));  /* reg 0xA900, WREG_BULK */
+    for (unsigned i = 0; i < 3; i++) wr64(base, off + 8 + 8 * i, addr[i]);
+}
+
+/* BaseRegLatencyWaBlob (template_structs.h:156-171):
+ * wreg32 val=1 to QMAN_BLOCK_BASE + offsetof(cp_fence2_rdata) + 4*sizeof(...) =
+ * 0xA000 + 0x2B8 + 0x10 = 0xA2C8, then a fence (dec=1, target=1, id=ID_2). */
+static void build_latency_wa_blob(uint8_t *base, unsigned off)
+{
+    wr32(base, off + 0, 1u);                                          /* wreg32 value */
+    wr32(base, off + 4, (0xA2C8u << 8) | (1u << 24) | (1u << 31));    /* reg 0xA2C8, WREG_32 */
+    wr32(base, off + 8, 0x80010001u);                                 /* fence dec=1 target=1 id=2 */
+    wr32(base, off + 12, 0x08000000u);                                /* fence ctl: opcode FENCE(8) */
+}
+
+/* MmeEngineDescBlob (mme_template_gen.h:32-45):
+ * 3x WREG64_LONG to the tensor regs starting at firstTensorAddr =
+ * 0xB000 + offsetof(arch_base_addr) + offsetof(cout0_low) = 0xB010, /4 = 0x2C04,
+ * +2 dwords per tensor; then WrRegBulk_WrReg32<0xB028, 644>:
+ * WREG_BULK of 640 B (the non-tensor descriptor; zeros = null descriptor) and a
+ * WREG_32 tail (reg 0xB2A8, swtc=1). Total 0x2C0 bytes. */
+static void build_engine_desc_blob(uint8_t *base, unsigned off, const uint64_t addr[3])
+{
+    for (unsigned i = 0; i < 3; i++) {
+        uint32_t dreg = 0x2C04u + 2u * i;
+        wr32(base, off + 16 * i + 0, 3u);   /* dw_enable = 0x3 */
+        wr32(base, off + 16 * i + 4,
+             (dreg << 10) | (1u << 9) | (0x13u << 24) | (1u << 31));
+        wr64(base, off + 16 * i + 8, addr[i]);
+    }
+    wr32(base, off + 0x30, 640u / 8u);                                  /* size64 = 80 */
+    wr32(base, off + 0x34, (0xB028u << 8) | (2u << 24) | (1u << 31));   /* 0xB028, WREG_BULK */
+    /* off + 0x38 .. off + 0x2B8: 640 B null non-tensor descriptor (memset zero) */
+    wr32(base, off + 0x2B8, 0u);                                        /* wreg32 value */
+    wr32(base, off + 0x2BC, (0xB2A8u << 8) | (1u << 24) | (1u << 30) | (1u << 31));
+}
+
 int main(int argc, char **argv)
 {
     const char *busid = (argc > 1) ? argv[1] : "0000:01:00.0";
+    /* argv[2] selects the arm: "full" = the vendor's three static descriptors and
+     * blobs; anything else = the previous behaviour (unchanged control). */
+    const bool full = (argc > 2 && strcmp(argv[2], "full") == 0);
     g_fd = hlthunk_open(HLTHUNK_DEVICE_DONT_CARE, busid);
-    printf("[ecb] fd=%d\n", g_fd);
+    printf("[ecb] fd=%d arm=%s\n", g_fd, full ? "full" : "control");
     if (g_fd < 0) return 1;
 
     struct hl_debug_args m;
@@ -258,13 +333,42 @@ int main(int argc, char **argv)
         w[1] = 0x40u;    /* sob_offset=0 | switch_bit=1 (bit 6) | virtual_sob_bitmap=0 */
         /* w[2..8] = virtual_sob[7], all zero */
     }
-    /* static list at 0x100: control, unchanged */
-    eng_list_size(L, CHUNK, CHUNK, false);
-    /* [0] patching recipe (addr_index 0) */
-    eng_static_desc(L, CHUNK + 4, 0 /*cpu*/, 64, 0 /*off*/, 0 /*idx*/, false);
-    /* [1] engine descriptor program at the EXECUTE recipe (addr_index 1), yields */
-    eng_static_desc(L, CHUNK + 16, 0, CB_SIZE, 0 /*off*/, 1 /*idx*/, true);
-    eng_nop(L, CHUNK + 28, (CHUNK - 28) / 4 - 1, true); /* fills to 512 */
+    /* static list at 0x100: the h244 control shape, or (full arm) the vendor's
+     * StaticEcbCmdBuf, one 0x100 chunk per engine (NR_ENGINES = 2). */
+    if (!full) {
+        eng_list_size(L, CHUNK, CHUNK, false);
+        /* [0] patching recipe (addr_index 0) */
+        eng_static_desc(L, CHUNK + 4, 0 /*cpu*/, 64, 0 /*off*/, 0 /*idx*/, false);
+        /* [1] engine descriptor program at the EXECUTE recipe (addr_index 1), yields */
+        eng_static_desc(L, CHUNK + 16, 0, CB_SIZE, 0 /*off*/, 1 /*idx*/, true);
+        eng_nop(L, CHUNK + 28, (CHUNK - 28) / 4 - 1, true); /* fills to 512 */
+    } else {
+        for (unsigned e = 0; e < NR_ENGINES; e++) {
+            unsigned c = e * CHUNK;
+            /* list_size per chunk: source says sizeof(staticEcbCmdBuf[e]) = 0x100
+             * (mme_template_gen.h:269, STATIC_COMPUTE_ECB_LIST_BUFF_SIZE = 256) */
+            eng_list_size(L, c, CHUNK, true);
+            eng_nop(L, c + 4, 0, false);                       /* list-size alignment */
+            eng_static_desc(L, c + 8, e, 32, 0, 0, false);     /* [0] PATCHING, 32 B */
+            eng_static_desc(L, c + 16, e, 16, LAT_OFF, 1, false); /* [1] latency WA, 16 B */
+            eng_static_desc(L, c + 24, e, ENG_DESC_SZ, e * ENG_DESC_SZ, 1, true); /* [2] engine desc */
+            eng_nop(L, c + 32, 0, true);                       /* switch */
+            eng_nop(L, c + 36, (CHUNK - 36) / 4 - 1, false);   /* pad to 0x100 */
+        }
+        /* the blobs the three descriptors point at (recipe_base + addr_offset) */
+        uint64_t patchAddr[3] = { biListD.device_address, biCbD.device_address,
+                                  biCbH.device_address };       /* A, B, COut */
+        uint64_t descAddr[3]  = { biListD.device_address, biCbD.device_address,
+                                  biCcbH.device_address };      /* tensor addr values */
+        build_patching_blob(L, PATCH_OFF, patchAddr);
+        build_latency_wa_blob(L, EXEC_OFF + LAT_OFF);
+        for (unsigned e = 0; e < NR_ENGINES; e++)
+            build_engine_desc_blob(L, EXEC_OFF + e * ENG_DESC_SZ, descAddr);
+        printf("[ecb] full blobs: listD=0x%llx patch=+0x%x exec=+0x%x "
+               "(lat=+0x%x, desc1=+0x%x) static list 0x%x..0x%x\n",
+               (unsigned long long) biListD.device_address, PATCH_OFF, EXEC_OFF,
+               EXEC_OFF + LAT_OFF, EXEC_OFF + ENG_DESC_SZ, STATIC_OFF, STATIC_OFF + STATIC_LEN - 1);
+    }
 
     /* ---- publish the list into HBM with a PDMA batch transfer ---- */
     {
@@ -280,7 +384,7 @@ int main(int argc, char **argv)
         t->signal_to_cg = 0;
         t->workload_type = 0; /* ENG_PDMA_ARC_CMD_BATCH_USER_DATA */
         t->batch_count = 1;
-        t->batch_params[0].transfer_size = 0x400; /* list 0x000, static 0x100, wd ctxt 0x300 */
+        t->batch_params[0].transfer_size = full ? LIST_SIZE : 0x400; /* full: carries the blob area too */
         t->batch_params[0].src_addr = biListH.device_address;
         t->batch_params[0].dst_addr = biListD.device_address;
         (void)payload_addr;
@@ -345,11 +449,23 @@ int main(int argc, char **argv)
         size_t aoff = offsetof(struct sched_arc_cmd_update_recipe_base_v2_t, recipe_base_addr);
         uint64_t bases[3];
         /* §11.64: all three bases are the HBM list region; the sched_dma's
-         * addr_offset 0x300 selects the wd ctxt inside it */
-        bases[0] = biListD.device_address;  /* patching */
-        bases[1] = biListD.device_address;  /* execute  */
-        bases[2] = biListD.device_address;  /* dynamic  */
+         * addr_offset 0x300 selects the wd ctxt inside it.
+         * Full arm: PATCHING -> the patching blob, EXECUTE -> the ExecBlobForMme
+         * base (descriptors select +i*0x2C0 and +0x580), DYNAMIC -> the list. */
+        if (!full) {
+            bases[0] = biListD.device_address;  /* patching */
+            bases[1] = biListD.device_address;  /* execute  */
+            bases[2] = biListD.device_address;  /* dynamic  */
+        } else {
+            bases[0] = biListD.device_address + PATCH_OFF; /* PATCHING blob */
+            bases[1] = biListD.device_address + EXEC_OFF;  /* EXECUTE recipe */
+            bases[2] = biListD.device_address;             /* DYNAMIC + 0x300 wd ctxt */
+        }
         memcpy(P + off + aoff, bases, sizeof(bases));
+        if (full)
+            printf("[ecb] full recipe bases: PATCHING=0x%llx EXECUTE=0x%llx DYNAMIC=0x%llx\n",
+                   (unsigned long long) bases[0], (unsigned long long) bases[1],
+                   (unsigned long long) bases[2]);
         off += (unsigned)(aoff + 8 * 3);
     }
     {
