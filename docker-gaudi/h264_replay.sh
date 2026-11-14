@@ -432,7 +432,7 @@ case "$MODE" in
     build)
         write_workload; write_assembler; build_all ;;
     capture)
-        write_workload; build_all; do_capture ;;
+        write_workload; write_assembler; build_all; do_capture ;;
     assemble)
         write_assembler; do_assemble ;;
     replay)
