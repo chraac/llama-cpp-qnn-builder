@@ -1,4 +1,15 @@
-/* h255 -- verbatim replay of production's captured MME recipe region.
+/* h255/h264 -- verbatim replay of production's captured MME recipe region.
+ *
+ * H264_EXT: the extended arm.  A 64 KB image (h264_replay.sh assemble) is
+ * published region by region -- one PDMA transfer per submit, staging refilled
+ * at its base each time (§11.51) -- and production's four recipe bases are
+ * registered under production's indices {0,1,2,7}:
+ *   0 = image + 0x4600 (PATCHING targets), 1 = image + 0x4000 (EXECUTE),
+ *   2 = image + 0x0000 (DYNAMIC), 3rd slot -> index 7 = image + 0x8000 (NOP).
+ * The 16 KB image keeps the h255 control arm byte for byte (indices {0,1,2,3},
+ * bases {+0, +0x600, +0, +0x8000}, one 2 KB publish at +0x8000).
+ * cmd_type is NOT touched here (the 5 -> STATIC_DESC_V2=4 delta is the next
+ * one-variable probe, not this arm).
  *
  * Derived from the pinned <builder>/tmp_h220/ecb_replay.c (md5
  * 77d3689fed81b318a6e7f196b7653e72). The region is the pinned capture
@@ -40,6 +51,7 @@
 #define CCB_SIZE 65536u
 #define REGION   65536u
 #define IMG      16384u
+#define EXT_IMG  65536u
 #define CHUNK    2048u
 
 /* The MME QMAN register window: the h244/h250 probe base + 0xA000.
@@ -70,6 +82,36 @@ static int rd(uint64_t a, void *d, uint32_t n)
 }
 
 static void put32(uint8_t *b, unsigned o, uint32_t v) { memcpy(b + o, &v, 4); }
+
+/* The stream's command window: scal_stream_info_t.command_alignment
+ * (Gaudi2 dccm_buffer_size 512 -> 512/2 = 256; production asserts the CCB size
+ * is a multiple of it, scal_stream_copy_scheduler_mode.cpp:564-574).  A packet
+ * may never cross the boundary; fill the tail of a window with a padding NOP
+ * (sched_arc_cmd_nop_t.padding_count is the count of trailing dwords).
+ * h264 measured the failure this prevents: chunk 3's barrier straddled the
+ * 256-B boundary and the PDMA engine raised HBW RRESP/BRESP, resetting the
+ * card before any launch program was submitted. */
+static void ring_pad_to(uint8_t *P, unsigned *off, unsigned align)
+{
+    unsigned pos = *off % align;
+    if (pos == 0) return;
+    unsigned rem = align - pos;
+    if (rem < sizeof(struct sched_arc_cmd_nop_t)) {
+        *off += rem;
+        return;
+    }
+    struct sched_arc_cmd_nop_t *n = (struct sched_arc_cmd_nop_t *)(P + *off);
+    memset(n, 0, sizeof(*n));
+    n->opcode = SCHED_COMPUTE_ARC_CMD_NOP;
+    n->padding_count = (rem - sizeof(*n)) / sizeof(uint32_t);
+    *off += rem;
+}
+
+static void ring_place(uint8_t *P, unsigned *off, unsigned align, unsigned pkt)
+{
+    if (align == 0) align = 256u;
+    if ((*off % align) + pkt > align) ring_pad_to(P, off, align);
+}
 
 static const struct { uint32_t off; const char *name; } wit[] = {
     { 0xA1B0, "CQ_TSZ"   },
@@ -102,6 +144,73 @@ static int witness(int slot, const char *tag)
     printf("[wit] %-6s bad_reads=%d\n", tag, bad);
     fflush(stdout);
     return bad;
+}
+
+/* H264_EXT: publish one region chunk with ONE PDMA transfer per submit.
+ * Packets are appended at the ring cursor (*off) and the cumulative cursor is
+ * passed as pi, so each submit advances the ring exactly like the scal test
+ * does.  The host source is always the staging buffer base -- refilled here --
+ * because §11.51 measured that any source at host_shared + n*2KB is rejected
+ * with an HBW RRESP.  The chunk is read back and memcmp'd; 0 on MATCH. */
+static int pdma_chunk(scal_stream_handle_t st, scal_comp_group_handle_t cg,
+                      unsigned cg_index, scal_stream_info_t *si,
+                      scal_buffer_info_t *bic, scal_buffer_info_t *bis,
+                      scal_buffer_info_t *bir, unsigned *off,
+                      const uint8_t *src, uint64_t dst_off, unsigned len,
+                      int *target, const char *tag, int *nr)
+{
+    uint8_t *P = (uint8_t *)bic->host_address;
+    const unsigned align = si->command_alignment ? si->command_alignment : 256u;
+
+    memset(bis->host_address, 0, len);
+    memcpy(bis->host_address, src, len);
+
+    ring_place(P, off, align, (unsigned)(sizeof(struct sched_arc_cmd_pdma_batch_transfer_t) +
+                                        sizeof(((struct sched_arc_cmd_pdma_batch_transfer_t *)0)->batch_params[0])));
+    struct sched_arc_cmd_pdma_batch_transfer_t *t =
+        (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + *off);
+    memset(t, 0, sizeof(*t) + sizeof(t->batch_params[0]));
+    t->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
+    t->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
+    t->workload_type = 0;
+    t->batch_count = 1;
+    t->batch_params[0].transfer_size = len;
+    t->batch_params[0].src_addr = bis->device_address;
+    t->batch_params[0].dst_addr = bir->device_address + dst_off;
+    *off += (unsigned)(sizeof(*t) + sizeof(t->batch_params[0]));
+
+    ring_place(P, off, align, (unsigned)(sizeof(struct sched_arc_cmd_pdma_batch_transfer_t) +
+                                        sizeof(((struct sched_arc_cmd_pdma_batch_transfer_t *)0)->batch_params[0])));
+    struct sched_arc_cmd_pdma_batch_transfer_t *b =
+        (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + *off);
+    memset(b, 0, sizeof(*b) + sizeof(b->batch_params[0]));
+    b->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
+    b->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
+    b->signal_to_cg = 1;
+    b->workload_type = 0;
+    b->batch_count = 1;
+    b->batch_params[0].transfer_size = 0;
+    b->pay_addr = cg_index;
+    *off += (unsigned)(sizeof(*b) + sizeof(b->batch_params[0]));
+
+    int rc = scal_stream_submit(st, *off, si->submission_alignment);
+    (*target)++;
+    int w = (rc == 0) ? scal_completion_group_wait(cg, *target, 5000000) : -99;
+
+    int ok = (rc == 0);
+    unsigned o;
+    for (o = 0; o < len && ok; o += 256u) {
+        unsigned c = (len - o < 256u) ? (len - o) : 256u;
+        uint8_t full[256];
+        const int r = rd(bir->device_address + dst_off + o, full, c);
+        if (r || memcmp(full, src + o, c) != 0) ok = 0;
+    }
+    printf("[rpy] %-11s #%d dst=+0x%05llx len=%u submit=%d wait=%d cmp=%s\n",
+           tag, *nr, (unsigned long long)dst_off, len, rc, w,
+           ok ? "MATCH" : "MISMATCH");
+    fflush(stdout);
+    (*nr)++;
+    return ok ? 0 : -1;
 }
 
 int main(int argc, char **argv)
@@ -148,10 +257,22 @@ int main(int argc, char **argv)
 
     FILE *f = fopen(img, "rb");
     if (!f) { printf("[rpy] cannot open %s\n", img); return 4; }
-    unsigned char *image = calloc(1, IMG);
-    size_t got = fread(image, 1, IMG, f);
+    long fsz;
+    fseek(f, 0, SEEK_END);
+    fsz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    const int ext = (fsz == (long)EXT_IMG);
+    if (fsz != (long)IMG && !ext) {
+        printf("[rpy] image %ld bytes: expected %u (h255) or %u (H264_EXT)\n",
+               fsz, IMG, EXT_IMG);
+        fclose(f);
+        return 4;
+    }
+    unsigned char *image = calloc(1, (size_t)fsz);
+    size_t got = fread(image, 1, (size_t)fsz, f);
     fclose(f);
-    printf("[rpy] image %zu bytes; first words 0x%08x 0x%08x 0x%08x 0x%08x\n", got,
+    printf("[rpy] image %zu bytes arm=%s; first words 0x%08x 0x%08x 0x%08x 0x%08x\n",
+           got, ext ? "H264_EXT" : "h255",
            *(uint32_t *)(image + 0), *(uint32_t *)(image + 4),
            *(uint32_t *)(image + 8), *(uint32_t *)(image + 12));
     if (got < CHUNK) { printf("[rpy] short image, aborting\n"); return 4; }
@@ -179,62 +300,47 @@ int main(int argc, char **argv)
            cgi.index_in_scheduler, si.submission_alignment);
     fflush(stdout);
 
-    /* ---- publish the captured region at hbm_shared + 0x8000 ---------------
+    /* ---- publish ----------------------------------------------------------
      * One PDMA transfer per submit: a batch of them lands only the first
-     * (the pinned replay's lesson). The capture has data only in its first
-     * 2 KB. Then read the 2 KB back and memcmp it against the file image. */
+     * (the pinned replay's lesson).  The h255 arm keeps the single 2 KB
+     * publish at +0x8000; the H264_EXT arm publishes the 64 KB image region
+     * by region (§11.51: 2 KB per submit, staging refilled at its base). */
     uint8_t *P = (uint8_t *)bic.host_address;
     memset(P, 0, 32768);
     unsigned off = 0;
     int target = 0;
-    uint8_t *rb = calloc(1, CHUNK);
-    for (unsigned c = 0; c < 1u; c++) {
-        memset(bis.host_address, 0, CHUNK);
-        memcpy(bis.host_address, image + c * CHUNK, CHUNK);
-        struct sched_arc_cmd_pdma_batch_transfer_t *t =
-            (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + off);
-        memset(t, 0, sizeof(*t) + sizeof(t->batch_params[0]));
-        t->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
-        t->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
-        t->workload_type = 0;
-        t->batch_count = 1;
-        t->batch_params[0].transfer_size = CHUNK;
-        t->batch_params[0].src_addr = bis.device_address;
-        t->batch_params[0].dst_addr = bir.device_address + 0x8000 + c * CHUNK;
-        off += (unsigned)(sizeof(*t) + sizeof(t->batch_params[0]));
-
-        struct sched_arc_cmd_pdma_batch_transfer_t *b =
-            (struct sched_arc_cmd_pdma_batch_transfer_t *)(P + off);
-        memset(b, 0, sizeof(*b) + sizeof(b->batch_params[0]));
-        b->opcode = SCHED_COMPUTE_ARC_CMD_PDMA_BATCH_TRANSFER;
-        b->engine_group_type = SCAL_PDMA_TX_DATA_GROUP;
-        b->signal_to_cg = 1;
-        b->workload_type = 0;
-        b->batch_count = 1;
-        b->batch_params[0].transfer_size = 0;
-        b->pay_addr = cgi.index_in_scheduler;
-        off += (unsigned)(sizeof(*b) + sizeof(b->batch_params[0]));
-
-        rc = scal_stream_submit(st, off, si.submission_alignment);
-        target++;
-        int w = (rc == 0) ? scal_completion_group_wait(cg, target, 5000000) : -99;
-        /* read the 2 KB back in 256-B chunks, every rc printed */
-        int badrc = 0;
-        for (unsigned o = 0; o < CHUNK; o += 256u) {
-            const int r = rd(bir.device_address + 0x8000 + c * CHUNK + o, rb + o, 256u);
-            printf("[rpy] chunk %u: read back +0x%03x rc=%d\n", c, o, r);
-            if (r) badrc++;
-        }
-        const int same = (badrc == 0) && (memcmp(rb, image + c * CHUNK, CHUNK) == 0);
-        printf("[rpy] chunk %u: submit %d wait %d read %d -> 0x%08x 0x%08x 0x%08x 0x%08x cmp=%s\n",
-               c, rc, w, badrc,
-               *(uint32_t *)(rb + 0), *(uint32_t *)(rb + 4),
-               *(uint32_t *)(rb + 8), *(uint32_t *)(rb + 12),
-               same ? "MATCH" : "MISMATCH");
-        fflush(stdout);
-        if (!same) {
-            /* a failed publish makes the launch meaningless: stop here */
+    int nr = 0;
+    if (!ext) {
+        if (pdma_chunk(st, cg, cgi.index_in_scheduler, &si, &bic, &bis, &bir,
+                       &off, image, 0x8000, CHUNK, &target, "legacy-2k", &nr)) {
             printf("[rpy] STOP: the capture did not land verbatim at hbm+0x8000\n");
+            scal_destroy(s);
+            hlthunk_close(g_fd);
+            return 5;
+        }
+    } else {
+        /* DYNAMIC section [0,0x8000): one 2 KB transfer per submit. */
+        for (unsigned c = 0; c < 0x8000u; c += CHUNK) {
+            if (pdma_chunk(st, cg, cgi.index_in_scheduler, &si, &bic, &bis, &bir,
+                           &off, image + c, c, CHUNK, &target, "dynamic", &nr)) {
+                printf("[rpy] STOP: DYNAMIC chunk 0x%x did not land\n", c);
+                scal_destroy(s);
+                hlthunk_close(g_fd);
+                return 5;
+            }
+        }
+        /* NOP kernel + ECB lists at production's +0x8000. */
+        if (pdma_chunk(st, cg, cgi.index_in_scheduler, &si, &bic, &bis, &bir,
+                       &off, image + 0x8000, 0x8000, CHUNK, &target, "nop+lists", &nr)) {
+            printf("[rpy] STOP: NOP/lists did not land\n");
+            scal_destroy(s);
+            hlthunk_close(g_fd);
+            return 5;
+        }
+        /* PATCHING/EXECUTE targets relocated to +0x4000. */
+        if (pdma_chunk(st, cg, cgi.index_in_scheduler, &si, &bic, &bis, &bir,
+                       &off, image + 0x4000, 0x4000, CHUNK, &target, "exec+patch", &nr)) {
+            printf("[rpy] STOP: PATCHING/EXECUTE blobs did not land\n");
             scal_destroy(s);
             hlthunk_close(g_fd);
             return 5;
@@ -244,8 +350,13 @@ int main(int argc, char **argv)
     /* ---- witness, before the launch submit (the publish is settled) ---- */
     witness(0, "before");
 
-    /* ---- production's launch program (copied from the pinned replay) ---- */
+    /* ---- production's launch program (copied from the pinned replay) ----
+     * Every command is placed inside one 256-B command window (ring_place);
+     * the padding NOPs are part of the published ring, so pi includes them. */
+    const unsigned calign = si.command_alignment ? si.command_alignment : 256u;
     {
+        const size_t ao = offsetof(struct sched_arc_cmd_update_recipe_base_v2_t, recipe_base_addr);
+        ring_place(P, &off, calign, (unsigned)(ao + 8 * 4));
         struct sched_arc_cmd_update_recipe_base_v2_t *u =
             (struct sched_arc_cmd_update_recipe_base_v2_t *)(P + off);
         memset(u, 0, 16);
@@ -253,16 +364,36 @@ int main(int argc, char **argv)
         u->num_recipe_addrs = 4;
         u->num_engine_group_type = 2;
         u->recipe_base_index0 = 0; u->recipe_base_index1 = 1;
-        u->recipe_base_index2 = 2; u->recipe_base_index3 = 3;
+        u->recipe_base_index2 = 2;
+        u->recipe_base_index3 = ext ? 7 : 3;   /* production: NOP_KERNEL_ADDR_BASE=7 */
         u->engine_group_type[0] = 0; u->engine_group_type[1] = 1;
-        size_t ao = offsetof(struct sched_arc_cmd_update_recipe_base_v2_t, recipe_base_addr);
-        uint64_t bases[4] = { bir.device_address + 0x0000, bir.device_address + 0x0600,
-                              bir.device_address + 0x0000, bir.device_address + 0x8000 };
+        uint64_t bases[4];
+        if (ext) {
+            /* production's semantic map, relocated into this one 64 KB region:
+             * 0 PATCHING -> +0x4600, 1 EXECUTE -> +0x4000, 2 DYNAMIC -> +0x0000,
+             * index 7 NOP kernel -> +0x8000. */
+            bases[0] = bir.device_address + 0x4600;
+            bases[1] = bir.device_address + 0x4000;
+            bases[2] = bir.device_address + 0x0000;
+            bases[3] = bir.device_address + 0x8000;
+        } else {
+            /* h255 control arm, byte for byte */
+            bases[0] = bir.device_address + 0x0000;
+            bases[1] = bir.device_address + 0x0600;
+            bases[2] = bir.device_address + 0x0000;
+            bases[3] = bir.device_address + 0x8000;
+        }
+        printf("[rpy] arm=%s indices {0,1,2,%d} bases 0x%llx 0x%llx 0x%llx 0x%llx\n",
+               ext ? "H264_EXT" : "h255", ext ? 7 : 3,
+               (unsigned long long)bases[0], (unsigned long long)bases[1],
+               (unsigned long long)bases[2], (unsigned long long)bases[3]);
         memcpy(P + off + ao, bases, sizeof(bases));
         off += (unsigned)(ao + 8 * 4);
+        ring_place(P, &off, calign, 8);
         put32(P, off, 0x00000025u); off += 8;      /* NOP padding 1 (production byte pair) */
     }
     {
+        ring_place(P, &off, calign, (unsigned)(sizeof(struct sched_arc_cmd_alloc_barrier_v2_t) + 4));
         struct sched_arc_cmd_alloc_barrier_v2_t *a =
             (struct sched_arc_cmd_alloc_barrier_v2_t *)(P + off);
         memset(a, 0, sizeof(*a));
@@ -277,6 +408,7 @@ int main(int argc, char **argv)
         put32(P, off, 0x00000001u); off += 4;       /* production's tail dword */
     }
     for (int g = 0; g < 2; g++) {
+        ring_place(P, &off, calign, (unsigned)sizeof(struct sched_arc_cmd_dispatch_compute_ecb_list_t));
         struct sched_arc_cmd_dispatch_compute_ecb_list_t *d =
             (struct sched_arc_cmd_dispatch_compute_ecb_list_t *)(P + off);
         memset(d, 0, sizeof(*d));
@@ -290,6 +422,7 @@ int main(int argc, char **argv)
         off += (unsigned)sizeof(*d);
     }
     {
+        ring_place(P, &off, calign, (unsigned)sizeof(struct sched_arc_cmd_dispatch_barrier_t));
         struct sched_arc_cmd_dispatch_barrier_t *b =
             (struct sched_arc_cmd_dispatch_barrier_t *)(P + off);
         memset(b, 0, sizeof(*b));
@@ -298,6 +431,7 @@ int main(int argc, char **argv)
         b->engine_group_type[0] = 0; b->engine_group_type[1] = 1;
         b->engine_group_type[2] = 2; b->engine_group_type[3] = 3;
         off += (unsigned)sizeof(*b);
+        ring_place(P, &off, calign, 4);
         put32(P, off, 0x00000004u); off += 4;       /* FENCE_INC_IMMEDIATE, fence 0 */
     }
     printf("[rpy] program %u bytes; dyn lists 0x%x / 0x%x\n", off,
