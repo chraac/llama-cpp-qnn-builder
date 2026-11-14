@@ -284,20 +284,27 @@ if [ -n "$_cmd" ]; then
     # rung output is evidence: tee it to a commit-attributed log the fetch step
     # can pick up (run_in_container.sh only writes logs for its own test path)
     _cmd_log_name="$(printf '%s' "$_cmd" | tr ' /' '__')"
+    # h280: capture the status with `|| _status=$?`. `set -e` (line 50) would
+    # otherwise abort the script on the failing ssh, so the fetch below would
+    # never run and the commit-attributed log would stay remote-only (h276 had
+    # to scp one back by hand).
+    _status=0
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
            --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi && \
            _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown) && \
            mkdir -p \$RUN_LOG_PATH/gaudi && \
            _log=\$RUN_LOG_PATH/gaudi/${_cmd_log_name}.\$_rev.log && echo log file: \$_log && \
-           LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd 2>&1 | tee \$_log; exit \${PIPESTATUS[0]}'"
-    _status=$?
+           LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd 2>&1 | tee \$_log; exit \${PIPESTATUS[0]}'" \
+        || _status=$?
 else
     echo "--- running test-backend-ops on the device host ---"
     # `run --rm` already propagates the container's exit status; --exit-code-from
     # is an `up` flag and recent compose builds reject it on `run`
+    # h280: same `set -e` capture fix as the `-- <cmd>` block above.
+    _status=0
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
-           --profile device run --rm -T gaudi-device"
-    _status=$?
+           --profile device run --rm -T gaudi-device" \
+        || _status=$?
 fi
 
 # 4) fetch logs back (commit-attributed names come from build_rev.txt via
