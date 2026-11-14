@@ -1,0 +1,530 @@
+
+./gemv_q4_k_lanes_gu_gaudi2.o:	file format elf32-i386
+
+TPC architecture: gaudi2
+
+Disassembly of section .text:
+
+main:
+               	event vpu 0xff; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	cache_invalidate lu // compressed, part 2
+               	ld_l mmio S0, 0x538; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	or.i32  S0, S0, 0x1000000; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l mmio 0x538, S0 // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	ld_l mmio S0, 0x420; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	cmp_eq.i32  SP1, S0, 0x0; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	jmpr .LBB0_3, SP1; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	set_indx  I2, b11111, 0x0; 	nop; 	nop; 	cache_invalidate d // compressed, part 2
+               	gen_addr dt=int8 AD1, 0xd, I2; 	nop; 	nop; 	gen_addr dt=int8 AD0, 0xc, I2 // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	ld_g  S0, AD0; 	nop; 	nop; 	nop // compressed, part 2
+               	nop; 	nop; 	nop; 	cache_flush  // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	st_g  AD1, S0 // compressed, part 1
+               	nop; 	nop; 	nop; 	cache_flush  // compressed, part 2
+
+.LBB0_3:
+               	ld_l mmio S5, 0x150; 	add.i32  b11111 I2, I1, I0; 	nop; 	nop
+               	ld_l mmio S0, 0x158; 	mov_irf_dim  0x0 S7, I0; 	nop; 	nop
+               	nop; 	mov_irf_dim  0x0 S8, I2; 	nop; 	nop // compressed, part 1
+               	nop; 	cmp_less.i32 b00010 SP1, I0, I2; 	nop; 	nop // compressed, part 2
+               	nop; 	mul.i32  S1, S5, 0xf; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S2, S5, 0xe; 	nop; 	nop // compressed, part 2
+               	nop; 	shl.i32  S3, S7, 0x8; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S4, S5, 0xd; 	nop; 	nop // compressed, part 2
+               	nop; 	mul.i32  S9, S5, 0xc; 	nop; 	st_l  0x0, S0
+               	nop; 	mov_irf_dim  0x1 S0, I0; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S10, S5, 0xb; 	nop; 	nop // compressed, part 2
+               	nop; 	mul.i32  S11, S5, 0xa; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S15, S5, 0x6; 	nop; 	nop // compressed, part 2
+               	nop; 	mul.i32  S16, S5, 0x5; 	nop; 	nop // compressed, part 1
+               	nop; 	shl.i32  S17, S5, 0x2; 	nop; 	nop // compressed, part 2
+               	nop; 	mul.i32  S18, S5, 0x3; 	nop; 	nop
+               	nop; 	shl.i32  S19, S5, 0x1; 	nop; 	st_l  0x4, S0
+               	nop; 	mov_irf_dim  0x1 S0, I2; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S12, S5, 0x9; 	nop; 	nop // compressed, part 2
+               	nop; 	shl.i32  S13, S5, 0x3; 	nop; 	nop // compressed, part 1
+               	nop; 	mul.i32  S14, S5, 0x7; 	nop; 	nop // compressed, part 2
+               	nop; 	shl.i32  S6, S5, 0x4; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S15, S3, S15; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S16, S3, S16; 	nop; 	nop
+               	nop; 	add.i32  S17, S3, S17; 	nop; 	st_l  0x8, S0
+               	nop; 	ash.i32  S0, S5, 0xffffffe1; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S18, S3, S18; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S19, S3, S19; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S20, S5, S3; 	nop; 	nop // compressed, part 2
+               	nop; 	shr.i32  S0, S0, 0x18; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S5, S0; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	ash.i32  S0, S0, 0xfffffff8; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	add.i32  S0, S3, S1; 	nop; 	st_l  0xc, S0
+               	nop; 	add.i32  S1, S3, S14; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S3, S2; 	nop; 	st_l  0x10, S0
+               	nop; 	add.i32  S2, S3, S13; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S3, S4; 	nop; 	st_l  0x14, S0
+               	nop; 	add.i32  S4, S3, S12; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S3, S9; 	nop; 	st_l  0x18, S0
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S3, S10; 	nop; 	st_l  0x1c, S0
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S3, S11; 	nop; 	st_l  0x20, S0
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	loop S7, S8, 1, <, .LBB0_16
+               	nop; 	nop; 	nop; 	st_l  0x24, S0
+
+.LBB0_4:
+               	ld_l  S0, 0xc; 	mov.i32  S5, 0x0; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	cmp_less.i32  SP2, S32, S0; 	nop; 	nop // compressed, part 2
+               	nop; 	cmp_geq.i32  SP3, S32, S0; 	nop; 	nop // compressed, part 1
+               	nop; 	mov.i32  S5, S0, !SP2; 	nop; 	nop // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	sub.i32  S7, S32, S5; 	nop; 	nop // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	shl.i32  S7, S7, 0x8; 	nop; 	nop // compressed, part 2
+               	nop; 	jmpr .LBB0_11, SP3; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	jmpr .LBB0_15, !SP1; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	set_indx  I2, b11100, 0x0; 	shl.i32  S5, S5, 0x8; 	nop; 	nop
+               	mov  b11111 I3, I2; 	or.i32  S8, S7, 0x80; 	nop; 	nop
+               	set_indx  I3, b00001, S7; 	or.i32  S9, S7, 0x40; 	nop; 	nop
+               	mov  b11111 I4, I2; 	or.i32  S7, S7, 0xc0; 	nop; 	nop
+               	mov  b11111 I5, I2; 	sub.i32 neg S21, S5, 0x0; 	nop; 	nop
+               	ld_l  S0, 0x4; 	set_indx  I4, b00001, S8; 	nop; 	nop
+               	ld_l  S5, 0x8; 	set_indx  I5, b00001, S9; 	nop; 	nop
+               	set_indx  I2, b00001, S7; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	loop S0, S5, 1, <, .LBB0_10
+               	nop; 	nop; 	nop; 	nop
+
+.LBB0_7:
+               	mov.f32  V6, 0x0; 	mov.i32  S22, 0x10; 	nop; 	nop
+               	ld_l  S11, 0x24; 	mov.f32  S23, S3; 	nop; 	nop
+               	ld_l  S10, 0x20; 	mov.f32  S24, S20; 	nop; 	nop
+               	ld_l  S9, 0x1c; 	mov.f32  S25, S19; 	nop; 	nop
+               	ld_l  S8, 0x18; 	mov.f32  S26, S18; 	mov  V7, V6; 	nop
+               	ld_l  S7, 0x14; 	mov.f32  S27, S17; 	mov  V4, V6; 	nop
+               	ld_l  S5, 0x10; 	mov.f32  S28, S16; 	nop; 	nop
+               	ld_l  S0, 0x0; 	mov.f32  S29, S15; 	nop; 	nop
+               	mov.f32  S13, S2; 	mov.f32  S14, S1; 	mov  V5, V7; 	nop
+               	nop; 	mov.f32  S12, S4; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	loop 0, S0, 1, <, .LBB0_9
+               	nop; 	nop; 	nop; 	nop
+
+.LBB0_8:
+               	set_indx  I9, b11110, 0x0; 	add.i32  S0, S22, 0xfffffff0; 	mov.i32  V0, 0x0; 	set_indx  I7, b11100, 0x0
+               	mov  b11111 I11, I3; 	mov  b11111 I6, I9; 	nop; 	nop
+               	set_indx  I6, b00001, S21; 	mov  b11111 I10, I7; 	nop; 	set_indx  I11, b00010, S34
+               	mov  b11111 I12, I9; 	add.i32  b00001 I6, S23, I6; 	nop; 	nop
+               	mov  b11111 I13, I9; 	set_indx  I12, b00001, S21; 	mov  V1, V0; 	set_indx  I10, b00001, S0
+               	ld_tnsr  V2, 0x3, I6; 	mov  b11111 I6, I7; 	mov  V3, V0; 	set_indx  I7, b00001, S22
+               	set_indx  I7, b00010, S33; 	set_indx  I10, b00010, S33; 	nop; 	set_indx  I13, b00001, S21
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S24, I12; 	nop; 	gen_addr dt=int8 AD0, 0x0, I10
+               	ld_tnsr  V10, 0x3, I12; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	set_indx  I6, b00001, S34
+               	ld_g  V12, AD0; 	mov  b11111 I12, I9; 	convert.u4 all_lanes target_type=uint8 rhne D8, V2; 	gen_addr dt=int8 AD2, 0x0, I10 // D8=[V8,V9]
+               	ld_g  V13, AD1; 	set_indx  I12, b00001, S21; 	mov  V2, V0; 	set_indx  I6, b00010, S33
+               	mov  b11111 I8, I4; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	nop
+               	ld_g  V16, AD2; 	add.i32  b00001 I12, S25, I12; 	convert.u4 all_lanes target_type=uint8 rhne D10, V10; 	gen_addr dt=int8 AD3, 0x0, I7 // D10=[V10,V11]
+               	ld_tnsr  V18, 0x3, I12; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	set_indx  I8, b00010, S34
+               	ld_g  V17, AD3; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V12, V8, V13, V9; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I13, S26, I13; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	ld_tnsr unpack V14, 0x4, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_tnsr  V20, 0x3, I13; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D12, V18; 	nop // D12=[V12,V13]
+               	ld_tnsr unpack V15, 0x4, I8; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_g  V19, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V16, V10, V17, V11; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V18, AD5; 	add.i32  b00001 I12, S27, I12; 	convert.f16 all_lanes target_type=fp32 rhne D8, V14; 	gen_addr dt=int8 AD6, 0x0, I10 // D8=[V8,V9]
+               	gen_addr dt=int8 AD7, 0x0, I7; 	mov  b11111 I13, I9; 	nop; 	nop
+               	ld_tnsr  V17, 0x3, I12; 	set_indx  I13, b00001, S21; 	convert.f16 all_lanes target_type=fp32 rhne D10, V15; 	nop // D10=[V10,V11]
+               	ld_g  V16, AD6; 	add.i32  b00001 I10, 0x1, I10; 	convert.u4 all_lanes target_type=uint8 rhne D14, V20; 	nop // D14=[V14,V15]
+               	ld_g  V20, AD7; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V19, V12, V18, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I13, S28, I13; 	nop; 	gen_addr dt=int8 AD0, 0x0, I10
+               	ld_tnsr unpack V18, 0x5, I11; 	mov  b11111 I11, I9; 	convert.u4 all_lanes target_type=uint8 rhne D12, V17; 	nop // D12=[V12,V13]
+               	ld_tnsr  V19, 0x3, I13; 	set_indx  I11, b00001, S21; 	nop; 	nop
+               	ld_g  V17, AD0; 	add.i32  b00001 I10, 0x1, I10; 	mac.i8 x2  A0, V16, V14, V20, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V16, AD1; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	mov  b11111 I12, I9; 	add.i32  b00001 I11, S29, I11; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_g  V20, AD2; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V19; 	nop // D14=[V14,V15]
+               	ld_tnsr  V21, 0x3, I11; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_g  V19, AD3; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V17, V12, V16, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I12, S14, I12; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V17, 0x3, I12; 	set_indx  I11, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D12, V21; 	gen_addr dt=int8 AD6, 0x0, I10 // D12=[V12,V13]
+               	ld_g  V16, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V20, V14, V19, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V21, AD5; 	add.i32  b00001 I11, S13, I11; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr  V19, 0x3, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V22, AD6; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V17; 	nop // D14=[V14,V15]
+               	ld_g  V17, AD7; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V16, V12, V21, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S12, I12; 	convert.u4 all_lanes target_type=uint8 rhne D12, V19; 	gen_addr dt=int8 AD0, 0x0, I10 // D12=[V12,V13]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V16, 0x3, I12; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	ld_g  V20, AD0; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V22, V14, V17, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V19, AD1; 	add.i32  b00001 I11, S11, I11; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_tnsr  V17, 0x3, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V21, AD2; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V16; 	nop // D14=[V14,V15]
+               	ld_g  V16, AD3; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V20, V12, V19, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I12, S10, I12; 	convert.u4 all_lanes target_type=uint8 rhne D12, V17; 	gen_addr dt=int8 AD4, 0x0, I10 // D12=[V12,V13]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V19, 0x3, I12; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD6, 0x0, I10
+               	ld_g  V22, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V21, V14, V16, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V17, AD5; 	add.i32  b00001 I11, S9, I11; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr  V16, 0x3, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V20, AD6; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V19; 	nop // D14=[V14,V15]
+               	ld_g  V19, AD7; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V22, V12, V17, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S8, I12; 	convert.u4 all_lanes target_type=uint8 rhne D16, V16; 	gen_addr dt=int8 AD0, 0x0, I10 // D16=[V16,V17]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	convert.f16 all_lanes target_type=fp32 rhne D12, V18; 	set_indx  I9, b00001, S21 // D12=[V12,V13]
+               	ld_g  V21, AD0; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	ld_tnsr  V22, 0x3, I12; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD0, 0x1, I6
+               	ld_g  V23, AD1; 	add.i32  b00001 I11, S7, I11; 	mac.i8 x2  A0, V20, V14, V19, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_tnsr  V14, 0x3, I11; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_g  V28, AD2; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	ld_g  V20, AD3; 	add.i32  b00001 I9, S5, I9; 	convert.u4 all_lanes target_type=uint8 rhne D26, V22; 	gen_addr dt=int8 AD5, 0x0, I7 // D26=[V26,V27]
+               	ld_g  V24, AD4; 	add.i32  b00001 I10, 0x1, I10; 	mac.i8 x2  A0, V21, V16, V23, V17; 	nop // A0=[V0,V1,V2,V3]
+               	ld_tnsr  V15, 0x3, I9; 	add.i32  b00001 I7, 0x1, I7; 	convert.u4 all_lanes target_type=uint8 rhne D18, V14; 	gen_addr dt=int8 AD6, 0x0, I10 // D18=[V18,V19]
+               	ld_g  V25, AD5; 	add.i32  S22, S22, 0x20; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr unpack V16, 0x5, I8; 	add.i32  S5, S5, S6; 	nop; 	gen_addr dt=int8 AD1, 0x2, I6
+               	ld_g  V21, AD6; 	add.i32  S7, S7, S6; 	mac.i8 x2  A0, V28, V26, V20, V27; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V22, AD7; 	add.i32  S8, S8, S6; 	convert.u4 all_lanes target_type=uint8 rhne D14, V15; 	nop // D14=[V14,V15]
+               	ld_g  V23, AD1; 	add.i32  S9, S9, S6; 	nop; 	nop
+               	ld_g  V20, AD0; 	add.i32  S10, S10, S6; 	convert.f16 all_lanes target_type=fp32 rhne D16, V16; 	nop // D16=[V16,V17]
+               	nop; 	add.i32  S11, S11, S6; 	mac.i8 x2  A0, V24, V18, V25, V19; 	nop // A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S12, S12, S6; 	nop; 	nop
+               	nop; 	add.i32  S13, S13, S6; 	mul.f32 x2 D12, D12, V23, V23; 	nop // D12=[V12,V13]
+               	nop; 	add.i32  S14, S14, S6; 	nop; 	nop
+               	nop; 	add.i32  S29, S29, S6; 	mac.i8 x2  A0, V21, V14, V22, V15; 	nop // A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S28, S28, S6; 	mul.f32 x2 D14, D16, V23, V23; 	nop // D14=[V14,V15] , D16=[V16,V17]
+               	nop; 	add.i32  S27, S27, S6; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S26, S26, S6; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S25, S25, S6; 	convert.i32 target_type=fp32 rhne x4 A0, A0; 	nop // compressed, part 1 , A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S24, S24, S6; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S23, S23, S6; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	mul.f32 x2 D0, D0, V8, V9; 	nop // D0=[V0,V1]
+               	nop; 	nop; 	mul.f32 x2 D2, D2, V10, V11; 	nop // D2=[V2,V3]
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	sub.f32 x2  D0, D0, V12, V13; 	nop // D0=[V0,V1]
+               	nop; 	nop; 	sub.f32 x2  D2, D2, V14, V15; 	nop // D2=[V2,V3]
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	mac.f32 x2 D6, D0, V20, V20; 	nop // D6=[V6,V7] , D0=[V0,V1]
+               	nop; 	nop; 	mac.f32 x2 D4, D2, V20, V20; 	nop // D4=[V4,V5] , D2=[V2,V3]
+
+.LBB0_9:
+               	mov  b11111 I6, I3; 	mov  b11111 I7, I5; 	nop; 	nop
+               	mov  b11111 I8, I4; 	mov  b11111 I9, I2; 	nop; 	set_indx  I6, b00010, S33
+               	set_indx  I8, b00010, S33; 	set_indx  I7, b00010, S33; 	nop; 	st_tnsr  0x9, I6, V6
+               	set_indx  I9, b00010, S33; 	nop; 	nop; 	st_tnsr  0x9, I7, V7
+               	nop; 	nop; 	nop; 	st_tnsr  0x9, I8, V4
+               	nop; 	nop; 	nop; 	st_tnsr  0x9, I9, V5
+
+.LBB0_10:
+               	nop; 	jmpr .LBB0_15; 	nop; 	nop
+
+.LBB0_11:
+               	set_indx  I2, b11100, 0x0; 	shl.i32  S5, S5, 0x8; 	nop; 	nop
+               	mov  b11111 I3, I2; 	or.i32  S0, S7, 0x80; 	nop; 	nop
+               	mov  b11111 I4, I2; 	or.i32  S8, S7, 0x40; 	nop; 	set_indx  I3, b00001, S7
+               	mov  b11111 I5, I2; 	or.i32  S7, S7, 0xc0; 	nop; 	nop
+               	nop; 	sub.i32 neg S21, S5, 0x0; 	nop; 	nop // compressed, part 1
+               	set_indx  I4, b00001, S0; 	nop; 	nop; 	nop // compressed, part 2
+               	ld_l  S0, 0x4; 	set_indx  I5, b00001, S8; 	nop; 	nop
+               	ld_l  S5, 0x8; 	set_indx  I2, b00001, S7; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	loop S0, S5, 1, <, .LBB0_15
+               	nop; 	nop; 	nop; 	nop
+
+.LBB0_12:
+               	mov.f32  V6, 0x0; 	mov.i32  S22, 0x10; 	nop; 	nop
+               	ld_l  S11, 0x24; 	mov.f32  S23, S3; 	nop; 	nop
+               	ld_l  S10, 0x20; 	mov.f32  S24, S20; 	nop; 	nop
+               	ld_l  S9, 0x1c; 	mov.f32  S25, S19; 	nop; 	nop
+               	ld_l  S8, 0x18; 	mov.f32  S26, S18; 	mov  V7, V6; 	nop
+               	ld_l  S7, 0x14; 	mov.f32  S27, S17; 	mov  V4, V6; 	nop
+               	ld_l  S5, 0x10; 	mov.f32  S28, S16; 	nop; 	nop
+               	ld_l  S0, 0x0; 	mov.f32  S29, S15; 	nop; 	nop
+               	mov.f32  S13, S2; 	mov.f32  S14, S1; 	mov  V5, V7; 	nop
+               	nop; 	mov.f32  S12, S4; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	loop 0, S0, 1, <, .LBB0_14
+               	nop; 	nop; 	nop; 	nop
+
+.LBB0_13:
+               	set_indx  I9, b11110, 0x0; 	add.i32  S0, S22, 0xfffffff0; 	mov.i32  V0, 0x0; 	set_indx  I7, b11100, 0x0
+               	mov  b11111 I11, I3; 	mov  b11111 I6, I9; 	nop; 	nop
+               	set_indx  I6, b00001, S21; 	mov  b11111 I10, I7; 	nop; 	set_indx  I11, b00010, S34
+               	mov  b11111 I12, I9; 	add.i32  b00001 I6, S23, I6; 	nop; 	nop
+               	mov  b11111 I13, I9; 	set_indx  I12, b00001, S21; 	mov  V1, V0; 	set_indx  I10, b00001, S0
+               	ld_tnsr  V2, 0x6, I6; 	mov  b11111 I6, I7; 	mov  V3, V0; 	set_indx  I7, b00001, S22
+               	set_indx  I7, b00010, S33; 	set_indx  I10, b00010, S33; 	nop; 	set_indx  I13, b00001, S21
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S24, I12; 	nop; 	gen_addr dt=int8 AD0, 0x0, I10
+               	ld_tnsr  V10, 0x6, I12; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	set_indx  I6, b00001, S34
+               	ld_g  V12, AD0; 	mov  b11111 I12, I9; 	convert.u4 all_lanes target_type=uint8 rhne D8, V2; 	gen_addr dt=int8 AD2, 0x0, I10 // D8=[V8,V9]
+               	ld_g  V13, AD1; 	set_indx  I12, b00001, S21; 	mov  V2, V0; 	set_indx  I6, b00010, S33
+               	mov  b11111 I8, I4; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	nop
+               	ld_g  V16, AD2; 	add.i32  b00001 I12, S25, I12; 	convert.u4 all_lanes target_type=uint8 rhne D10, V10; 	gen_addr dt=int8 AD3, 0x0, I7 // D10=[V10,V11]
+               	ld_tnsr  V18, 0x6, I12; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	set_indx  I8, b00010, S34
+               	ld_g  V17, AD3; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V12, V8, V13, V9; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I13, S26, I13; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	ld_tnsr unpack V14, 0x7, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_tnsr  V20, 0x6, I13; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D12, V18; 	nop // D12=[V12,V13]
+               	ld_tnsr unpack V15, 0x7, I8; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_g  V19, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V16, V10, V17, V11; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V18, AD5; 	add.i32  b00001 I12, S27, I12; 	convert.f16 all_lanes target_type=fp32 rhne D8, V14; 	gen_addr dt=int8 AD6, 0x0, I10 // D8=[V8,V9]
+               	gen_addr dt=int8 AD7, 0x0, I7; 	mov  b11111 I13, I9; 	nop; 	nop
+               	ld_tnsr  V17, 0x6, I12; 	set_indx  I13, b00001, S21; 	convert.f16 all_lanes target_type=fp32 rhne D10, V15; 	nop // D10=[V10,V11]
+               	ld_g  V16, AD6; 	add.i32  b00001 I10, 0x1, I10; 	convert.u4 all_lanes target_type=uint8 rhne D14, V20; 	nop // D14=[V14,V15]
+               	ld_g  V20, AD7; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V19, V12, V18, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I13, S28, I13; 	nop; 	gen_addr dt=int8 AD0, 0x0, I10
+               	ld_tnsr unpack V18, 0x8, I11; 	mov  b11111 I11, I9; 	convert.u4 all_lanes target_type=uint8 rhne D12, V17; 	nop // D12=[V12,V13]
+               	ld_tnsr  V19, 0x6, I13; 	set_indx  I11, b00001, S21; 	nop; 	nop
+               	ld_g  V17, AD0; 	add.i32  b00001 I10, 0x1, I10; 	mac.i8 x2  A0, V16, V14, V20, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V16, AD1; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	mov  b11111 I12, I9; 	add.i32  b00001 I11, S29, I11; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_g  V20, AD2; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V19; 	nop // D14=[V14,V15]
+               	ld_tnsr  V21, 0x6, I11; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_g  V19, AD3; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V17, V12, V16, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I12, S14, I12; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V17, 0x6, I12; 	set_indx  I11, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D12, V21; 	gen_addr dt=int8 AD6, 0x0, I10 // D12=[V12,V13]
+               	ld_g  V16, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V20, V14, V19, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V21, AD5; 	add.i32  b00001 I11, S13, I11; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr  V19, 0x6, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V22, AD6; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V17; 	nop // D14=[V14,V15]
+               	ld_g  V17, AD7; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V16, V12, V21, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S12, I12; 	convert.u4 all_lanes target_type=uint8 rhne D12, V19; 	gen_addr dt=int8 AD0, 0x0, I10 // D12=[V12,V13]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V16, 0x6, I12; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	ld_g  V20, AD0; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V22, V14, V17, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V19, AD1; 	add.i32  b00001 I11, S11, I11; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_tnsr  V17, 0x6, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V21, AD2; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V16; 	nop // D14=[V14,V15]
+               	ld_g  V16, AD3; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V20, V12, V19, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD5, 0x0, I7; 	add.i32  b00001 I12, S10, I12; 	convert.u4 all_lanes target_type=uint8 rhne D12, V17; 	gen_addr dt=int8 AD4, 0x0, I10 // D12=[V12,V13]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	ld_tnsr  V19, 0x6, I12; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD6, 0x0, I10
+               	ld_g  V22, AD4; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V21, V14, V16, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V17, AD5; 	add.i32  b00001 I11, S9, I11; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr  V16, 0x6, I11; 	mov  b11111 I12, I9; 	nop; 	nop
+               	ld_g  V20, AD6; 	set_indx  I12, b00001, S21; 	convert.u4 all_lanes target_type=uint8 rhne D14, V19; 	nop // D14=[V14,V15]
+               	ld_g  V19, AD7; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	nop
+               	nop; 	add.i32  b00001 I7, 0x1, I7; 	mac.i8 x2  A0, V22, V12, V17, V13; 	nop // A0=[V0,V1,V2,V3]
+               	gen_addr dt=int8 AD1, 0x0, I7; 	add.i32  b00001 I12, S8, I12; 	convert.u4 all_lanes target_type=uint8 rhne D16, V16; 	gen_addr dt=int8 AD0, 0x0, I10 // D16=[V16,V17]
+               	mov  b11111 I11, I9; 	add.i32  b00001 I10, 0x1, I10; 	convert.f16 all_lanes target_type=fp32 rhne D12, V18; 	set_indx  I9, b00001, S21 // D12=[V12,V13]
+               	ld_g  V21, AD0; 	set_indx  I11, b00001, S21; 	nop; 	gen_addr dt=int8 AD2, 0x0, I10
+               	ld_tnsr  V22, 0x6, I12; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD0, 0x1, I6
+               	ld_g  V23, AD1; 	add.i32  b00001 I11, S7, I11; 	mac.i8 x2  A0, V20, V14, V19, V15; 	nop // A0=[V0,V1,V2,V3]
+               	ld_tnsr  V14, 0x6, I11; 	add.i32  b00001 I10, 0x1, I10; 	nop; 	gen_addr dt=int8 AD3, 0x0, I7
+               	ld_g  V28, AD2; 	add.i32  b00001 I7, 0x1, I7; 	nop; 	gen_addr dt=int8 AD4, 0x0, I10
+               	ld_g  V20, AD3; 	add.i32  b00001 I9, S5, I9; 	convert.u4 all_lanes target_type=uint8 rhne D26, V22; 	gen_addr dt=int8 AD5, 0x0, I7 // D26=[V26,V27]
+               	ld_g  V24, AD4; 	add.i32  b00001 I10, 0x1, I10; 	mac.i8 x2  A0, V21, V16, V23, V17; 	nop // A0=[V0,V1,V2,V3]
+               	ld_tnsr  V15, 0x6, I9; 	add.i32  b00001 I7, 0x1, I7; 	convert.u4 all_lanes target_type=uint8 rhne D18, V14; 	gen_addr dt=int8 AD6, 0x0, I10 // D18=[V18,V19]
+               	ld_g  V25, AD5; 	add.i32  S22, S22, 0x20; 	nop; 	gen_addr dt=int8 AD7, 0x0, I7
+               	ld_tnsr unpack V16, 0x8, I8; 	add.i32  S5, S5, S6; 	nop; 	gen_addr dt=int8 AD1, 0x2, I6
+               	ld_g  V21, AD6; 	add.i32  S7, S7, S6; 	mac.i8 x2  A0, V28, V26, V20, V27; 	nop // A0=[V0,V1,V2,V3]
+               	ld_g  V22, AD7; 	add.i32  S8, S8, S6; 	convert.u4 all_lanes target_type=uint8 rhne D14, V15; 	nop // D14=[V14,V15]
+               	ld_g  V23, AD1; 	add.i32  S9, S9, S6; 	nop; 	nop
+               	ld_g  V20, AD0; 	add.i32  S10, S10, S6; 	convert.f16 all_lanes target_type=fp32 rhne D16, V16; 	nop // D16=[V16,V17]
+               	nop; 	add.i32  S11, S11, S6; 	mac.i8 x2  A0, V24, V18, V25, V19; 	nop // A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S12, S12, S6; 	nop; 	nop
+               	nop; 	add.i32  S13, S13, S6; 	mul.f32 x2 D12, D12, V23, V23; 	nop // D12=[V12,V13]
+               	nop; 	add.i32  S14, S14, S6; 	nop; 	nop
+               	nop; 	add.i32  S29, S29, S6; 	mac.i8 x2  A0, V21, V14, V22, V15; 	nop // A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S28, S28, S6; 	mul.f32 x2 D14, D16, V23, V23; 	nop // D14=[V14,V15] , D16=[V16,V17]
+               	nop; 	add.i32  S27, S27, S6; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S26, S26, S6; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S25, S25, S6; 	convert.i32 target_type=fp32 rhne x4 A0, A0; 	nop // compressed, part 1 , A0=[V0,V1,V2,V3]
+               	nop; 	add.i32  S24, S24, S6; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S23, S23, S6; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	mul.f32 x2 D0, D0, V8, V9; 	nop // D0=[V0,V1]
+               	nop; 	nop; 	mul.f32 x2 D2, D2, V10, V11; 	nop // D2=[V2,V3]
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	sub.f32 x2  D0, D0, V12, V13; 	nop // D0=[V0,V1]
+               	nop; 	nop; 	sub.f32 x2  D2, D2, V14, V15; 	nop // D2=[V2,V3]
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	mac.f32 x2 D6, D0, V20, V20; 	nop // D6=[V6,V7] , D0=[V0,V1]
+               	nop; 	nop; 	mac.f32 x2 D4, D2, V20, V20; 	nop // D4=[V4,V5] , D2=[V2,V3]
+
+.LBB0_14:
+               	mov  b11111 I6, I3; 	mov  b11111 I7, I5; 	nop; 	nop
+               	mov  b11111 I8, I4; 	mov  b11111 I9, I2; 	nop; 	set_indx  I6, b00010, S33
+               	set_indx  I8, b00010, S33; 	set_indx  I7, b00010, S33; 	nop; 	st_tnsr  0xa, I6, V6
+               	set_indx  I9, b00010, S33; 	nop; 	nop; 	st_tnsr  0xa, I7, V7
+               	nop; 	nop; 	nop; 	st_tnsr  0xa, I8, V4
+               	nop; 	nop; 	nop; 	st_tnsr  0xa, I9, V5
+
+.LBB0_15:
+               	ld_l  S0, 0x10; 	nop; 	nop; 	nop
+               	nop; 	add.i32  S4, S4, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S2, S2, 0x100; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S1, S1, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S15, S15, 0x100; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S16, S16, 0x100; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S17, S17, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S18, S18, 0x100; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S19, S19, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	add.i32  S20, S20, 0x100; 	nop; 	nop // compressed, part 2
+               	nop; 	add.i32  S3, S3, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l  0x10, S0 // compressed, part 2
+               	ld_l  S0, 0x14; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l  0x14, S0 // compressed, part 2
+               	ld_l  S0, 0x18; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l  0x18, S0 // compressed, part 2
+               	ld_l  S0, 0x1c; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l  0x1c, S0 // compressed, part 2
+               	ld_l  S0, 0x20; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	st_l  0x20, S0 // compressed, part 2
+               	ld_l  S0, 0x24; 	nop; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	add.i32  S0, S0, 0x100; 	nop; 	nop // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	nop; 	nop
+               	nop; 	nop; 	nop; 	st_l  0x24, S0
+
+.LBB0_16:
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	halt; 	halt; 	nop
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
+               	nop; 	nop; 	nop; 	nop     // compressed, part 1
+               	nop; 	nop; 	nop; 	nop     // compressed, part 2
