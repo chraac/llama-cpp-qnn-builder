@@ -62,6 +62,7 @@ GAUDI_POLL_RELEASE_US | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc 
 GAUDI_POLL_REPS | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc re-measurement
 GAUDI_POLL_SOB | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc re-measurement
 GAUDI_POLL_TIMEOUT_US | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc re-measurement
+GAUDI_Q4X_GU_KERNEL | q4x_gu pair fixture (spmu_probe): raw body name for the q4_K gate+up pair arm, set in-container on the command line by the h251/h254 A/B drivers; no shipped default reads it, so it is an ad-hoc diagnostic seam
 GAUDI_Q4X_NOSCHECK | q4x spot-check skip for perf-only ablations; ad-hoc
 GAUDI_Q6K_K | spmu q6k stimulus shape; ad-hoc
 GAUDI_Q6K_N | spmu q6k stimulus shape; ad-hoc
