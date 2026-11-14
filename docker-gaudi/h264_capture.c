@@ -229,17 +229,33 @@ static int rb(uint64_t dev, uint8_t *dst, uint32_t n)
     return 0;
 }
 
-static int core_to_dev(uint32_t core, uint64_t *dev)
+/* Resolve a core address through the MOST-SPECIFIC containing pool: the pools
+ * overlap in core space (global_hbm core=0 spans the whole HBM aperture, and
+ * hbm_shared is a 128 MiB carve-out at 0x52000000).  h264's first-match
+ * resolve sent the dispatch's arc-pool address 0x52008100 through global_hbm
+ * (dev 0x10016001ac008100) instead of hbm_shared+0x8100 (dev
+ * 0x1001600152008100), so every ECB list was captured as 256 zero bytes and
+ * the manifest's dev/rel pair was inconsistent (rel was measured from
+ * g_base[2], not from the pool that actually owns the list). */
+static int core_to_dev_pool(uint32_t core, uint64_t *dev, struct pool **out)
 {
+    struct pool *best = NULL;
     for (unsigned i = 0; i < 2; i++) {
         struct pool *p = &g_pool[i];
         if (!p->valid) continue;
         if ((uint64_t)core >= p->core_base && (uint64_t)core < p->core_base + p->size) {
-            *dev = p->dev_base + ((uint64_t)core - p->core_base);
-            return 0;
+            if (!best || p->size < best->size) best = p;
         }
     }
-    return -1;
+    if (!best) return -1;
+    *dev = best->dev_base + ((uint64_t)core - best->core_base);
+    if (out) *out = best;
+    return 0;
+}
+
+static int core_to_dev(uint32_t core, uint64_t *dev)
+{
+    return core_to_dev_pool(core, dev, NULL);
 }
 
 static int dev_in_pool(uint64_t dev)
@@ -328,17 +344,20 @@ static int parse_dispatch(const uint8_t *cb, uint32_t o, uint32_t w0)
     return 1;
 }
 
-/* Walk one 256-B ECB chunk with the engine-ARC command set. */
+/* Walk one 256-B ECB chunk with the engine-ARC command set.  pool_base is the
+ * dev base of the pool the chunk was resolved through, so the manifest's
+ * dev/rel pair is self-consistent (rel is the pool-relative offset the
+ * assembler relocates to). */
 static int parse_ecb(const char *kind, const char *pfx, uint32_t group,
-                     uint64_t dev, const char *list, int static_list)
+                     uint64_t dev, uint64_t pool_base, const char *list,
+                     int static_list)
 {
     uint8_t *cb = calloc(1, ECB_CHUNK);
     if (!cb) return -1;
     if (rb(dev, cb, ECB_CHUNK)) { free(cb); return -1; }
     {
         char file[256];
-        uint32_t rel = 0;
-        if (g_base_seen[2] && dev >= g_base[2]) rel = (uint32_t)(dev - g_base[2]);
+        uint32_t rel = (dev >= pool_base) ? (uint32_t)(dev - pool_base) : 0;
         snprintf(file, sizeof(file), "%s_%s.bin", pfx, list);
         if (write_file(file, cb, ECB_CHUNK)) { free(cb); return -1; }
         fprintf(g_man, "REGION\t%s\t%s\t0x%" PRIx64 "\t%u\t-1\t0x%x\t%u\n",
@@ -455,16 +474,20 @@ static void capture_launch(const uint8_t *cb, uint32_t start, uint32_t end)
 
     for (int i = 0; i < g_ndisp; i++) {
         uint64_t dyn = 0, sta = 0, eng = 0;
-        if (core_to_dev(g_disp[i].dyn_core, &dyn) != 0) continue;
+        struct pool *pp = NULL;
+        if (core_to_dev_pool(g_disp[i].dyn_core, &dyn, &pp) != 0) continue;
         sta = dyn + (uint64_t)g_disp[i].static_off * ECB_CHUNK;
         eng = sta + (uint64_t)g_disp[i].eng_off * ECB_CHUNK;
         char pfx[64];
         snprintf(pfx, sizeof(pfx), "g%u_%d", g_disp[i].group, i);
 
-        parse_ecb("list-dynamic", pfx, g_disp[i].group, dyn, "dynamic", 0);
-        parse_ecb("list-static", pfx, g_disp[i].group, sta, "static", 1);
+        parse_ecb("list-dynamic", pfx, g_disp[i].group, dyn, pp->dev_base,
+                  "dynamic", 0);
+        parse_ecb("list-static", pfx, g_disp[i].group, sta, pp->dev_base,
+                  "static", 1);
         if (g_disp[i].eng_off != 0) {
-            parse_ecb("list-engine", pfx, g_disp[i].group, eng, "engine", 1);
+            parse_ecb("list-engine", pfx, g_disp[i].group, eng, pp->dev_base,
+                      "engine", 1);
         }
     }
 

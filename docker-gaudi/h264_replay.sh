@@ -38,7 +38,7 @@ MODE=${1:-capture}
 EXPECT_SELF=${2:-}
 
 # ---- source-identity gate (pinned byte identities) -------------------------
-CAP_C_MD5=bc7f02b2c6e44f0cf18b1601fda013a8
+CAP_C_MD5=a9c09ef7b1ef8eebecc6164e9cc790ea
 SCAL_H_MD5=2e7394dd6b37e1007b26692adaf3e5cf
 SCHED_H_MD5=06d6a4a4658501ead6a6f5211c53565b
 ENG_H_MD5=b5a71c04ace04f69c3175b7ce118dfba
@@ -391,7 +391,25 @@ do_assemble()
 {
     [ -f "$CAPDIR/manifest.txt" ] || { echo "STOP: no manifest (run capture first)"; echo "RESULT=NO_MANIFEST"; exit 21; }
     [ -x "$DIR/h264_assemble" ] || { echo "STOP: assembler not built"; echo "RESULT=NO_ASSEMBLER"; exit 22; }
-    "$DIR/h264_assemble" "$CAPDIR/manifest.txt" "$DIR/ext_region.bin"
+    local rc sz
+    ( cd "$CAPDIR" && "$DIR/h264_assemble" manifest.txt "$DIR/ext_region.bin" )
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "assembler_exit=$rc"
+        echo "RESULT=ASSEMBLE_FAIL"
+        exit 23
+    fi
+    sz=$(stat -c%s "$DIR/ext_region.bin" 2>/dev/null || echo 0)
+    if [ "$sz" -ne 65536 ]; then
+        echo "image_size=$sz (expected 65536)"
+        echo "RESULT=ASSEMBLE_BAD_SIZE"
+        exit 23
+    fi
+    if cmp -s "$DIR/ext_region.bin" <(head -c 65536 /dev/zero); then
+        echo "image is all zero"
+        echo "RESULT=ASSEMBLE_ALL_ZERO"
+        exit 23
+    fi
     md5sum "$DIR/ext_region.bin"
     echo "RESULT=ASSEMBLE_OK"
 }
