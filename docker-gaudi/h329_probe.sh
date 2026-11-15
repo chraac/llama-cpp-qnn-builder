@@ -51,24 +51,16 @@ op)
         ./gaudi-bringup copy_ab
     echo "[h329] op rc=$?"
     ;;
-e2e)
-    echo "=== h329 e2e: qwen3.5-2b -nkvo 0, packed ON (probe ELF) ==="
-    env GGML_GAUDI_CPY_PACKED=1 \
-        GGML_GAUDI_CPY_PACKED_KERNEL="$PK_KERNEL" \
-        GGML_GAUDI_LAUNCH_TIMING=1 \
-        ./llama-bench -m "$M2B" -p 32,512 -n 16 -ngl 99 -nkvo 0 -r 3 -lm dio
-    echo "[h329] e2e(on) rc=$?"
-    echo "=== h329 e2e: packed OFF (shipped current-stride copy) ==="
-    env GGML_GAUDI_LAUNCH_TIMING=1 \
-        ./llama-bench -m "$M2B" -p 32,512 -n 16 -ngl 99 -nkvo 0 -r 3 -lm dio
-    echo "[h329] e2e(off) rc=$?"
-    echo "[h329] engagement: the ON arm's GGML_GAUDI_LAUNCH_TIMING output must name $PK_KERNEL; the OFF arm must not"
-    ;;
-det)
-    echo "=== h329 det: p1_race 8 runs, qwen3.5-2b, packed ON (probe ELF) ==="
-    env GGML_GAUDI_CPY_PACKED=1 \
-        GGML_GAUDI_CPY_PACKED_KERNEL="$PK_KERNEL" \
-        P1_MODEL="$M2B" P1_RUNS=8 P1_TOK=32 ./p1_race.sh
-    echo "[h329] det rc=$?"
+e2e|det)
+    # h329 outcome: the model path has NO kernel-name seam. desc_copy_packed
+    # hardcodes d.kernel_name = "ggml_copy_packed_f32" (ggml-gaudi/gaudi-ops.cpp:1692)
+    # and only the copy_ab rung reads GGML_GAUDI_CPY_PACKED_KERNEL
+    # (tests/gaudi-bringup.cpp:6277). An "ON" arm here would silently run the
+    # shipped dead-store body, which is faster for doing nothing. Refuse until
+    # a backend seam exists.
+    echo "[h329] $ARM is blocked: the backend hardcodes ggml_copy_packed_f32;"
+    echo "[h329] GGML_GAUDI_CPY_PACKED_KERNEL is read only by the copy_ab rung."
+    echo "[h329] An A/B here would measure the dead-store body. Not run."
+    exit 3
     ;;
 esac
