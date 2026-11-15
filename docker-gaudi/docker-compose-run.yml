@@ -51,6 +51,9 @@ services:
       # h227: CPY leg of the CLAIM_DELTA set (read at ggml-gaudi.cpp:1497);
       # forwarded so --env can reach it instead of being silently dropped
       GGML_GAUDI_CLAIM_DELTA_CPY: ${GGML_GAUDI_CLAIM_DELTA_CPY:-}
+      # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
+      # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
+      GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
       # S20: a graph's last pass stays in flight across the graph boundary
       GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
@@ -240,6 +243,9 @@ services:
       # h227: CPY leg of the CLAIM_DELTA set (read at ggml-gaudi.cpp:1497);
       # forwarded so --env can reach it instead of being silently dropped
       GGML_GAUDI_CLAIM_DELTA_CPY: ${GGML_GAUDI_CLAIM_DELTA_CPY:-}
+      # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
+      # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
+      GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
