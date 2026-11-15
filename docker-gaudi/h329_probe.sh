@@ -6,7 +6,9 @@
 #         ELF against the shipped packed body, same binary, one invocation
 #         (copy_ab builds and times both arms itself).
 #   e2e   Item 2: qwen3.5-2b, -nkvo 0, packed ON (probe ELF by name) vs OFF,
-#         pp32/pp512 and tg16, with the launch-timing engagement line.
+#         pp32/pp512 and tg16, with GGML_GAUDI_CB_DUMP (or DUMP_DESC) as the
+#         engagement proof -- NOT GGML_GAUDI_LAUNCH_TIMING (it prints cost
+#         buckets, README.md:128).
 #   det   Item 2 gate: p1_race.sh 8 runs on the same model, non-empty hash.
 #
 # Two premises were corrected before this driver was written (plans commit
@@ -52,15 +54,20 @@ op)
     echo "[h329] op rc=$?"
     ;;
 e2e|det)
-    # h329 outcome: the model path has NO kernel-name seam. desc_copy_packed
-    # hardcodes d.kernel_name = "ggml_copy_packed_f32" (ggml-gaudi/gaudi-ops.cpp:1692)
-    # and only the copy_ab rung reads GGML_GAUDI_CPY_PACKED_KERNEL
-    # (tests/gaudi-bringup.cpp:6277). An "ON" arm here would silently run the
-    # shipped dead-store body, which is faster for doing nothing. Refuse until
-    # a backend seam exists.
-    echo "[h329] $ARM is blocked: the backend hardcodes ggml_copy_packed_f32;"
-    echo "[h329] GGML_GAUDI_CPY_PACKED_KERNEL is read only by the copy_ab rung."
-    echo "[h329] An A/B here would measure the dead-store body. Not run."
+    # h329 outcome (corrected by h332): the backend now HAS the seam.
+    # desc_copy_packed reads GGML_GAUDI_CPY_PACKED_KERNEL (ggml-gaudi/
+    # gaudi-ops.cpp, h332) and falls back to ggml_copy_packed_f32 when it is
+    # empty/absent. The engagement proof for the next e2e is GGML_GAUDI_CB_DUMP
+    # (writes <seq>_<kernel>_p<part>.bin, README.md:97; filter with
+    # GGML_GAUDI_CB_DUMP_KERNEL=<substr>) or GGML_GAUDI_DUMP_DESC -- NOT
+    # GGML_GAUDI_LAUNCH_TIMING, which prints cost buckets (README.md:128).
+    # Still refused here: the driver has not been rebuilt around the seam and
+    # an unattributed "ON" arm would measure the shipped dead-store body.
+    echo "[h329] $ARM refused: the seam exists (GGML_GAUDI_CPY_PACKED_KERNEL is"
+    echo "[h329] read by desc_copy_packed), but this driver predates it."
+    echo "[h329] Engagement proof for the next e2e: GGML_GAUDI_CB_DUMP"
+    echo "[h329] (<seq>_<kernel>_p<part>.bin, README.md:97) or GGML_GAUDI_DUMP_DESC;"
+    echo "[h329] not GGML_GAUDI_LAUNCH_TIMING (cost buckets, README.md:128). Not run."
     exit 3
     ;;
 esac
