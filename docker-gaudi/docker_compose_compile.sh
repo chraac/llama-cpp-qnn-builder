@@ -20,6 +20,10 @@
 #   --cmake-options   extra cmake defines, e.g. "-DLLAMA_SANITIZE_ADDRESS=on"
 #   --run-tests       after building, run docker_compose_run_test.sh -b CPU
 #   --ctest           after building, run the kernel gate selftests under ctest
+#   --asan-sims       h312: ASAN gate over the sim subset (both sanitizer
+#                     options; green sims + the DISABLED_ overrun case must
+#                     abort). Defaults output to ../build_gaudi_asan so the
+#                     card build is never overwritten.
 
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 _llama_cpp_repo_dir="$_script_dir/../../llama.cpp"
@@ -34,6 +38,8 @@ _run_ctest=0
 _build_targets='test-backend-ops llama-cli llama-bench'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
+_asan_sims=0
+_output_set=0
 
 # Parse command-line arguments
 while (("$#")); do
@@ -64,6 +70,7 @@ while (("$#")); do
         ;;
         --output)
             _llama_cpp_output_dir="$2"
+            _output_set=1
             shift 2
         ;;
         --targets)
@@ -82,6 +89,10 @@ while (("$#")); do
             _run_ctest=1
             shift
         ;;
+        --asan-sims)
+            _asan_sims=1
+            shift
+        ;;
         *) # preserve positional arguments
             echo "Invalid option $1"
             exit 1
@@ -95,6 +106,16 @@ if [ ! -d "$_llama_cpp_repo_dir" ]; then
 fi
 _llama_cpp_repo_dir="$(cd "$_llama_cpp_repo_dir" && pwd)"
 _repo_git_hash=$(git -C "$_llama_cpp_repo_dir" rev-parse --short HEAD)
+
+# h312: the ASAN sim gate needs the kernels + sim targets, and must not land in
+# the card build tree (ASAN binaries there would be shipped to the card).
+if [ "$_asan_sims" -eq 1 ]; then
+    _enable_ggml_gaudi=1
+    _enable_gaudi_kernels=1
+    if [ "$_output_set" -eq 0 ]; then
+        _llama_cpp_output_dir="$_script_dir/../build_gaudi_asan"
+    fi
+fi
 
 mkdir -p "$_llama_cpp_output_dir"
 
@@ -127,6 +148,7 @@ export HOST_USER_ID=$_user_id
 export GGML_GAUDI=$_enable_ggml_gaudi
 export GAUDI_KERNELS=$_enable_gaudi_kernels
 export GAUDI_CTEST=$_run_ctest
+export GAUDI_ASAN_SIMS=$_asan_sims
 export BUILD_TARGETS=$_build_targets
 export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
 

@@ -79,6 +79,27 @@ else
     echo "ggml-gaudi backend disabled (toolchain/CPU smoke build)"
 fi
 
+# h312: ASAN sim gate. Two halves, both fail-closed:
+#   (a) every registered sim binary under ASAN exits 0;
+#   (b) a whole-index-space partial-store call MUST abort with the h306 trace.
+# The ggml subtree has its OWN sanitizer option — LLAMA_SANITIZE_ADDRESS alone
+# does not reach kernels/tests — so both defines are required here, and each
+# binary is checked for libasan before it runs: a green run without the
+# instrumentation would be vacuous. Only the sim targets are built; the gate
+# exits after its two halves (no card artifacts are staged).
+if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
+    echo "h312: ASAN sim gate (LLAMA_SANITIZE_ADDRESS + GGML_SANITIZE_ADDRESS)"
+    _extra_options="${_extra_options} -DLLAMA_SANITIZE_ADDRESS=ON -DGGML_SANITIZE_ADDRESS=ON"
+    # every sim-${t} from kernels/CMakeLists.txt's sim foreach, INCLUDING
+    # copy_packed_f32 (the one sim the normal CI loop never runs).
+    _asan_sims='add_f32 mul_f32 scale_f32 rms_norm_f32 swiglu_f32 rope_f32 set_rows_f16 set_rows_f32 shuf_probe x2_probe bc_probe unpack_probe bf16_probe s4_probe ld_probe k35_probe get_rows_f32 copy_f32 copy_packed_f32 concat_f32 shuffle_transpose_f32 gated_delta_net_f32 gated_delta_net_f32_uj8 flash_attn_ext_f32 gemv_f32 gemv_bf16 gemv_f16 gemv_block_f32 quantize_q8_1 quantize_q8_1s gemv_q4_0 gemv_q8_0 gemv_q8_0_lanes_bc gemv_q8_0_lanes_tok4_bc gemv_mxfp4 gemv_q6_k gemv_q4_k gemv_q5_k gemv_iq4_xs gemv_q8_splitk unary_f32 gemm_f16_wide_tok'
+    _asan_targets='ggml_gaudi_kernels_glue'
+    for _s in ${_asan_sims}; do
+        _asan_targets="${_asan_targets} sim-${_s}"
+    done
+    BUILD_TARGETS="${_asan_targets}"
+fi
+
 cmake -S "${LOCAL_REPO_DIR}" -B "${LOCAL_BUILD_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -97,6 +118,76 @@ if [ -d "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi" ]; then
 fi
 
 cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
+
+# h312: run the two halves of the ASAN sim gate (configured above). Exits here:
+# the normal gtest loop and artifact staging below expect card targets this
+# build does not produce.
+if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
+    mkdir -p "$OUTPUT_DIR/logs"
+    echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
+    echo "h312: cmake options: ${_extra_options}"
+    _asan_failed=0
+    for _s in ${_asan_sims}; do
+        _t="sim-${_s}"
+        if [ ! -f "./bin/$_t" ]; then
+            echo "h312: ./bin/$_t missing — build incomplete"
+            _asan_failed=1
+            continue
+        fi
+        # engagement proof: without libasan the run proves nothing
+        _asan_lib=$(ldd "./bin/$_t" 2>/dev/null | grep -o 'libasan\.so[^ ]*' | head -1)
+        if [ -z "$_asan_lib" ]; then
+            echo "h312: ./bin/$_t is NOT ASAN-instrumented (no libasan) — gate is vacuous"
+            _asan_failed=1
+            continue
+        fi
+        echo "=== asan gtest: $_t ($_asan_lib) ==="
+        if ASAN_OPTIONS=detect_leaks=0 "./bin/$_t" > "$OUTPUT_DIR/logs/asan-$_t.log" 2>&1; then
+            tail -n 3 "$OUTPUT_DIR/logs/asan-$_t.log"
+        else
+            cat "$OUTPUT_DIR/logs/asan-$_t.log"
+            echo "h312: asan gtest $_t FAILED"
+            _asan_failed=1
+        fi
+    done
+
+    # (b) negative half: the DISABLED_ documentation case in the existing
+    # sim-copy_packed_f32 binary must abort with the h306 trace. A filter that
+    # matches nothing exits 0, so rc=0 is rejected explicitly.
+    _neg_log="$OUTPUT_DIR/logs/asan-negative.log"
+    set +e
+    ASAN_OPTIONS=detect_leaks=0 ./bin/sim-copy_packed_f32 \
+        --gtest_also_run_disabled_tests \
+        --gtest_filter='CopyPackedF32Gaudi2.DISABLED_WholeIndexSpaceOverrun' \
+        > "$_neg_log" 2>&1
+    _neg_rc=$?
+    set -e
+    _neg_ok=1
+    if [ "$_neg_rc" -eq 0 ]; then
+        echo "h312: negative case exited 0 (overrun no longer reproduces, or the filter matched nothing)"
+        _neg_ok=0
+    fi
+    grep -q 'RUN      ] CopyPackedF32Gaudi2.DISABLED_WholeIndexSpaceOverrun' "$_neg_log" \
+        || { echo "h312: negative case did not run (filter matched nothing)"; _neg_ok=0; }
+    grep -q 'ERROR: AddressSanitizer: heap-buffer-overflow' "$_neg_log" \
+        || { echo "h312: no ASAN heap-buffer-overflow"; _neg_ok=0; }
+    grep -q 'WRITE of size 192' "$_neg_log" \
+        || { echo "h312: no WRITE of size 192"; _neg_ok=0; }
+    grep -q 'StoreSlotGen4' "$_neg_log" \
+        || { echo "h312: no StoreSlotGen4 frame"; _neg_ok=0; }
+    grep -q '576-byte region' "$_neg_log" \
+        || { echo "h312: no 576-byte region"; _neg_ok=0; }
+    [ "$_neg_ok" -eq 1 ] || _asan_failed=1
+    echo "h312: negative case rc=$_neg_rc (expected 1); trace checks $( [ "$_neg_ok" -eq 1 ] && echo PASS || echo FAIL )"
+
+    chmod -R u+rw "$OUTPUT_DIR/logs" 2>/dev/null || true
+    if [ "$_asan_failed" -ne 0 ]; then
+        echo "h312: ASAN sim gate FAILED — see $OUTPUT_DIR/logs/"
+        exit 1
+    fi
+    echo "h312: ASAN sim gate GREEN (all sims clean; overrun reproduced)"
+    exit 0
+fi
 
 # h93: run the kernel gate selftests under ctest. The build dir is
 # container-local and only artifacts are copied out, so a ctest entry in the
