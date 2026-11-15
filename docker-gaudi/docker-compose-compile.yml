@@ -16,6 +16,9 @@ services:
       # h312: ASAN sim gate (both sanitizer options; green sims + the
       # DISABLED_ whole-index-space overrun case must abort)
       GAUDI_ASAN_SIMS: ${GAUDI_ASAN_SIMS:-0}
+      # h315: activation-only slack (bytes) for the sim proxy tensors; 0 keeps
+      # the ASAN gate strict (the 9 known 256-B tail-load over-reads stay red)
+      SIM_ACT_SLACK: ${SIM_ACT_SLACK:-0}
       # GAUDI_UI=1 re-enables the embedded Web UI (skipped by default: it downloads
       # and embeds 70 assets on every configure and nothing here uses it)
       GAUDI_UI: ${GAUDI_UI:-0}

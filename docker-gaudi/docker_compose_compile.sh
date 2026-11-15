@@ -149,6 +149,7 @@ export GGML_GAUDI=$_enable_ggml_gaudi
 export GAUDI_KERNELS=$_enable_gaudi_kernels
 export GAUDI_CTEST=$_run_ctest
 export GAUDI_ASAN_SIMS=$_asan_sims
+export SIM_ACT_SLACK=${SIM_ACT_SLACK:-0}
 export BUILD_TARGETS=$_build_targets
 export CMAKE_EXTRA_BUILD_OPTIONS=$_build_options
 
