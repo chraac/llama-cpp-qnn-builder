@@ -105,9 +105,15 @@ cmake --build "${LOCAL_BUILD_DIR}" --target ${BUILD_TARGETS} -- -j"$_cpu_count"
 # from the built artifacts, while the top-level suite expects a fully
 # configured tree. h294 adds word_count_gate (registered at h280 but never run
 # here) and ecb_bytes_gate; a gate missing from this regex is vacuous in CI.
+#
+# h303: --no-tests=error makes a regex that matches NOTHING a failure. Without
+# it ctest exits 0 ("No tests were found!!!"), so a configure where Python3 is
+# absent (elf/fd/ecb unregistered) passed CI while running zero gates. This
+# flag is CMake 3.20+; the build image is CMake 3.28 (ubuntu:24.04).
 if [ "${GAUDI_CTEST:-0}" -eq 1 ]; then
     echo "h93: running the kernel gate selftests under ctest"
     ctest --test-dir "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi/kernels" \
+          --no-tests=error \
           -R "vlm_gate_selftest|spill_gate_selftest|elf_manifest_drift|fd_globals_gate|word_count_gate|ecb_bytes_gate" --output-on-failure
 fi
 
