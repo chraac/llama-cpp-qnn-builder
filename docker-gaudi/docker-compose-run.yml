@@ -58,6 +58,8 @@ services:
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
       GGML_GAUDI_CPY_PACKED: ${GGML_GAUDI_CPY_PACKED:-}
+      # h325: the packed-copy squeeze-counter probe ELF by name.
+      GGML_GAUDI_CPY_PACKED_KERNEL: ${GGML_GAUDI_CPY_PACKED_KERNEL:-}
       # S20: a graph's last pass stays in flight across the graph boundary
       GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
@@ -254,6 +256,8 @@ services:
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
       GGML_GAUDI_CPY_PACKED: ${GGML_GAUDI_CPY_PACKED:-}
+      # h325: the packed-copy squeeze-counter probe ELF by name.
+      GGML_GAUDI_CPY_PACKED_KERNEL: ${GGML_GAUDI_CPY_PACKED_KERNEL:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
