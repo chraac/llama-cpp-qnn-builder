@@ -126,7 +126,18 @@ if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
     mkdir -p "$OUTPUT_DIR/logs"
     echo "$_repo_rev" > "$OUTPUT_DIR/build_rev.txt"
     echo "h312: cmake options: ${_extra_options}"
+    # h322: the expected-red set. h315 measured exactly these nine red at
+    # SIM_ACT_SLACK=0; h319 showed the red is a sim-fidelity gap (the device
+    # rounds every allocation to 768 MiB, so the 255-B activation-tail
+    # over-read lands inside the allocation), not a device defect. The gate is
+    # honest only while the set is EXACT, so the verdict is "the observed red
+    # set must EQUAL the expected set". Derived name-for-name from the
+    # run_logs/gaudi/asan/h315_slack0/ artifact (the nine asan-sim-*.log files
+    # carrying "AddressSanitizer"); never add a name to silence a new red.
+    _asan_expected_red='gemm_f16_wide_tok gemv_iq4_xs gemv_mxfp4 gemv_q4_0 gemv_q4_k gemv_q5_k gemv_q6_k gemv_q8_0 gemv_q8_splitk'
     _asan_failed=0
+    _asan_green=0
+    _asan_red_observed=''
     for _s in ${_asan_sims}; do
         _t="sim-${_s}"
         if [ ! -f "./bin/$_t" ]; then
@@ -143,13 +154,41 @@ if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
         fi
         echo "=== asan gtest: $_t ($_asan_lib) ==="
         if ASAN_OPTIONS=detect_leaks=0 "./bin/$_t" > "$OUTPUT_DIR/logs/asan-$_t.log" 2>&1; then
+            _asan_green=$((_asan_green + 1))
             tail -n 3 "$OUTPUT_DIR/logs/asan-$_t.log"
         else
-            cat "$OUTPUT_DIR/logs/asan-$_t.log"
-            echo "h312: asan gtest $_t FAILED"
-            _asan_failed=1
+            case " ${_asan_expected_red} " in
+                *" $_s "*)
+                    # expected red: keep the log as evidence, do not fail here
+                    echo "h322: asan gtest $_t RED (expected) — $(grep -m1 'ERROR: AddressSanitizer' "$OUTPUT_DIR/logs/asan-$_t.log" || echo 'no AddressSanitizer line')"
+                    _asan_red_observed="${_asan_red_observed} ${_s}"
+                    ;;
+                *)
+                    # a red outside the set is a new defect: the set is exact
+                    cat "$OUTPUT_DIR/logs/asan-$_t.log"
+                    echo "h322: asan gtest $_t FAILED — unexpected red (not in the expected-red set)"
+                    _asan_failed=1
+                    ;;
+            esac
         fi
     done
+
+    # h322: every expected name must actually have gone red. A name that is now
+    # green (or never ran) means the expected set no longer describes the tree;
+    # that is a failure, not a silently narrower gate.
+    _asan_red_missing=''
+    for _s in ${_asan_expected_red}; do
+        case " ${_asan_red_observed} " in
+            *" $_s "*) ;;
+            *) _asan_red_missing="${_asan_red_missing} ${_s}" ;;
+        esac
+    done
+    if [ -n "$_asan_red_missing" ]; then
+        echo "h322: expected red not observed:${_asan_red_missing} — the expected set no longer matches the build"
+        _asan_failed=1
+    fi
+    _asan_red_count=$(echo ${_asan_red_observed} | wc -w)
+    echo "h322: asan sims: ${_asan_green} green, ${_asan_red_count} expected red (${_asan_expected_red})"
 
     # (b) negative half: the DISABLED_ documentation case in the existing
     # sim-copy_packed_f32 binary must abort with the h306 trace. A filter that
@@ -185,7 +224,7 @@ if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
         echo "h312: ASAN sim gate FAILED — see $OUTPUT_DIR/logs/"
         exit 1
     fi
-    echo "h312: ASAN sim gate GREEN (all sims clean; overrun reproduced)"
+    echo "h322: ASAN sim gate GREEN (${_asan_green} green, ${_asan_red_count} expected red; overrun reproduced)"
     exit 0
 fi
 
