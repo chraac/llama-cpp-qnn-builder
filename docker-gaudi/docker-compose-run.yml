@@ -54,6 +54,10 @@ services:
       # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
       # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
       GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
+      # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
+      # shipped current-form descriptor). Without this line --env
+      # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
+      GGML_GAUDI_CPY_PACKED: ${GGML_GAUDI_CPY_PACKED:-}
       # S20: a graph's last pass stays in flight across the graph boundary
       GGML_GAUDI_CROSS_GRAPH: ${GGML_GAUDI_CROSS_GRAPH:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
@@ -246,6 +250,10 @@ services:
       # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
       # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
       GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
+      # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
+      # shipped current-form descriptor). Without this line --env
+      # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
+      GGML_GAUDI_CPY_PACKED: ${GGML_GAUDI_CPY_PACKED:-}
       # D1: claim Q6_K MUL_MAT too (default on); =0 is the same-binary A/B
       GGML_GAUDI_Q6_K: ${GGML_GAUDI_Q6_K:-}
       # D1/h23: claim Q4_K MUL_MAT too (default on); =0 is the same-binary A/B
