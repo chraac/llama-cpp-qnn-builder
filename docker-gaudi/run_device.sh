@@ -1,8 +1,12 @@
 #!/bin/bash
-# Remote card-host driver: syncs build_gaudi/ + this docker-gaudi/ dir to the Linux
+# Remote card-host driver: syncs build_gaudi/ (including any probe script copied
+# into it) plus exactly three files out of docker-gaudi/ — docker-compose-run.yml,
+# run_in_container.sh, p1_race.sh — to the Linux
 # host that has the Gaudi card, runs the gaudi-device compose service there
 # (builder image with the real libhl-thunk.so, --device /dev/accel passthrough),
 # and fetches the commit-attributed run logs back into run_logs/gaudi/device/.
+# A probe driver written under docker-gaudi/ is NOT shipped by this script; copy
+# it into build_gaudi/ first (h347 paid for this with an exit-127 submit).
 #
 # Host/user/remote-dir are per-invocation args (same convention as the Vulkan
 # remote-box skills) — nothing is hardcoded. The card host needs only Docker +

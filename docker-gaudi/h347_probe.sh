@@ -5,6 +5,13 @@
 # Run inside the device container (cd /mnt/build_gaudi); build_rev.txt must be
 # the h347 flip commit (the knob + the default kernel name are one commit).
 #
+# TRANSPORT (h347 paid for this): run_device.sh syncs only
+# docker-compose-run.yml + run_in_container.sh + p1_race.sh out of docker-gaudi/,
+# so this driver is NOT shipped by it. Copy it into build_gaudi/ first:
+#   cp docker-gaudi/h347_probe.sh build_gaudi/h347_probe.sh
+# (build_gaudi/ is what the sync ships; the copy is gitignored). Skipping this
+# makes the submit exit 127 before any model load.
+#
 #   ab (default)  smoke -> engage -> det -> A -> B   ONE container.
 #   smoke | engage | det | A | B
 #
@@ -52,9 +59,10 @@ exec > >(tee "/mnt/run_logs/gaudi/device/h347_${ARM}.log") 2>&1
 
 echo "=== h347 rev=$REV arm=$ARM: the packed copy as the default, shipped regime -nkvo 1 ==="
 echo "--- spent artifact (the body the default name now selects) ---"
-ls -l "kernels/${PK}_gaudi2.o" 2>&1
-md5sum "kernels/${PK}_gaudi2.o" 2>&1
-cat "kernels/${PK}_gaudi2.spill.txt" 2>&1
+# the loader strips the ggml_ prefix: the ELF is copy_packed_f32_sqz0probe_gaudi2.o
+ls -l "kernels/copy_packed_f32_sqz0probe_gaudi2.o" 2>&1
+md5sum "kernels/copy_packed_f32_sqz0probe_gaudi2.o" 2>&1
+cat "kernels/copy_packed_f32_sqz0probe_gaudi2.spill.txt" 2>&1
 echo "--- models ---"
 ls -l "$MODEL" "$GDN" 2>&1
 echo "--- container-level copy knobs (compose whitelist; arms override per-process) ---"
