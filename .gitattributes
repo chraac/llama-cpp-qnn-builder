@@ -1,2 +1,5 @@
 *.sh text eol=lf
 *.ps text eol=crlf
+# h342: a stored git diff must keep LF or `git apply` fails against the LF
+# source on a fresh Windows checkout (core.autocrlf=true).
+*.patch text eol=lf
