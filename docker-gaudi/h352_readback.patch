@@ -1,0 +1,76 @@
+diff --git a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+index af9c1ed00..cff8d6115 100644
+--- a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
++++ b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+@@ -75,6 +75,19 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+     const int B     = get_dim_size(w_d, 1);   // 32-element blocks
+     const int n_tok = get_dim_size(x_q, 1);   // the 4-byte view keeps dim1 = n_tok
+ 
++    // h352 -- diagnostic READBACK mode (the segment-1 instrument, plan Item 1).
++    //
++    // The kernel cannot read env, and the frozen host rung only forwards
++    // descriptor dims, so the mode is selected by the SHAPE the driver stages:
++    // 8 512-row items at n_tok=4 (rows=4096). The production arms are 512 and
++    // 1024 rows; neither takes this branch, and no descriptor field is added.
++    // Effect per item: instead of MACing, write the raw v_convert_u4_to_u8_all_b
++    // result for ONE (role, 32-k block) pair to output column 0.
++    //   rb band 2p+h -> pair p (role = p>>1, b = 0 or B-1), half h (chunks 4h..4h+3)
++    //   4 chunks x (2 stores of 64 lanes) = 512 packed u32 slots at rows rb*512...
++    const int rb_pad   = get_dim_size(w_d, 0);   // padded output rows
++    const int readback = (rb_pad == 4096 && n_tok == 4 && B == 8);
++
+     // Lane-parity shuffle directions (see the prologue). ia_lo/ia_hi are the
+     // packed-plane c4 body's index vectors unchanged; only the source changes.
+     const uchar256 lid   = read_lane_id_1b_b();
+@@ -82,6 +95,45 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+     const uchar256 ia_lo = v_u8_or_b(qoff, 0x80);
+     const uchar256 ia_hi = v_u8_or_b(ia_lo, 0x01);
+ 
++    if (readback)
++    {
++        // h352 readback arm: a separate loop, so the production loop's
++        // schedule and register allocation are untouched. Column 0 of each
++        // 512-row band carries the unpack; the sibling columns stay idle.
++        for (int idx = start[0]; idx < end[0]; ++idx)
++        {
++            const int rb = idx / n_tok;
++            const int c  = idx - rb * n_tok;
++            if (c == 0)
++            {
++                const int hband = rb & 1;                   // chunks 4h..4h+3
++                const int pair  = rb >> 1;                  // 0..3
++                const int role  = pair >> 1;                // weight block bi 0/1
++                const int bsel  = (pair & 1) ? (B - 1) : 0; // b = 0 or B-1
++                const int row0 = rb * 512;
++                int5 wc = {rb * B * 8192 + bsel * 8192 + role * 2048 + hband * 1024, 0, 0, 0, 0};
++#pragma unroll 1
++                for (int k = 0; k < 4; ++k)
++                {
++                    const uchar512 u = v_convert_u4_to_u8_all_b(
++                        (uchar256) v_i8_ld_tnsr_b(wc, w_q), 0, (uchar512) {0}, 1, 0);
++                    // The unpack emits one byte per nibble (each 0..15). OR
++                    // 0x70 into byte 3's free high bits so every stored f32 is
++                    // ~1e29+, i.e. never "close" to the rung's MAC reference:
++                    // every row is reported. The payload nibble is byte3 & 0x0F.
++                    const int64 wlo = v_i32_or_b((int64) u.v1, 0x70000000);
++                    const int64 whi = v_i32_or_b((int64) u.v2, 0x70000000);
++                    const int5 o_lo = {row0 + k * 128,      0, 0, 0, 0};
++                    const int5 o_hi = {row0 + k * 128 + 64, 0, 0, 0, 0};
++                    v_f32_st_tnsr(o_lo, output, (float64) wlo);
++                    v_f32_st_tnsr(o_hi, output, (float64) whi);
++                    wc[0] += 256;
++                }
++            }
++        }
++    }
++    else
++    {
+     for (int idx = start[0]; idx < end[0]; ++idx)
+     {
+         const int rb = idx / n_tok;          // 512-row block
+@@ -194,4 +246,5 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+         v_f32_st_tnsr(o6, output, acc3.v1);
+         v_f32_st_tnsr(o7, output, acc3.v2);
+     }
++    }
+ }
