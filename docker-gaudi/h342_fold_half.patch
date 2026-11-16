@@ -1,0 +1,228 @@
+diff --git a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+index af9c1ed00..9b0ac10c1 100644
+--- a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
++++ b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+@@ -74,6 +74,12 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+ 
+     const int B     = get_dim_size(w_d, 1);   // 32-element blocks
+     const int n_tok = get_dim_size(x_q, 1);   // the 4-byte view keeps dim1 = n_tok
++    // h342: which half of the acc16 x2 pair to store. Staged by the driver in
++    // the descriptor's x_d dim2 (0 in the production path). 0 -> ia.v1 (the
++    // lo / even-byte lane), 1 -> ia.v2 (the hi / odd-byte lane), 2 -> the
++    // h339 control fold ia.v1 + ia.v2. Only the fold operand changes; the
++    // MAC/unpack loop and its register allocation are untouched.
++    const int hsel  = get_dim_size(x_d, 2);
+ 
+     // Lane-parity shuffle directions (see the prologue). ia_lo/ia_hi are the
+     // packed-plane c4 body's index vectors unchanged; only the source changes.
+@@ -150,28 +156,24 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+ #undef BLK128_U4
+             }
+ 
+-            // fold + weight scale + activation scale, once per 32-k block.
+-            // SW_LINEAR keeps fold lane r -> f lane r (natural row order):
+-            // the default swizzle de-interleaves (h238).
+-            const int5    xb = {b, c, 0, 0, 0};
+-            const float64 xs = v_f32_ld_g(gen_addr(xb, x_d));
+-
+-            const float128 f0 = convert_short128_to_float128((short128) (ia0.v1 + ia0.v2), SW_LINEAR);
+-            const float128 f1 = convert_short128_to_float128((short128) (ia1.v1 + ia1.v2), SW_LINEAR);
+-            const float128 f2 = convert_short128_to_float128((short128) (ia2.v1 + ia2.v2), SW_LINEAR);
+-            const float128 f3 = convert_short128_to_float128((short128) (ia3.v1 + ia3.v2), SW_LINEAR);
+-
+-#define BLK128_EPI(F, ROWOFF, ACC)                                                     \
+-    {                                                                                  \
+-        const int5 sd = {row0 + (ROWOFF), b, 0, 0, 0};                                 \
+-        const float128 wv = convert_half128_to_float128(v_f16_ld_tnsr_b(sd, w_d), SW_LINEAR); \
+-        ACC = v_f32_mac_x2_b(v_f32_mul_x2_b((F), wv.v1, wv.v2), xs, xs, ACC);          \
+-    }
+-            BLK128_EPI(f0, 0,   acc0)
+-            BLK128_EPI(f1, 128, acc1)
+-            BLK128_EPI(f2, 256, acc2)
+-            BLK128_EPI(f3, 384, acc3)
+-#undef BLK128_EPI
++            // h342 fold instrument (the h339 twin): the weight-scale epilogue
++            // is deleted, so each block's stored value is its INTEGER FOLD at
++            // the last b = B-1. `half` chooses which lane of the acc16 x2 pair
++            // is stored (0 ia.v1, 1 ia.v2, 2 the h339 control sum).
++            // SW_LINEAR keeps fold lane r -> f lane r (natural row order).
++#define BLK128_HALF(IA) ((hsel) == 0 ? (short128) (IA).v1    \
++                         : (hsel) == 1 ? (short128) (IA).v2  \
++                                       : (short128) ((IA).v1 + (IA).v2))
++            const float128 f0 = convert_short128_to_float128(BLK128_HALF(ia0), SW_LINEAR);
++            const float128 f1 = convert_short128_to_float128(BLK128_HALF(ia1), SW_LINEAR);
++            const float128 f2 = convert_short128_to_float128(BLK128_HALF(ia2), SW_LINEAR);
++            const float128 f3 = convert_short128_to_float128(BLK128_HALF(ia3), SW_LINEAR);
++#undef BLK128_HALF
++
++            acc0 = f0;
++            acc1 = f1;
++            acc2 = f2;
++            acc3 = f3;
+         }
+ 
+         // 512 rows -> eight 64-lane stores. The store clips to the output's
+diff --git a/ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp b/ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp
+index 04469ded8..d65a5afd0 100644
+--- a/ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp
++++ b/ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp
+@@ -9816,6 +9816,39 @@ static std::vector<double> h328_emulate(const h328_case & c, int variant) {
+     return out;
+ }
+ 
++// h342: split the acc16 x2 pair. For ONE 32-k block (fold_b, the last b the
++// fold instrument stores) and one column, accumulate the two MAC halves
++// separately: v1 = the lane-r (even-byte be) accumulator, v2 = the lane-128+r
++// (odd-byte bo) accumulator. `which` selects what to return: 0 = v1, 1 = v2,
++// 2 = v1 + v2 (the h339 control fold). out[bi][r] is the un-scaled integer
++// fold at that b — exactly what the fold instrument stores.
++static void h328_fold_half(const h328_case & c, uint32_t rb, uint32_t fold_b, uint32_t col, int which,
++                           int64_t out[4][128]) {
++    int64_t a1[4][128] = {}, a2[4][128] = {};
++    for (uint32_t cc = 0; cc < 8; ++cc) {
++        const uint32_t wk = 4u * (fold_b * 8u + cc);
++        const int      w0 = c.q[(size_t) (wk + 0u) * c.ntok + col];
++        const int      w1 = c.q[(size_t) (wk + 1u) * c.ntok + col];
++        const int      w2 = c.q[(size_t) (wk + 2u) * c.ntok + col];
++        const int      w3 = c.q[(size_t) (wk + 3u) * c.ntok + col];
++        for (uint32_t bi = 0; bi < 4; ++bi) {
++            const size_t off = (size_t) rb * c.nb * 8192u + (size_t) fold_b * 8192u +
++                               (size_t) bi * 2048u + (size_t) cc * 256u;
++            for (uint32_t r = 0; r < 128; ++r) {
++                const uint8_t be = c.wq[off + 2u * r];
++                const uint8_t bo = c.wq[off + 2u * r + 1u];
++                a1[bi][r] += (int64_t) w0 * ((be & 15) - 8) + (int64_t) w1 * ((be >> 4) - 8);
++                a2[bi][r] += (int64_t) w2 * ((bo & 15) - 8) + (int64_t) w3 * ((bo >> 4) - 8);
++            }
++        }
++    }
++    for (uint32_t bi = 0; bi < 4; ++bi) {
++        for (uint32_t r = 0; r < 128; ++r) {
++            out[bi][r] = which == 0 ? a1[bi][r] : which == 1 ? a2[bi][r] : a1[bi][r] + a2[bi][r];
++        }
++    }
++}
++
+ struct h328_diff {
+     uint32_t exact = 0, bad = 0;
+     uint32_t first_row = UINT32_MAX, first_col = 0;
+@@ -9998,6 +10031,21 @@ int rung_q4t_perrow() {
+         ntok = (uint32_t) v;
+     }
+ 
++    // h342: which half of the acc16 x2 pair the fold instrument stores. Staged
++    // in the x_d descriptor's dim2 (the h339 swap seam). 0 = ia.v1, 1 = ia.v2,
++    // 2 = the h339 control sum (not submitted; h339's log is the control).
++    uint32_t     hsel     = 0;
++    const char * hsel_env = getenv("GAUDI_PERROW_HALF");
++    if (hsel_env != nullptr && hsel_env[0] != '\0') {
++        char *              end = nullptr;
++        const unsigned long v   = strtoul(hsel_env, &end, 0);
++        if (end == hsel_env || *end != '\0' || v > 2) {
++            printf("[H328 FAIL] bad GAUDI_PERROW_HALF '%s' (0=ia.v1, 1=ia.v2, 2=sum)\n", hsel_env);
++            return 1;
++        }
++        hsel = (uint32_t) v;
++    }
++
+     // The dry arm is pure CPU: it runs the h326 body models on the staged data
+     // and is the pre-card non-vacuity proof (faithful 0 bad rows, every planted
+     // defect named). No device, no ELF required.
+@@ -10008,6 +10056,24 @@ int rung_q4t_perrow() {
+             h328_stage(c, shapes[i]);
+             printf("[H328 dry] shape rows=%u n_tok=%u k=%u grid=%u x 1 (nb=%u)\n", c.n, c.ntok, c.k,
+                    (c.n_pad / 512u) * c.ntok, c.nb);
++            // h342: the per-half fold models at the last b the instrument
++            // stores (nb-1). v1 + v2 must reproduce the h339 canonical anchors
++            // 526 / -517 / 162 / -88 at col 0 rows 0/128/256/384.
++            {
++                const uint32_t fb = c.nb - 1u;
++                printf("[H342 fold] shape rows=%u n_tok=%u b=%u (last) rb=0\n", c.n, c.ntok, fb);
++                for (uint32_t col = 0; col < c.ntok; ++col) {
++                    int64_t v1[4][128], v2[4][128], vs[4][128];
++                    h328_fold_half(c, 0, fb, col, 0, v1);
++                    h328_fold_half(c, 0, fb, col, 1, v2);
++                    h328_fold_half(c, 0, fb, col, 2, vs);
++                    for (uint32_t bi = 0; bi < 4; ++bi) {
++                        printf("[H342 fold] col=%u block=%u row=%u v1=%lld v2=%lld sum=%lld\n", col, bi,
++                               128u * bi, (long long) v1[bi][0], (long long) v2[bi][0],
++                               (long long) vs[bi][0]);
++                    }
++                }
++            }
+             for (int v = 0; v < 6; ++v) {
+                 const std::vector<double> e = h328_emulate(c, v);
+                 char                      tag[48];
+@@ -10108,14 +10174,14 @@ int rung_q4t_perrow() {
+         desc.index_space[0]    = (c.n_pad / 512u) * c.ntok;
+         desc.index_space[1]    = 1;
+         desc.tensors[0]        = { va[0], { c.k / 4u, c.ntok, 0, 0, 0 }, 4, {} };
+-        desc.tensors[1]        = { va[1], { c.nb, c.ntok, 0, 0, 0 }, 4, {} };
++        desc.tensors[1]        = { va[1], { c.nb, c.ntok, hsel, 0, 0 }, 4, {} };
+         desc.tensors[2]        = { va[2], { (uint32_t) wq_bytes, 0, 0, 0, 0 }, 1, {} };
+         desc.tensors[3]        = { va[3], { c.n_pad, c.nb, 0, 0, 0 }, 2, {} };
+         desc.tensors[4]        = { va[4], { c.n, c.ntok, 0, 0, 0 }, 4, {} };
+         desc.n_inputs          = 4;
+         desc.n_outputs         = 1;
+-        printf("[H328 launch] shape rows=%u n_tok=%u k=%u nb=%u grid=%u parts=1 dcore0 kernel=%s\n", c.n,
+-               c.ntok, c.k, c.nb, desc.index_space[0], kname);
++        printf("[H328 launch] shape rows=%u n_tok=%u k=%u nb=%u grid=%u parts=1 dcore0 half=%u kernel=%s\n", c.n,
++               c.ntok, c.k, c.nb, desc.index_space[0], hsel, kname);
+         if (l->launch(desc) != 0) {
+             printf("[H328 FAIL] launch shape %u - stop\n", c.n);
+             break;
+@@ -10132,6 +10198,54 @@ int rung_q4t_perrow() {
+         if (d.bad != 0) {
+             h328_provenance(c, got, d);
+         }
++        // h342: the fold witness vs the per-half models. The instrument stores
++        // the un-scaled INTEGER FOLD at b = nb-1, not the scaled reference
++        // h328_report tests, so compare each block's 128 rows against v1, v2
++        // and v1+v2. The arm's stored half is `hsel`. Blocks 0/2/3 matching
++        // their own half model is the control that only the fold operand moved.
++        {
++            const uint32_t fb = c.nb - 1u;
++            printf("[H342 arm] rows=%u n_tok=%u half=%u b=%u (last)\n", c.n, c.ntok, hsel, fb);
++            for (uint32_t rb = 0; rb < c.n_pad / 512u; ++rb) {
++                for (uint32_t col = 0; col < c.ntok; ++col) {
++                    int64_t v1[4][128], v2[4][128], vs[4][128];
++                    h328_fold_half(c, rb, fb, col, 0, v1);
++                    h328_fold_half(c, rb, fb, col, 1, v2);
++                    h328_fold_half(c, rb, fb, col, 2, vs);
++                    for (uint32_t bi = 0; bi < 4; ++bi) {
++                        uint32_t m1 = 0, m2 = 0, ms = 0, firstr = UINT32_MAX;
++                        double   firstg = 0.0, firstm = 0.0;
++                        for (uint32_t r = 0; r < 128; ++r) {
++                            const uint32_t row = rb * 512u + 128u * bi + r;
++                            if (row >= c.n) {
++                                break;
++                            }
++                            const double g  = got[(size_t) col * c.n + row];
++                            const bool   k1 = h328_close(g, (double) v1[bi][r]);
++                            const bool   k2 = h328_close(g, (double) v2[bi][r]);
++                            const bool   ks = h328_close(g, (double) vs[bi][r]);
++                            m1 += k1;
++                            m2 += k2;
++                            ms += ks;
++                            const int64_t want = hsel == 0 ? v1[bi][r] : hsel == 1 ? v2[bi][r] : vs[bi][r];
++                            if (firstr == UINT32_MAX && !h328_close(g, (double) want)) {
++                                firstr = r;
++                                firstg = g;
++                                firstm = (double) want;
++                            }
++                        }
++                        const uint32_t row0r = rb * 512u + 128u * bi;
++                        printf("[H342 arm] half=%u rb=%u col=%u block=%u match_v1=%u/128 match_v2=%u/128 "
++                               "match_sum=%u/128 r0_got=%.9g r0_v1=%lld r0_v2=%lld r0_sum=%lld "
++                               "firstbad_r=%d got=%.9g model=%.9g\n",
++                               hsel, rb, col, bi, m1, m2, ms,
++                               row0r < c.n ? got[(size_t) col * c.n + row0r] : 0.0,
++                               (long long) v1[bi][0], (long long) v2[bi][0], (long long) vs[bi][0],
++                               firstr == UINT32_MAX ? -1 : (int) firstr, firstg, firstm);
++                    }
++                }
++            }
++        }
+         measured++;
+         if (i == 0) {
+             first_out = got;
