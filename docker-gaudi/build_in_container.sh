@@ -1055,6 +1055,24 @@ H354_GUARD_EOF
             echo "h354: FAIL — the canary did not report an N/N mismatch"
             _guard_failed=1
         fi
+        # h365: copy_ab is EXEMPT from this mock guard, and the exemption is
+        # exact. rung_copy_ab() opens the device (open_device_retry, 90 s of
+        # hlthunk_open retries) and constructs the hlthunk launcher over that
+        # fd; its operands are hlthunk DRAM allocs and its input a direct h2d
+        # copy, so there is no mock-reachable path and no rung-local edit can
+        # give it one. h365's probe measured it: under GGML_GAUDI_FAKE=1 the
+        # rung prints "[COPY AB FAIL] open" after the retry loop — no compute
+        # line. The source check below fails the guard if the construction
+        # disappears, so the exemption cannot outlive its reason.
+        _copy_ab_rung="$_srcdir/ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp"
+        _copy_ab_body="$(awk '/^int rung_copy_ab\(\) \{/{f=1} f && /^\}/{print; exit} f' "$_copy_ab_rung")"
+        if printf '%s\n' "$_copy_ab_body" | grep -q "open_device_retry" && \
+           printf '%s\n' "$_copy_ab_body" | grep -q "create_hlthunk_launcher"; then
+            echo "copy_ab: EXEMPT (constructs the hlthunk launcher; real device required)"
+        else
+            echo "h365: FAIL — the copy_ab exemption is stale: rung_copy_ab no longer opens the device / constructs the hlthunk launcher (re-audit the stub guard)"
+            _guard_failed=1
+        fi
         if [ "$_guard_rc" -ne 0 ]; then
             echo "h354: FAIL — the stub guard driver exited rc=$_guard_rc"
             _guard_failed=1
@@ -1063,7 +1081,7 @@ H354_GUARD_EOF
             echo "h354: stub guard FAILED — see $OUTPUT_DIR/logs/h354-stub-guard.log"
             exit 1
         fi
-        echo "h354: stub guard GREEN (14 handled names compute; canary warns and fails)"
+        echo "h354: stub guard GREEN (14 handled names compute; canary warns and fails; copy_ab exempt — device-only rung)"
     else
         echo "h354: no libggml-gaudi.so in the build tree — stub guard skipped (backend/full build off?)"
     fi

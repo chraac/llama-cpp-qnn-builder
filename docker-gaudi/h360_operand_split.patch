@@ -1,0 +1,104 @@
+diff --git a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+index af9c1ed00..7cc0b583b 100644
+--- a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
++++ b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+@@ -75,6 +75,29 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+     const int B     = get_dim_size(w_d, 1);   // 32-element blocks
+     const int n_tok = get_dim_size(x_q, 1);   // the 4-byte view keeps dim1 = n_tok
+ 
++    // h360 -- diagnostic OPERAND-SPLIT readback (plan Item 0.2, h357 Item 1b).
++    //
++    // Shape-gated, exactly like h352's readback: rows=4096 (eight 512-row
++    // bands), n_tok=4, B=8. The production arms are 512/1024 rows and take
++    // neither branch, so their schedule and register allocation are untouched.
++    // The kernel cannot read env and the host rung is frozen, so the selector
++    // is the staged descriptor shape.
++    //
++    // For block 1 (bi=1, the w1 cursor at wb+2048), b = B-1, col 0, r = 0:
++    // store the four RAW MAC operands of each of the 8 chunks at rows
++    // 64*cc + k (k = operand index). The acc16 x2 map is
++    // lane = 128*(p&1) + (p>>1) (h226): position 2r -> acc lane r and
++    // 2r+1 -> lane 128+r, so r=0's four-operand group sits at position 0:
++    //   k=0  lo[0]    the even-lane activation byte  = x[4cc]
++    //   k=1  u.v1[0]  the low nibble (0..15) of weight byte 0 (pre-ZP -8)
++    //   k=2  hi[0]    the odd-lane activation byte   = x[4cc+1]
++    //   k=3  u.v2[0]  the high nibble (0..15) of weight byte 0
++    // Every stored f32 ORs 0x70000000 into the top bits (h352's non-vacuity
++    // tag) so the rung's MAC reference can never be "close": every slot is
++    // printed. Payload = bits & 0xFF.
++    const int rb_pad   = get_dim_size(w_d, 0);   // padded output rows
++    const int readback = (rb_pad == 4096 && n_tok == 4 && B == 8);
++
+     // Lane-parity shuffle directions (see the prologue). ia_lo/ia_hi are the
+     // packed-plane c4 body's index vectors unchanged; only the source changes.
+     const uchar256 lid   = read_lane_id_1b_b();
+@@ -82,6 +105,63 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+     const uchar256 ia_lo = v_u8_or_b(qoff, 0x80);
+     const uchar256 ia_hi = v_u8_or_b(ia_lo, 0x01);
+ 
++    if (readback)
++    {
++        // h360 operand-split arm: a separate loop, so the production loop's
++        // schedule and register allocation are untouched. Only item (rb=0,
++        // col 0) carries the table; the sibling columns stay idle. One
++        // temporary is live at a time (the four operand words are inlined
++        // into the selects) so the function keeps its 41-VRF allocation.
++        // Derive the 32-bit lane index from the byte lane id (`lid`, already
++        // live via V_LANE_ID_8): int32 lane j's low byte is 4j, so >>2 & 3
++        // is j & 3. Avoids read_lane_id_4b_b(), whose V_LANE_ID_32 costs the
++        // function a 42nd VRF and trips the 41 budget.
++        const int64   lm4  = v_i32_and_b(v_i32_shr_b((int64) lid, 2), 3);
++        const uchar256 bdir = (uchar256) 0x80;   // group-base byte broadcast
++        for (int idx = start[0]; idx < end[0]; ++idx)
++        {
++            const int rb = idx / n_tok;
++            const int c  = idx - rb * n_tok;
++            if (rb == 0 && c == 0)
++            {
++                const int b  = B - 1;
++                const int wb = rb * B * 8192 + b * 8192;
++                const int xw = b * 8;
++                int5 wc = {wb + 2048, 0, 0, 0, 0};   // block 1's 2048-B segment
++#pragma unroll 1
++                for (int cc = 0; cc < 8; ++cc)
++                {
++                    const int5 xi = {xw + cc, c, 0, 0, 0};
++                    const char256 xword = (char256) v_i32_ld_g(gen_addr(xi, x_q));
++                    // k=0: lo[0]; row 64*cc + 0
++                    float64 cv = (float64) v_i32_or_b(v_i32_and_b((int64) v_i8_shuffle_b(
++                        v_i8_shuffle_b(xword, ia_lo, 0, undef_c256()), bdir, 0, undef_c256()), 0xFF),
++                        0x70000000);
++                    const uchar512 u = v_convert_u4_to_u8_all_b(
++                        (uchar256) v_i8_ld_tnsr_b(wc, w_q), 0, (uchar512) {0}, 1, 0);
++                    wc[0] += 256;
++                    // k=1: u.v1[0]
++                    cv = v_f32_sel_eq_u32_b((uint64) lm4, (uint64) 1, (float64) v_i32_or_b(
++                        v_i32_and_b((int64) v_i8_shuffle_b((char256) u.v1, bdir, 0, undef_c256()), 0xFF),
++                        0x70000000), cv);
++                    // k=2: hi[0]
++                    cv = v_f32_sel_eq_u32_b((uint64) lm4, (uint64) 2, (float64) v_i32_or_b(
++                        v_i32_and_b((int64) v_i8_shuffle_b(
++                            v_i8_shuffle_b(xword, ia_hi, 0, undef_c256()), bdir, 0, undef_c256()), 0xFF),
++                        0x70000000), cv);
++                    // k=3: u.v2[0]
++                    cv = v_f32_sel_eq_u32_b((uint64) lm4, (uint64) 3, (float64) v_i32_or_b(
++                        v_i32_and_b((int64) v_i8_shuffle_b((char256) u.v2, bdir, 0, undef_c256()), 0xFF),
++                        0x70000000), cv);
++                    // band cc: rows 64*cc + 0..3 are chunk cc's four operands
++                    const int5 o = {cc * 64, c, 0, 0, 0};
++                    v_f32_st_tnsr(o, output, cv);
++                }
++            }
++        }
++    }
++    else
++    {
+     for (int idx = start[0]; idx < end[0]; ++idx)
+     {
+         const int rb = idx / n_tok;          // 512-row block
+@@ -194,4 +274,5 @@ void main(tensor x_q, tensor x_d, tensor w_q, tensor w_d, tensor output, tensor
+         v_f32_st_tnsr(o6, output, acc3.v1);
+         v_f32_st_tnsr(o7, output, acc3.v2);
+     }
++    }
+ }
