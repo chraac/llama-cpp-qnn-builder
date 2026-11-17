@@ -118,6 +118,7 @@ services:
       GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
+      GGML_GAUDI_KERNEL_CACHE: ${GGML_GAUDI_KERNEL_CACHE:-}
       GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
       # h231: card-experiment / diagnostic seams. Every env knob the backend
@@ -515,6 +516,7 @@ services:
       # S7b: partition cap for the decode phase (prefill always uses every TPC);
       # 12 is the middle of the measured flat region (h4-notes §22.9)
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
+      GGML_GAUDI_KERNEL_CACHE: ${GGML_GAUDI_KERNEL_CACHE:-}
       # S13 chunk diet: work items a non-GEMV decode launch needs per partition
       # (default 8, never below 4 partitions; 0 = off)
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
