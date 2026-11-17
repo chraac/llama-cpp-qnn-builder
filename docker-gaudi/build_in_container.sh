@@ -384,13 +384,15 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     # h354: the seventeen new vlm_pair targets are dependencies of these ELF
     # targets (BUILD_TARGETS), so the build above ran each gate; the .vlm-ok
     # marker is the per-target pass line. Record it in the round log.
-    echo "=== h354: the seventeen new vlm_pair gate targets ==="
+    echo "=== h354: the seventeen new vlm_pair gate targets (h388: +7 = 24) ==="
     _vlm_failed=0
     _vlm_log="$OUTPUT_DIR/logs/h354-vlm-gates.log"
     : > "$_vlm_log"
     for _n in add_f32 add_bcast_f32 mul_f32 swiglu_f32 rms_norm_f32 scale_f32 rope_f32 \
               get_rows_f32 copy_f32 set_rows_f16 set_rows_f32 quantize_q8_1 quantize_q8_1s \
-              quantize_q8_1_pack gemv_q4_0_blk128shuf gemv_f16 gemv_bf16; do
+              quantize_q8_1_pack gemv_q4_0_blk128shuf gemv_f16 gemv_bf16 \
+              gated_delta_net_f32 gemv_f32_tok2 gemv_f32_r2 gemv_f32_r4 gemv_f32_r8 \
+              gemv_f32_r16 rms_norm_f32_strided; do
         if [ -f "$_kernels_dir/${_n}_gaudi2.vlm-ok" ]; then
             echo "h354: PASS ${_n}_vlm_check -> $_kernels_dir/${_n}_gaudi2.vlm-ok" | tee -a "$_vlm_log"
         else
@@ -425,9 +427,11 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
 #include "gaudi-launch.h"
 #include "ggml-impl.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -956,6 +960,201 @@ static R g_gemv_a(bool bf16) {
     return res;
 }
 
+// --- h388: flash_attn_ext_f32_chains2 (the shipped ATTN body) --------------
+// Descriptor mirrors rung_fattn_kv's (gaudi-bringup.cpp:6810-6821): q/o are
+// {DK, n_tok, n_head} with unit stride on DK; K/V are {DK, heads, n_kv} with
+// the head stride spanning a whole head's rows; the mask is per (kv, token).
+static R g_fattn_chains2() {
+    const uint32_t dk = 8, nt = 2, nq = 2, nhk = 1, kv = 6;
+    std::vector<float>    q(dk * nt * nq), out(dk * nt * nq, -999.0f);
+    std::vector<uint16_t> kk_(dk * nhk * kv), vv(dk * nhk * kv), mm(kv * nt, 0);
+    for (uint32_t i = 0; i < q.size(); i++) q[i] = (float) ((int) (i % 13) - 6) * 0.125f;
+    for (uint32_t i = 0; i < kk_.size(); i++) {
+        kk_[i] = GGML_FP32_TO_FP16((float) ((int) (i % 9) - 4) * 0.25f);
+        vv[i]  = GGML_FP32_TO_FP16((float) ((int) (i % 7) - 3) * 0.5f);
+    }
+    float scale = (float) (1.0 / std::sqrt((double) dk));
+    auto d = mk("ggml_flash_attn_ext_f32_chains2");
+    d.index_space[0] = nq * nt; d.index_space[1] = nt;
+    gaudi_tensor_view tq = {}, tk = {}, tv_ = {}, tm = {}, ts = {}, to = {};
+    tq.device_addr = (uint64_t) q.data();   tq.dims[0] = dk; tq.dims[1] = nt; tq.dims[2] = nq;
+    tq.strides[0]  = 1; tq.strides[1] = dk; tq.strides[2] = dk * nt; tq.element_size = 4;
+    tk.device_addr = (uint64_t) kk_.data(); tk.dims[0] = dk; tk.dims[1] = nhk; tk.dims[2] = kv;
+    tk.strides[0]  = 1; tk.strides[1] = dk * kv; tk.strides[2] = dk; tk.element_size = 2;
+    tv_ = tk; tv_.device_addr = (uint64_t) vv.data();
+    tm.device_addr = (uint64_t) mm.data();  tm.dims[0] = kv; tm.dims[1] = nt;
+    tm.strides[0]  = 1; tm.strides[1] = kv; tm.element_size = 2;
+    ts.device_addr = (uint64_t) &scale;     ts.dims[0] = 1; ts.element_size = 4;
+    to = tq; to.device_addr = (uint64_t) out.data();
+    d.tensors[0] = tq; d.tensors[1] = tk; d.tensors[2] = tv_;
+    d.tensors[3] = tm; d.tensors[4] = ts; d.tensors[5] = to;
+    d.n_inputs = 5; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    // reference: the online softmax over kv, one (head, token) per item
+    size_t bad = 0, nn = 0;
+    const uint32_t gqa = nq / nhk;
+    for (uint32_t h = 0; h < nq; h++) {
+        const uint32_t hk = h / gqa;
+        for (uint32_t t = 0; t < nt; t++) {
+            double M = -1e30, S = 0.0;
+            std::vector<double> acc(dk, 0.0);
+            for (uint32_t r = 0; r < kv; r++) {
+                double dot = 0.0;
+                for (uint32_t e = 0; e < dk; e++) {
+                    dot += (double) q[e + t * dk + h * dk * nt] *
+                           (double) GGML_FP16_TO_FP32(kk_[e + hk * (dk * kv) + r * dk]);
+                }
+                const double mv = (double) GGML_FP16_TO_FP32(mm[r + t * kv]);
+                const double s  = dot * (double) scale + mv;
+                const double Mn = std::max(M, std::max(s, -1e30));
+                const double a  = std::exp(M - Mn);
+                const double p  = std::exp(s - Mn);
+                for (uint32_t e = 0; e < dk; e++) {
+                    acc[e] = acc[e] * a + p * (double) GGML_FP16_TO_FP32(vv[e + hk * (dk * kv) + r * dk]);
+                }
+                S = S * a + p;
+                M = Mn;
+            }
+            for (uint32_t e = 0; e < dk; e++) {
+                const double want = acc[e] * (S > 0.0 ? 1.0 / S : 0.0);
+                const double got  = (double) out[e + t * dk + h * dk * nt];
+                if (!(std::fabs(got - want) <= 1e-5 * (1.0 + std::fabs(want)))) bad++;
+                nn++;
+            }
+        }
+    }
+    R res{rc, bad, nn};
+    report(d.kernel_name, "dk=8 nt=2 nq=2 kv=6", res);
+    return res;
+}
+
+// --- h388: copy_packed_f32_sqz0probe (the shipped SQZ conv copy) ----------
+// Descriptor mirrors rung_copy_ab's packed arm (gaudi-bringup.cpp:6266-6290)
+// at the h325 shape (GAUDI_CPY_SQZPRB: C=16, S=1): the source is the dense
+// {4C} conv plane and the output the compacted {3C} one.
+static R g_packedsqz() {
+    const uint32_t c = 16, C = 16;
+    std::vector<float> src(4 * c), dst(3 * c, -999.0f);
+    for (uint32_t i = 0; i < src.size(); i++) src[i] = (float) i * 0.25f - 3.0f;
+    auto d = mk("ggml_copy_packed_f32_sqz0probe");
+    d.index_space[0] = c / 16; d.index_space[1] = 1; d.index_space[2] = 1;
+    gaudi_tensor_view a = {}, o = {};
+    a.device_addr = (uint64_t) src.data(); a.dims[0] = 4 * c - 1; a.element_size = 4; a.strides[2] = 4 * c;
+    o.device_addr = (uint64_t) dst.data(); o.dims[0] = 3 * c;     o.element_size = 4; o.strides[2] = 3 * c;
+    d.tensors[0] = a; d.tensors[1] = o;
+    d.n_inputs = 1; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t ch = 0; ch < C; ch++)
+        for (uint32_t k = 0; k < 3; k++)
+            if (fneq(dst[3 * ch + k], src[4 * ch + k])) bad++;
+    R res{rc, bad, (size_t) 3 * C};
+    report(d.kernel_name, "C=16 S=1", res);
+    return res;
+}
+
+// --- h388: gemv_q6_k_lanes (the shipped Q6_K decode body) -----------------
+// Descriptor mirrors spmu_q6k_fixture_open (gaudi-bringup.cpp:9223-9232): the
+// weight plane is {(K/16)*16, n_pad} bytes with the 256-row interleave, w_d is
+// {n_pad, K/16} f16 and x_d {K/32} f32. n_pad is the PADDED row count (the
+// real dispatch rounds to 256; a smaller pad makes the interleave's pos escape
+// the plane).
+static R g_q6k_lanes() {
+    const uint32_t k = 64, n = 4, n_pad = 256, nb = k / 32, nsb = k / 16;
+    std::vector<int8_t>   xq(k), wq((size_t) k * n_pad);
+    std::vector<float>    xd(nb), out(n, -999.0f);
+    std::vector<uint16_t> wd((size_t) n_pad * nsb);
+    for (uint32_t i = 0; i < k; i++) xq[i] = (int8_t) (((i * 7 + 11) % 61) - 30);
+    for (uint32_t b = 0; b < nb; b++) xd[b] = 0.5f + (float) (b % 5) * 0.25f;
+    auto pos_of = [](uint32_t row) {
+        const uint32_t blk = row / 256, loc = row % 256;
+        return blk * 256 + (4 * (loc & 63) + 2 * ((loc >> 7) & 1) + ((loc >> 6) & 1));
+    };
+    for (uint32_t row = 0; row < n; row++) {
+        const uint32_t pos = pos_of(row);
+        for (uint32_t sb = 0; sb < nsb; sb++) {
+            for (uint32_t kx = 0; kx < 16; kx++)
+                wq[(size_t) (sb * 16 + kx) * n_pad + pos] = (uint8_t) ((row * 3 + (sb * 16 + kx) * 5) & 63);
+            wd[(size_t) sb * n_pad + row] = GGML_FP32_TO_FP16(0.25f + (float) ((row * 13 + sb * 7) % 9) * 0.125f);
+        }
+    }
+    auto d = mk("ggml_gemv_q6_k_lanes");
+    d.index_space[0] = (n_pad + 255) / 256; d.index_space[1] = 1;
+    d.tensors[0] = tv(xq.data(), k, 1, 1);
+    d.tensors[1] = tv(xd.data(), nb, 1, 4);
+    d.tensors[2] = tv(wq.data(), n_pad * k, 0, 1);
+    d.tensors[3] = tv(wd.data(), n_pad, nsb, 2);
+    d.tensors[4] = tv(out.data(), n, 1, 4);
+    d.n_inputs = 4; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t row = 0; row < n; row++) {
+        const uint32_t pos = pos_of(row);
+        float acc = 0.0f;
+        for (uint32_t sb = 0; sb < nsb; sb++) {
+            int32_t isum = 0;
+            for (uint32_t kx = 0; kx < 16; kx++)
+                isum += ((int32_t) wq[(size_t) (sb * 16 + kx) * n_pad + pos] - 32) * (int32_t) xq[sb * 16 + kx];
+            acc += (float) isum * GGML_FP16_TO_FP32(wd[(size_t) sb * n_pad + row]) * xd[sb / 2];
+        }
+        if (fneq(out[row], acc)) bad++;
+    }
+    R res{rc, bad, n};
+    report(d.kernel_name, "K=64 n=4 n_pad=256", res);
+    return res;
+}
+
+// --- h388: gemv_f16 / gemv_bf16 (the half-precision-weight GEMV) -----------
+// Descriptor mirrors rung_gemv_perf's halfw form (gaudi-bringup.cpp:7761-7769):
+// activation {K} f32, weights {K, N} 2-byte, output {N} f32.
+static R g_gemv_w2(bool bf16) {
+    const uint32_t k = 64, n = 8;
+    std::vector<float>    x(k), out(n, -999.0f);
+    std::vector<uint16_t> w((size_t) k * n);
+    for (uint32_t i = 0; i < k; i++) x[i] = (float) ((int) (i % 11) - 5) * 0.25f;
+    for (uint32_t i = 0; i < w.size(); i++) {
+        const float v = (float) ((int) (i % 7) - 3) * 0.5f;
+        w[i] = bf16 ? ggml_fp32_to_bf16(v).bits : ggml_fp32_to_fp16(v);
+    }
+    auto d = mk(bf16 ? "ggml_gemv_bf16" : "ggml_gemv_f16");
+    d.index_space[0] = n; d.index_space[1] = 1;
+    d.tensors[0] = tv(x.data(), k, 0, 4);
+    d.tensors[1] = tv(w.data(), k, n, 2);
+    d.tensors[2] = tv(out.data(), n, 0, 4);
+    d.n_inputs = 2; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t row = 0; row < n; row++) {
+        float acc = 0.0f;
+        for (uint32_t i = 0; i < k; i++) {
+            const uint16_t hv = w[(size_t) row * k + i];
+            float          wv;
+            if (bf16) { ggml_bf16_t t; t.bits = hv; wv = GGML_BF16_TO_FP32(t); }
+            else      { wv = GGML_FP16_TO_FP32(hv); }
+            acc += x[i] * wv;
+        }
+        if (fneq(out[row], acc)) bad++;
+    }
+    R res{rc, bad, n};
+    report(d.kernel_name, "K=64 n=8", res);
+    return res;
+}
+
+// --- h388: the negative control for the five new arms ---------------------
+// GGML_GAUDI_H388_GUARD_DROP names ONE arm that is reported DROPPED instead of
+// computed, so the shell can prove the per-name check bites. Unset = every arm
+// runs; a value that is not one of the five exits 2 (never a silent skip).
+static const char * g_drop = nullptr;
+static const char * const k_drop_names[] = {
+    "ggml_flash_attn_ext_f32_chains2", "ggml_copy_packed_f32_sqz0probe",
+    "ggml_gemv_q6_k_lanes", "ggml_gemv_f16", "ggml_gemv_bf16",
+};
+static bool dropped(const char * n) {
+    if (g_drop == nullptr || g_drop[0] == '\0' || strcmp(g_drop, n) != 0) return false;
+    printf("[H354 GUARD] kernel=%s -> DROPPED\n", n);
+    return true;
+}
+
 // --- canary: an unknown name MUST warn and fail ---------------------------
 static R g_canary() {
     const uint32_t k = 8;
@@ -975,6 +1174,17 @@ static R g_canary() {
 }
 
 int main() {
+    // h388: fail-closed drop for the negative control. An unknown value is
+    // refused; an unset/empty one runs every arm.
+    g_drop = getenv("GGML_GAUDI_H388_GUARD_DROP");
+    if (g_drop != nullptr && g_drop[0] != '\0') {
+        bool known = false;
+        for (const char * n : k_drop_names) known = known || strcmp(g_drop, n) == 0;
+        if (!known) {
+            printf("[H354 GUARD] unknown H388 drop '%s' (refused)\n", g_drop);
+            return 2;
+        }
+    }
     L = ggml::gaudi::create_launcher(ggml::gaudi::launch_mode::AUTO, -1);
     if (L == nullptr) {
         printf("[H354 GUARD] create_launcher returned null\n");
@@ -996,6 +1206,13 @@ int main() {
     check(g_cast(true));
     check(g_gemv_a(false));
     check(g_gemv_a(true));
+    // h388: the five new compute proofs (campaign E). Each is droppable only
+    // through the fail-closed control above.
+    if (!dropped("ggml_flash_attn_ext_f32_chains2")) check(g_fattn_chains2());
+    if (!dropped("ggml_copy_packed_f32_sqz0probe"))  check(g_packedsqz());
+    if (!dropped("ggml_gemv_q6_k_lanes"))            check(g_q6k_lanes());
+    if (!dropped("ggml_gemv_f16"))                   check(g_gemv_w2(false));
+    if (!dropped("ggml_gemv_bf16"))                  check(g_gemv_w2(true));
     // the canary must FAIL to compute (it is the gate's negative arm)
     const R canary = g_canary();
     if (canary.rc != 0 || canary.bad == 0) {
@@ -1032,7 +1249,9 @@ H354_GUARD_EOF
                   ggml_gemv_q4_0_lanes_tok_zw4_csplit ggml_gemv_q4_0_lanes_gu ggml_gemv_q8_0_lanes_bc \
                   ggml_gemv_q8_0_lanes_gu ggml_gemv_q4_k_lanes_gu ggml_gemv_q5_k_lanes_gu \
                   ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
-                  ggml_gemv_f16a ggml_gemv_bf16a; do
+                  ggml_gemv_f16a ggml_gemv_bf16a \
+                  ggml_flash_attn_ext_f32_chains2 ggml_copy_packed_f32_sqz0probe \
+                  ggml_gemv_q6_k_lanes ggml_gemv_f16 ggml_gemv_bf16; do
             if grep -q "gaudi-mock: no CPU compute for kernel $_n" "$OUTPUT_DIR/logs/h354-stub-guard.log"; then
                 echo "h354: FAIL — the mock warned 'no CPU compute' for $_n"
                 _guard_failed=1
@@ -1054,6 +1273,61 @@ H354_GUARD_EOF
         else
             echo "h354: FAIL — the canary did not report an N/N mismatch"
             _guard_failed=1
+        fi
+        # h388: the negative control for the five new arms (campaign E). A
+        # dropped arm must stop reporting PASS and the same per-name loop must
+        # FAIL for it, while the 14 old names and the canary are untouched. The
+        # drop is fail-closed in the driver (an unknown value exits 2), so this
+        # cannot become a silent skip.
+        if [ "$_guard_rc" -eq 0 ]; then
+            echo "=== h388: negative control (drop ggml_gemv_q6_k_lanes) ==="
+            _drop_log="$OUTPUT_DIR/logs/h388-guard-drop.log"
+            env -u GGML_GAUDI_LAUNCH \
+                LD_LIBRARY_PATH="$_gaudi_libdir:$PWD/bin:$PWD/ggml/src" \
+                GGML_GAUDI_FAKE=1 GGML_GAUDI_STUB_COMPUTE=1 GGML_GAUDI_DUMP_DESC=1 \
+                GGML_GAUDI_H388_GUARD_DROP=ggml_gemv_q6_k_lanes \
+                /tmp/h354_stub_guard > "$_drop_log" 2>&1
+            _drop_rc=$?
+            cat "$_drop_log"
+            _drop_failed=0
+            if [ "$_drop_rc" -eq 2 ]; then
+                echo "h388: FAIL — the drop driver refused a known name"
+                _drop_failed=1
+            fi
+            if ! grep -q "\[H354 GUARD\] kernel=ggml_gemv_q6_k_lanes -> DROPPED" "$_drop_log"; then
+                echo "h388: FAIL — the dropped arm did not report DROPPED"
+                _drop_failed=1
+            fi
+            if grep -q "\[H354 GUARD\] kernel=ggml_gemv_q6_k_lanes .* -> PASS" "$_drop_log"; then
+                echo "h388: FAIL — the dropped arm still reported PASS (the check is vacuous)"
+                _drop_failed=1
+            fi
+            for _n in ggml_add_bcast_f32 ggml_quantize_q8_1_pack ggml_gemv_q4_0_blk128shuf \
+                      ggml_gemv_q4_0_lanes_tok_zw4_csplit ggml_gemv_q4_0_lanes_gu ggml_gemv_q8_0_lanes_bc \
+                      ggml_gemv_q8_0_lanes_gu ggml_gemv_q4_k_lanes_gu ggml_gemv_q5_k_lanes_gu \
+                      ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
+                      ggml_gemv_f16a ggml_gemv_bf16a; do
+                if ! grep -q "\[H354 GUARD\] kernel=$_n .*mismatches=0/.* -> PASS" "$_drop_log"; then
+                    echo "h388: FAIL — the drop run lost the 14-name arm $_n"
+                    _drop_failed=1
+                fi
+            done
+            for _n in ggml_flash_attn_ext_f32_chains2 ggml_copy_packed_f32_sqz0probe \
+                      ggml_gemv_f16 ggml_gemv_bf16; do
+                if ! grep -q "\[H354 GUARD\] kernel=$_n .*mismatches=0/.* -> PASS" "$_drop_log"; then
+                    echo "h388: FAIL — the drop run lost the new arm $_n (only one may drop)"
+                    _drop_failed=1
+                fi
+            done
+            if ! grep -q "no CPU compute for kernel ggml_h354_canary" "$_drop_log"; then
+                echo "h388: FAIL — the drop run lost the canary warning"
+                _drop_failed=1
+            fi
+            if [ "$_drop_failed" -ne 0 ]; then
+                echo "h388: the guard's negative control did not bite"
+                exit 1
+            fi
+            echo "h388: PASS — dropping one new arm stops its PASS line; the 14 + canary stay intact"
         fi
         # h365: copy_ab is EXEMPT from this mock guard, and the exemption is
         # exact. rung_copy_ab() opens the device (open_device_retry, 90 s of
@@ -1081,7 +1355,7 @@ H354_GUARD_EOF
             echo "h354: stub guard FAILED — see $OUTPUT_DIR/logs/h354-stub-guard.log"
             exit 1
         fi
-        echo "h354: stub guard GREEN (14 handled names compute; canary warns and fails; copy_ab exempt — device-only rung)"
+        echo "h354: stub guard GREEN (14 handled names + h388's 5 = 19 compute; canary warns and fails; copy_ab exempt — device-only rung)"
     else
         echo "h354: no libggml-gaudi.so in the build tree — stub guard skipped (backend/full build off?)"
     fi
