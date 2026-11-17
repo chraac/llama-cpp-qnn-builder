@@ -1152,6 +1152,180 @@ static R g_gemv_w2(bool bf16) {
     return res;
 }
 
+// --- h439: ggml_add_f32_tail (the D16 predicated-tail ADD) ----------------
+// The flat ADD with a predicated last group: a {N} f32, b {N} f32, o {N} f32.
+// N is not a multiple of 64 so the tail group is the one being exercised.
+static R g_add_tail() {
+    const uint32_t n = 19;
+    std::vector<float> a(n), b(n), o(n, -999.0f);
+    for (uint32_t i = 0; i < n; i++) a[i] = (float) ((int) (i % 11) - 5) * 0.25f;
+    for (uint32_t i = 0; i < n; i++) b[i] = (float) ((int) (i % 7) - 3) * 0.5f;
+    auto d = mk("ggml_add_f32_tail");
+    d.index_space[0] = (n + 63) / 64;
+    d.tensors[0] = tv(a.data(), n, 0, 4);
+    d.tensors[1] = tv(b.data(), n, 0, 4);
+    d.tensors[2] = tv(o.data(), n, 0, 4);
+    d.n_inputs = 2; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t i = 0; i < n; i++) if (fneq(o[i], a[i] + b[i])) bad++;
+    R res{rc, bad, n};
+    report(d.kernel_name, "K=19 tail", res);
+    return res;
+}
+
+// --- h439: ggml_quantize_q8_1 (the single-column activation quantizer) ----
+// x {K} f32 -> x_q {K} i8, x_d {K/32} f32. The K16 batch-column form is the
+// pack arm above; this is the plain one-column descriptor.
+static R g_quant_q8_1() {
+    const uint32_t k = 64, nb = k / 32;
+    std::vector<float> x(k);
+    for (uint32_t i = 0; i < k; i++) x[i] = std::sin((float) i * 0.61f) * 4.0f + (float) ((int) (i % 9) - 4) * 0.125f;
+    std::vector<int8_t> q(k, 0);
+    std::vector<float>  xd(nb, 0.0f);
+    auto d = mk("ggml_quantize_q8_1");
+    d.index_space[0] = (nb + 7) / 8; d.index_space[1] = 1;
+    d.tensors[0] = tv(x.data(), k, 0, 4);
+    d.tensors[1] = tv(q.data(), k, 0, 1);
+    d.tensors[2] = tv(xd.data(), nb, 0, 4);
+    d.n_inputs = 1; d.n_outputs = 2;
+    const int rc = L->launch(d);
+    std::vector<int8_t> qr(k, 0);
+    std::vector<float>  dr(nb, 0.0f);
+    size_t bad = 0;
+    for (uint32_t b = 0; b < nb; b++) {
+        float amax = 0.0f;
+        for (uint32_t i = 0; i < 32; i++) amax = std::max(amax, std::fabs(x[b * 32 + i]));
+        const float scale = amax / 63.0f;
+        const float id    = amax != 0.0f ? 1.0f / scale : 0.0f;
+        for (uint32_t i = 0; i < 32; i++) {
+            float v = x[b * 32 + i] * id;
+            v = v > 63.0f ? 63.0f : (v < -63.0f ? -63.0f : v);
+            qr[b * 32 + i] = (int8_t) roundf(v);
+        }
+        dr[b] = scale;
+    }
+    for (uint32_t i = 0; i < k; i++) if (q[i] != qr[i]) bad++;
+    for (uint32_t b = 0; b < nb; b++) if (fneq(xd[b], dr[b])) bad++;
+    R res{rc, bad, (size_t) k + nb};
+    report(d.kernel_name, "K=64 nb=2", res);
+    return res;
+}
+
+// --- h439: ggml_gemv_iq4_xs_lanes (K38) -----------------------------------
+// The MXFP4 descriptor with the kvalues_iq4nl LUT: x_q {K,1} i8, x_d {K/32,1}
+// f32, w_q {(K/2)*n_pad} nibbles, w_d {n_pad,K/32} f32, the 256-byte LUT and
+// out {n} f32.
+static R g_iq4_xs() {
+    const uint32_t k = 64, n = 4, n_pad = 256, nb = k / 32;
+    std::vector<int8_t>  xq(k), lt(256);
+    std::vector<float>   xd(nb), out(n, -999.0f);
+    std::vector<uint8_t> wq((size_t) (k / 2) * n_pad, 0), code((size_t) n * k, 0);
+    std::vector<float>   wd((size_t) n_pad * nb, 1.0f);
+    for (uint32_t i = 0; i < k; i++) xq[i] = (int8_t) (((i * 5 + 3) % 61) - 30);
+    for (uint32_t b = 0; b < nb; b++) xd[b] = 0.5f + (float) (b % 3) * 0.25f;
+    for (uint32_t i = 0; i < 256; i++) lt[i] = (int8_t) ((int) (i % 16) * 7 - 52);
+    for (uint32_t row = 0; row < n; row++)
+        for (uint32_t e = 0; e < k; e++) code[(size_t) row * k + e] = (uint8_t) ((row * 5 + e * 3 + 1) & 0x0F);
+    for (uint32_t row = 0; row < n; row++) {
+        const uint32_t blk = row / 256, loc = row % 256;
+        const uint32_t pos = blk * 256 + (4 * (loc & 63) + 2 * ((loc >> 7) & 1) + ((loc >> 6) & 1));
+        for (uint32_t b = 0; b < nb; b++)
+            for (uint32_t j = 0; j < 16; j++)
+                wq[(size_t) (b * 16 + j) * n_pad + pos] = (uint8_t) (code[(size_t) row * k + b * 32 + j] |
+                                                                     (code[(size_t) row * k + b * 32 + j + 16] << 4));
+    }
+    auto d = mk("ggml_gemv_iq4_xs_lanes");
+    d.index_space[0] = (n_pad + 255) / 256; d.index_space[1] = 1;
+    d.tensors[0] = tv(xq.data(), k, 1, 1);
+    d.tensors[1] = tv(xd.data(), nb, 1, 4);
+    d.tensors[2] = tv(wq.data(), (uint32_t) wq.size(), 0, 1);
+    d.tensors[3] = tv(wd.data(), n_pad, nb, 4);
+    d.tensors[4] = tv(lt.data(), 256, 0, 1);
+    d.tensors[5] = tv(out.data(), n, 0, 4);
+    d.n_inputs = 5; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t row = 0; row < n; row++) {
+        const uint32_t blk = row / 256, loc = row % 256;
+        const uint32_t pos = blk * 256 + (4 * (loc & 63) + 2 * ((loc >> 7) & 1) + ((loc >> 6) & 1));
+        float acc = 0.0f;
+        for (uint32_t b = 0; b < nb; b++) {
+            int32_t isum = 0;
+            for (uint32_t j = 0; j < 16; j++) {
+                const uint8_t byte = wq[(size_t) (b * 16 + j) * n_pad + pos];
+                isum += (int32_t) lt[(byte & 0x0F) & 15] * (int32_t) xq[b * 32 + j];
+                isum += (int32_t) lt[(byte >> 4) & 15] * (int32_t) xq[b * 32 + j + 16];
+            }
+            acc += (float) isum * wd[(size_t) b * n_pad + row] * xd[b];
+        }
+        if (fneq(out[row], acc)) bad++;
+    }
+    R res{rc, bad, n};
+    report(d.kernel_name, "K=64 n=4 n_pad=256", res);
+    return res;
+}
+
+// --- h439: the Q4_K / Q5_K 4-column token tiles (K36/K37) -----------------
+// The single-body affine form with a 4-column activation tile; the plane and
+// scales are build_affine's (the gu pair's), so dot_affine is the reference.
+static R g_q4k_tok4() {
+    const uint32_t k = 64, n = 4, n_tok = 4, n_pad = 256, nb = k / 32;
+    AffinePlane p = build_affine(k, n, n_pad, /*q5k*/ false, 3);
+    std::vector<int8_t> xq(k * n_tok);
+    std::vector<float>  xd(nb * n_tok), xs(nb * n_tok), o(n * n_tok, -999.0f);
+    for (uint32_t c = 0; c < n_tok; c++) {
+        for (uint32_t i = 0; i < k; i++) xq[c * k + i] = (int8_t) ((int) ((i * 3 + c) % 63) - 31);
+        for (uint32_t b = 0; b < nb; b++) { xd[c * nb + b] = 0.5f + 0.25f * (float) c; xs[c * nb + b] = 1.5f + 0.5f * (float) b; }
+    }
+    auto d = mk("ggml_gemv_q4_k_lanes_tok4");
+    d.index_space[0] = (n / 8) * (n_tok / 4); d.index_space[1] = 1;
+    d.tensors[0] = tv(xq.data(), k, n_tok, 1);
+    d.tensors[1] = tv(xd.data(), nb, n_tok, 4);
+    d.tensors[2] = tv(xs.data(), nb, n_tok, 4);
+    d.tensors[3] = tv(p.wq.data(), (uint32_t) p.wq.size(), 0, 1);
+    d.tensors[4] = tv(p.wd.data(), n_pad, nb, 2);
+    d.tensors[5] = tv(p.wm.data(), n_pad, nb, 2);
+    d.tensors[6] = tv(o.data(), n, n_tok, 4);
+    d.n_inputs = 6; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t c = 0; c < n_tok; c++)
+        for (uint32_t row = 0; row < n; row++)
+            if (fneq(o[c * n + row], dot_affine(p, xq.data() + c * k, xd.data() + c * nb, xs.data() + c * nb, k, row, false))) bad++;
+    R res{rc, bad, (size_t) n * n_tok};
+    report(d.kernel_name, "K=64 n=4 n_tok=4", res);
+    return res;
+}
+static R g_q5k_tok4() {
+    const uint32_t k = 64, n = 4, n_tok = 4, n_pad = 256, nb = k / 32;
+    AffinePlane p = build_affine(k, n, n_pad, /*q5k*/ true, 5);
+    std::vector<int8_t> xq(k * n_tok);
+    std::vector<float>  xd(nb * n_tok), xs(nb * n_tok), o(n * n_tok, -999.0f);
+    for (uint32_t c = 0; c < n_tok; c++) {
+        for (uint32_t i = 0; i < k; i++) xq[c * k + i] = (int8_t) ((int) ((i * 4 + c) % 63) - 31);
+        for (uint32_t b = 0; b < nb; b++) { xd[c * nb + b] = 0.5f + 0.25f * (float) c; xs[c * nb + b] = 1.5f + 0.5f * (float) b; }
+    }
+    auto d = mk("ggml_gemv_q5_k_lanes_tok4");
+    d.index_space[0] = (n / 8) * (n_tok / 4); d.index_space[1] = 1;
+    d.tensors[0] = tv(xq.data(), k, n_tok, 1);
+    d.tensors[1] = tv(xd.data(), nb, n_tok, 4);
+    d.tensors[2] = tv(xs.data(), nb, n_tok, 4);
+    d.tensors[3] = tv(p.wq.data(), (uint32_t) p.wq.size(), 0, 1);
+    d.tensors[4] = tv(p.wd.data(), n_pad, nb, 2);
+    d.tensors[5] = tv(p.wm.data(), n_pad, nb, 2);
+    d.tensors[6] = tv(o.data(), n, n_tok, 4);
+    d.n_inputs = 6; d.n_outputs = 1;
+    const int rc = L->launch(d);
+    size_t bad = 0;
+    for (uint32_t c = 0; c < n_tok; c++)
+        for (uint32_t row = 0; row < n; row++)
+            if (fneq(o[c * n + row], dot_affine(p, xq.data() + c * k, xd.data() + c * nb, xs.data() + c * nb, k, row, true))) bad++;
+    R res{rc, bad, (size_t) n * n_tok};
+    report(d.kernel_name, "K=64 n=4 n_tok=4", res);
+    return res;
+}
+
 // --- h388: the negative control for the five new arms ---------------------
 // GGML_GAUDI_H388_GUARD_DROP names ONE arm that is reported DROPPED instead of
 // computed, so the shell can prove the per-name check bites. Unset = every arm
@@ -1160,6 +1334,8 @@ static const char * g_drop = nullptr;
 static const char * const k_drop_names[] = {
     "ggml_flash_attn_ext_f32_chains2", "ggml_copy_packed_f32_sqz0probe",
     "ggml_gemv_q6_k_lanes", "ggml_gemv_f16", "ggml_gemv_bf16",
+    "ggml_add_f32_tail", "ggml_quantize_q8_1", "ggml_gemv_iq4_xs_lanes",
+    "ggml_gemv_q4_k_lanes_tok4", "ggml_gemv_q5_k_lanes_tok4",
 };
 static bool dropped(const char * n) {
     if (g_drop == nullptr || g_drop[0] == '\0' || strcmp(g_drop, n) != 0) return false;
@@ -1218,6 +1394,12 @@ int main() {
     check(g_cast(true));
     check(g_gemv_a(false));
     check(g_gemv_a(true));
+    // h439: the five names that had a mock arm but no fixture/check/registry.
+    check(g_add_tail());
+    check(g_quant_q8_1());
+    check(g_iq4_xs());
+    check(g_q4k_tok4());
+    check(g_q5k_tok4());
     // h388: the five new compute proofs (campaign E). Each is droppable only
     // through the fail-closed control above.
     if (!dropped("ggml_flash_attn_ext_f32_chains2")) check(g_fattn_chains2());
@@ -1263,7 +1445,9 @@ H354_GUARD_EOF
                   ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
                   ggml_gemv_f16a ggml_gemv_bf16a \
                   ggml_flash_attn_ext_f32_chains2 ggml_copy_packed_f32_sqz0probe \
-                  ggml_gemv_q6_k_lanes ggml_gemv_f16 ggml_gemv_bf16; do
+                  ggml_gemv_q6_k_lanes ggml_gemv_f16 ggml_gemv_bf16 \
+                  ggml_add_f32_tail ggml_quantize_q8_1 ggml_gemv_iq4_xs_lanes \
+                  ggml_gemv_q4_k_lanes_tok4 ggml_gemv_q5_k_lanes_tok4; do
             if grep -q "gaudi-mock: no CPU compute for kernel $_n" "$OUTPUT_DIR/logs/h354-stub-guard.log"; then
                 echo "h354: FAIL — the mock warned 'no CPU compute' for $_n"
                 _guard_failed=1
@@ -1318,7 +1502,9 @@ H354_GUARD_EOF
                       ggml_gemv_q4_0_lanes_tok_zw4_csplit ggml_gemv_q4_0_lanes_gu ggml_gemv_q8_0_lanes_bc \
                       ggml_gemv_q8_0_lanes_gu ggml_gemv_q4_k_lanes_gu ggml_gemv_q5_k_lanes_gu \
                       ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
-                      ggml_gemv_f16a ggml_gemv_bf16a; do
+                      ggml_gemv_f16a ggml_gemv_bf16a \
+                      ggml_add_f32_tail ggml_quantize_q8_1 ggml_gemv_iq4_xs_lanes \
+                      ggml_gemv_q4_k_lanes_tok4 ggml_gemv_q5_k_lanes_tok4; do
                 if ! grep -q "\[H354 GUARD\] kernel=$_n .*mismatches=0/.* -> PASS" "$_drop_log"; then
                     echo "h388: FAIL — the drop run lost the 14-name arm $_n"
                     _drop_failed=1
@@ -1335,11 +1521,28 @@ H354_GUARD_EOF
                 echo "h388: FAIL — the drop run lost the canary warning"
                 _drop_failed=1
             fi
+            # h439: the drop is fail-closed. An unknown name must exit 2, not
+            # silently skip every arm.
+            _unknown_log="$OUTPUT_DIR/logs/h439-guard-drop-unknown.log"
+            set +e
+            env -u GGML_GAUDI_LAUNCH \
+                LD_LIBRARY_PATH="$_gaudi_libdir:$PWD/bin:$PWD/ggml/src" \
+                GGML_GAUDI_FAKE=1 GGML_GAUDI_STUB_COMPUTE=1 GGML_GAUDI_DUMP_DESC=1 \
+                GGML_GAUDI_H388_GUARD_DROP=ggml_h439_no_such_kernel \
+                /tmp/h354_stub_guard > "$_unknown_log" 2>&1
+            _unknown_rc=$?
+            set -e
+            if [ "$_unknown_rc" -eq 2 ]; then
+                echo "h439: PASS — an unknown drop name is refused (exit 2)"
+            else
+                echo "h439: FAIL — an unknown drop name exited rc=$_unknown_rc (expected 2)"
+                _drop_failed=1
+            fi
             if [ "$_drop_failed" -ne 0 ]; then
                 echo "h388: the guard's negative control did not bite"
                 exit 1
             fi
-            echo "h388: PASS — dropping one new arm stops its PASS line; the 14 + canary stay intact"
+            echo "h388: PASS — dropping one new arm stops its PASS line; the other 19 + canary stay intact"
         fi
         # h365: copy_ab is EXEMPT from this mock guard, and the exemption is
         # exact. rung_copy_ab() opens the device (open_device_retry, 90 s of
@@ -1367,7 +1570,7 @@ H354_GUARD_EOF
             echo "h354: stub guard FAILED — see $OUTPUT_DIR/logs/h354-stub-guard.log"
             exit 1
         fi
-        echo "h354: stub guard GREEN (14 handled names + h388's 5 = 19 compute; canary warns and fails; copy_ab exempt — device-only rung)"
+        echo "h354: stub guard GREEN (14 handled names + h388's 5 + h439's 5 = 24 compute; canary warns and fails; copy_ab exempt — device-only rung)"
     else
         echo "h354: no libggml-gaudi.so in the build tree — stub guard skipped (backend/full build off?)"
     fi
