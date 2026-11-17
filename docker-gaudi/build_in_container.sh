@@ -285,6 +285,18 @@ if [ -f ./bin/llama-quantize ]; then
     rsync -avc ./bin/llama-quantize "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/llama-quantize" 2>/dev/null || true
 fi
+# h427: the server is the only shipped driver of the MTP/NextN speculative path
+# (tools/cli/*.cpp has no common_speculative); stage it so the card can run
+# --spec-type draft-mtp against the 27B. Not a default target. llama-server is a
+# thin exe over libllama-server-impl.so (not covered by the lib globs below), so
+# that library ships with it or the binary dies at startup.
+if [ -f ./bin/llama-server ]; then
+    rsync -avc ./bin/llama-server "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/llama-server" 2>/dev/null || true
+fi
+if ls ./bin/libllama-server-impl.so* >/dev/null 2>&1; then
+    rsync -avcL ./bin/libllama-server-impl.so* "$OUTPUT_DIR"
+fi
 # H3: the bring-up ladder ships with the artifacts (run_device.sh runs it on
 # the card host); built only when the kernels gate is on
 if [ -f ./bin/gaudi-bringup ]; then
