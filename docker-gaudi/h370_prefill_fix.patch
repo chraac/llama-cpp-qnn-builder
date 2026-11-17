@@ -1,0 +1,56 @@
+--- a/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
++++ b/ggml/src/ggml-gaudi/kernels/tests/gemv_q4_0_lanes_tok_blk128probe_gaudi2.c
+@@ -106,12 +106,10 @@
+             const int wb = wbase + b * 8192;
+             const int xw = b * 8;   // 4-byte-word index of this 32-k block
+ 
+-            // four persistent weight cursors, bumped in place (wright's form,
+-            // h307). They cost 4 VRF; one column leaves the budget for it.
+-            int5 w0 = {wb,        0, 0, 0, 0};
+-            int5 w1 = {wb + 2048, 0, 0, 0, 0};
+-            int5 w2 = {wb + 4096, 0, 0, 0, 0};
+-            int5 w3 = {wb + 6144, 0, 0, 0, 0};
++            // h370: ONE weight cursor walked 256 B per chunk; the row block
++            // is a constant addend (the shipped body's form, h307). Four live
++            // cursors cost 2 VRF and spill the four float accumulators.
++            int5 wc = {wb, 0, 0, 0, 0};
+ 
+             // The counted loop is FOUR chunks (16 k), the same row-k span as
+             // the shipped tile's 4-j loop: one chunk alone is 19 cw for 2048
+@@ -122,13 +120,13 @@
+ #pragma unroll 1
+             for (int c0 = 0; c0 < 2; ++c0)
+             {
+-#define BLK128_U4(CUR, ACC)                                                        \
+-    {                                                                              \
+-        const uchar512 u = v_convert_u4_to_u8_all_b(                               \
+-            (uchar256) v_i8_ld_tnsr_b(CUR, w_q), 0, (uchar512) {0}, 1, 0);         \
+-        CUR[0] += 256;                                                             \
+-        ACC = v_i8_mac_x2_zp_acc16_b(lo, (char256) u.v1, hi, (char256) u.v2, -8, ACC); \
+-    }
++#define BLK128_U4(OFF, ACC)                                                        \
++    {                                                                              \
++        const int5 ix = {wc[0] + (OFF), 0, 0, 0, 0};                              \
++        const uchar512 u = v_convert_u4_to_u8_all_b(                               \
++            (uchar256) v_i8_ld_tnsr_b(ix, w_q), 0, (uchar512) {0}, 1, 0);          \
++        ACC = v_i8_mac_x2_zp_acc16_b(lo, (char256) u.v1, hi, (char256) u.v2, -8, ACC); \
++    }
+                 // one 4-k chunk: one activation word, two lane-parity
+                 // shuffles, then the four row blocks' loads/converts/MACs
+ #define BLK128_CHUNK(CC)                                                           \
+@@ -137,10 +135,11 @@
+         const char256 xword = (char256) v_i32_ld_g(gen_addr(xi, x_q));             \
+         const char256 lo = v_i8_shuffle_b(xword, ia_lo, 0, undef_c256());          \
+         const char256 hi = v_i8_shuffle_b(xword, ia_hi, 0, undef_c256());          \
+-        BLK128_U4(w0, ia0)                                                         \
+-        BLK128_U4(w1, ia1)                                                         \
+-        BLK128_U4(w2, ia2)                                                         \
+-        BLK128_U4(w3, ia3)                                                         \
++        BLK128_U4(0,    ia0)                                                       \
++        BLK128_U4(2048, ia1)                                                       \
++        BLK128_U4(4096, ia2)                                                       \
++        BLK128_U4(6144, ia3)                                                       \
++        wc[0] += 256;                                                              \
+     }
+                 BLK128_CHUNK(4 * c0 + 0)
+                 BLK128_CHUNK(4 * c0 + 1)
