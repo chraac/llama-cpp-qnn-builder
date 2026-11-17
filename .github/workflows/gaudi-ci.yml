@@ -51,7 +51,16 @@ jobs:
           echo "building dev-repo ref: $_ref"
           git clone --depth 1 -b "$_ref" "$GAUDI_DEV_REPO_URL" llama.cpp
 
-      - name: Pull builder image (fallback: build it)
+      # h440: the card-free host gate set. The compile step runs it again as a
+      # pre-build preflight; this step makes the gate a named CI result and runs
+      # the checker's self-test (a planted bogus knob must exit 1), so a gate
+      # that has gone vacuous fails here instead of passing forever.
+      - name: Host gate set — probe registry + self-test
+        run: bash docker-gaudi/check_gates.sh --dev "$PWD/llama.cpp" --builder "$PWD"
+
+      # quoted: a plain YAML scalar cannot contain ": " (this line did not
+      # parse, so the whole workflow was invalid before h440's gate step)
+      - name: "Pull builder image (fallback: build it)"
         run: |
           if ! docker pull "$GAUDI_IMAGE"; then
             echo "pull failed — building the image locally (~15 min)"

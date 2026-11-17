@@ -25,6 +25,7 @@ GAUDI_BMON_WINCAP | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read
 GAUDI_CPY_C | copy_ab rung: synthetic conv-copy A/B channel count; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_ITERS | copy_ab rung: synthetic conv-copy A/B timed iterations; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_S | copy_ab rung: synthetic conv-copy A/B sequence count; ad-hoc card diagnostic, set in-container
+GAUDI_CPY_SQZPRB | copy_ab rung: one packed-arm sentinel readback at C=16/S=1 (needs GAUDI_CPY_C/S, also card-only); ad-hoc, a second submit here wedges the card
 GAUDI_EML_DMA | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_EML_OFF | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_FCYCLE_ORDER | fence_cycle rung: fence wait/order form; ad-hoc cycle measurement
@@ -58,6 +59,12 @@ GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MX_K | spmu mx stimulus shape; ad-hoc ablation
 GAUDI_MX_N | spmu mx stimulus shape; ad-hoc ablation
 GAUDI_MX_NOSCHECK | spmu mx spot-check skip; ad-hoc ablation
+GAUDI_PERROW_DRY | q4t_perrow/gemv_perrow rungs (h328/h390): comparator self-check only, no submit; ad-hoc
+GAUDI_PERROW_K | q4t_perrow/gemv_perrow rungs (h328/h390): per-row diff shape K; ad-hoc shape sweep
+GAUDI_PERROW_KERNEL | q4t_perrow/gemv_perrow rungs (h328/h390): the body under diff by name; ad-hoc
+GAUDI_PERROW_N | q4t_perrow/gemv_perrow rungs (h328/h390): per-row diff shape N; ad-hoc shape sweep
+GAUDI_PERROW_NTOK | q4t_perrow/gemv_perrow rungs (h328/h390): per-row diff token count; ad-hoc shape sweep
+GAUDI_PERROW_ROWS | q4t_perrow rung (h328): rows-per-item override; ad-hoc shape sweep
 GAUDI_POLL_ARM | poll_gate S12 arm selection; S12 closed at 4.24 us, ad-hoc re-measurement
 GAUDI_POLL_DELAY_US | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc re-measurement
 GAUDI_POLL_OUT_DRAM | poll_gate S12 arm timing; S12 closed at 4.24 us, ad-hoc re-measurement
@@ -73,6 +80,12 @@ GAUDI_QUANT_BASE_DIR | quant_probe host-side fixture directory; ad-hoc
 GAUDI_QUANT_K | quant_probe shape; ad-hoc
 GAUDI_QUANT_N | quant_probe shape; ad-hoc
 GAUDI_QUANT_NEW_DIR | quant_probe host-side fixture directory; ad-hoc
+GAUDI_RAW_DISPATCH_FENCE | raw_mme rung: optional trailing FENCE_INC_IMMEDIATE arm; ad-hoc raw-ECB control
+GAUDI_RAW_DISPATCH_STREAM | raw_mme rung: dispatch transport (stream 31 vs scal compute0); ad-hoc raw-ECB control
+GAUDI_RAW_DYN | raw_mme rung: ours vs captured 256-B vendor dynamic list; ad-hoc raw-ECB control
+GAUDI_RAW_ECB_OPCODE | raw_mme rung: static-descriptor opcode low nibble; ad-hoc raw-ECB control
+GAUDI_RAW_LISTS | raw_mme rung: ECB lists in host_shared vs the scal pool; ad-hoc raw-ECB control
+GAUDI_RAW_PROGRAM | raw_mme rung: production-shaped scheduler ring program; ad-hoc raw-ECB control (unset = today's exact bytes)
 GAUDI_S11_PRINT | s11_order diagnostic print; ad-hoc
 GAUDI_S26_DCORE | S26 fence-monitor program knobs; closed investigation, ad-hoc control arms
 GAUDI_S26_FENCE | S26 fence-monitor program knobs; closed investigation, ad-hoc control arms
@@ -107,3 +120,10 @@ GAUDI_SPMU_TRC_EN | spmu counter selection: the defaults (events 5/6/8, reg deri
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
 GAUDI_SW_K | sram_cb shape; ad-hoc
+
+# Not a probe feature knob: the kernel ELF directory. The h328 perrow rung
+# reads it to build its own ELF path (gaudi-bringup.cpp h328_elf_path). It is
+# set in-container by the probe scripts (e.g. h115_probe.sh:24), NOT forwarded:
+# a compose `${...:-}` row would set it EMPTY when unset on the host, and the
+# ops loader (gaudi-kernel-loader.cpp upload()) resolves "" to "/<name>.o".
+GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob; exported in-container by the probe scripts (empty would resolve to "/<name>.o" in the loader)

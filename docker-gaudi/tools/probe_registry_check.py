@@ -20,9 +20,25 @@ probe does not exercise every ELF), never a failure.
 
 Exit: 0 = agree, 1 = drift, 2 = the checker could not run.
 
+`--selftest` proves the check is live: it runs this same CLI against a
+throwaway copy of the inputs, where a PLANTED bogus probe read (and a planted
+stale card-only row) must each produce exit 1. The build gate
+(docker-gaudi/check_gates.sh) runs it, so a checker that has gone vacuous —
+e.g. one whose read regex stopped matching — fails the build instead of
+reporting OK forever.
+
+The two WARNs are ACCEPTED, in writing, as of h440:
+  * "N manifest kernel(s) with no probe row": the probe table is a curated
+    fixture set (48 rows against 235 ELFs); most remaining ELFs are A/B
+    ablations reached by env name, not by a body row. Warning by design
+    (module docstring, fact A).
+  * "N probe knob(s) forwarded only by gaudi-device": legacy rows that
+    predate h247. The dangerous direction (gaudi-run only) is a hard FAIL;
+    re-homing these keys is a compose-wide change outside this gate.
+
 Usage:
   python3 -I docker-gaudi/tools/probe_registry_check.py [--dev <llama.cpp>]
-      [--builder <llama-cpp-qnn-builder>]
+      [--builder <llama-cpp-qnn-builder>] [--selftest]
 """
 
 import argparse
@@ -168,6 +184,91 @@ def parse_card_only(path):
     return out
 
 
+def selftest(dev, bld):
+    """Plant a bogus knob in a throwaway copy of the inputs and prove exit 1.
+
+    The baseline copy (unplanted) must exit 0; the planted copy must exit 1 and
+    name the plant. Runs the real CLI in a subprocess so the gate exercises the
+    same entry point CI does.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    files = [
+        ("dev", os.path.join("ggml", "src", "ggml-gaudi", "tests", "probe_bodies.def")),
+        ("dev", os.path.join("ggml", "src", "ggml-gaudi", "tests", "gaudi-bringup.cpp")),
+        ("dev", os.path.join("ggml", "src", "ggml-gaudi", "kernels", "elf_manifest.cmake")),
+        ("bld", os.path.join("docker-gaudi", "docker-compose-run.yml")),
+        ("bld", os.path.join("docker-gaudi", "tools", "probe_registry_card_only.def")),
+    ]
+    src = {"dev": dev, "bld": bld}
+    script = os.path.abspath(__file__)
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="probe_registry_selftest_") as tmp:
+        tdev, tbld = os.path.join(tmp, "dev"), os.path.join(tmp, "bld")
+        try:
+            for side, rel in files:
+                dst = os.path.join(tdev if side == "dev" else tbld, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(src[side], rel), dst)
+        except OSError as e:
+            print("probe_registry_check --selftest: setup: %s" % e)
+            return 2
+
+        probe = os.path.join(tdev, "ggml", "src", "ggml-gaudi", "tests",
+                             "gaudi-bringup.cpp")
+        card = os.path.join(tbld, "docker-gaudi", "tools",
+                            "probe_registry_card_only.def")
+
+        def run():
+            p = subprocess.run([sys.executable, script, "--dev", tdev,
+                                "--builder", tbld],
+                               capture_output=True, text=True)
+            return p.returncode, p.stdout + p.stderr
+
+        code, out = run()
+        if code != 0:
+            failures.append("baseline copy exited %d (expected 0)" % code)
+        else:
+            print("  OK      selftest baseline copy exits 0")
+
+        # plant 1: a probe read nothing forwards and nothing classifies
+        original = open(probe, encoding="utf-8").read()
+        with open(probe, "a", encoding="utf-8") as f:
+            f.write('\nstatic const char * _selftest_knob = '
+                    'getenv("GAUDI_SELFTEST_BOGUS");\n')
+        code, out = run()
+        if code != 1 or "GAUDI_SELFTEST_BOGUS" not in out:
+            failures.append("planted bogus probe read: exit %d (expected 1 "
+                            "naming GAUDI_SELFTEST_BOGUS)" % code)
+        else:
+            print("  OK      planted bogus probe read exits 1")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write(original)
+
+        # plant 2: a card-only row nothing reads (the stale-entry direction)
+        original = open(card, encoding="utf-8").read()
+        with open(card, "a", encoding="utf-8") as f:
+            f.write("\nGAUDI_SELFTEST_STALE | planted stale card-only row\n")
+        code, out = run()
+        if code != 1 or "GAUDI_SELFTEST_STALE" not in out:
+            failures.append("planted stale card-only row: exit %d (expected 1 "
+                            "naming GAUDI_SELFTEST_STALE)" % code)
+        else:
+            print("  OK      planted stale card-only row exits 1")
+        with open(card, "w", encoding="utf-8") as f:
+            f.write(original)
+
+    if failures:
+        for f in failures:
+            print("  FAIL    %s" % f)
+        print("\nSELFTEST FAIL: the registry check no longer catches planted drift")
+        return 1
+    print("\nSELFTEST OK: planted drift is caught in both directions")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__)
     here = os.path.dirname(os.path.abspath(__file__))
@@ -176,10 +277,14 @@ def main(argv):
         "LLAMA_CPP_REPO", os.path.join(os.path.dirname(builder), "llama.cpp"))
     ap.add_argument("--dev", default=dev_default)
     ap.add_argument("--builder", default=builder)
+    ap.add_argument("--selftest", action="store_true",
+                    help="plant a bogus knob in a copy and require exit 1")
     a = ap.parse_args(argv)
 
     dev = os.path.abspath(a.dev)
     bld = os.path.abspath(a.builder)
+    if a.selftest:
+        return selftest(dev, bld)
     reg_path = os.path.join(dev, "ggml", "src", "ggml-gaudi", "tests",
                             "probe_bodies.def")
     probe_path = os.path.join(dev, "ggml", "src", "ggml-gaudi", "tests",

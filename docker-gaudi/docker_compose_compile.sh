@@ -24,6 +24,9 @@
 #                     options; green sims + the DISABLED_ overrun case must
 #                     abort). Defaults output to ../build_gaudi_asan so the
 #                     card build is never overwritten.
+#   --skip-gates      h440: skip the host gate set (check_gates.sh). The gate
+#                     runs by default for a ggml-gaudi build and fails the
+#                     build BEFORE the container starts.
 
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 _llama_cpp_repo_dir="$_script_dir/../../llama.cpp"
@@ -39,6 +42,7 @@ _build_targets='test-backend-ops llama-cli llama-bench'
 _build_options='-DLLAMA_CURL=off -DLLAMA_BUILD_WEBUI=off'
 _run_backend_tests=0
 _asan_sims=0
+_run_gates=1
 _output_set=0
 
 # Parse command-line arguments
@@ -93,6 +97,10 @@ while (("$#")); do
             _asan_sims=1
             shift
         ;;
+        --skip-gates)
+            _run_gates=0
+            shift
+        ;;
         *) # preserve positional arguments
             echo "Invalid option $1"
             exit 1
@@ -131,6 +139,23 @@ echo "enable_ggml_gaudi: $_enable_ggml_gaudi"
 echo "cmake_options: $_build_options"
 echo "gaudi_image: $_gaudi_image"
 echo "------------------------------------------------------------"
+
+# h440: the card-free host gate set runs BEFORE the container, so a drifted
+# probe registry / manifest / compose-forwarding surface fails the build here
+# instead of producing a build that looks green. It also runs the checker's
+# self-test (a planted bogus knob must exit 1), so a vacuous gate cannot pass.
+# Skipped for a --no-gaudi build or a tree without the gaudi probe registry.
+if [ "$_run_gates" -eq 1 ] && [ "$_enable_ggml_gaudi" -eq 1 ]; then
+    if [ -f "$_llama_cpp_repo_dir/ggml/src/ggml-gaudi/tests/probe_bodies.def" ]; then
+        if ! bash "$_script_dir/check_gates.sh" --dev "$_llama_cpp_repo_dir" \
+                --builder "$_script_dir/.."; then
+            echo "gate set failed (see above) — build not started; pass --skip-gates to bypass"
+            exit 1
+        fi
+    else
+        echo "gate set: no ggml-gaudi probe registry in $_llama_cpp_repo_dir (skipped)"
+    fi
+fi
 
 _start_time=$(date +%s)
 

@@ -25,9 +25,13 @@ services:
       GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
       # h89: V+K as one GEMV launch (reuses the shipped q8_0 pair kernel)
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
-      # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
+      # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu1p/gu2/gu4 are the A/Bs).
+      # h440: anything else is refused to the shipped pair — the fused gate+up
+      # descriptor is 6-in/2-out and a single-slot body would leave "gate" stale
+      # (ggml/src/ggml-gaudi/gaudi-d4-kernel-name.h).
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
-      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B)
+      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B;
+      # other names refused — same pair contract as the q4 seam above).
       GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
@@ -223,9 +227,13 @@ services:
       GGML_GAUDI_D4_Q4_CHECK: ${GGML_GAUDI_D4_Q4_CHECK:-}
       # h89: V+K as one GEMV launch (reuses the shipped q8_0 pair kernel)
       GGML_GAUDI_D4_VK: ${GGML_GAUDI_D4_VK:-}
-      # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu4/gu2 are the A/Bs)
+      # h35: picks the Q4_0 pair ELF (gu shipped; guw/gu1p/gu2/gu4 are the A/Bs).
+      # h440: anything else is refused to the shipped pair — the fused gate+up
+      # descriptor is 6-in/2-out and a single-slot body would leave "gate" stale
+      # (ggml/src/ggml-gaudi/gaudi-d4-kernel-name.h).
       GGML_GAUDI_D4_Q4_KERNEL: ${GGML_GAUDI_D4_Q4_KERNEL:-}
-      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B)
+      # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B;
+      # other names refused — same pair contract as the q4 seam above).
       GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
