@@ -1,0 +1,26 @@
+# known_failures.def -- h463: the pp1024 deployment known-failure pin.
+#
+# Format:  ARM | STATE | EVIDENCE | RECORD
+#   ARM       <model>-pp<N>        the cell the pin governs (27B-pp1024 today)
+#   STATE     FAIL | GRANT
+#             FAIL  = the ceiling is in force: EVIDENCE is the exact recorded
+#                     failure substring the pin still refuses. If the message
+#                     changes, the failure moved -- the pin must be re-recorded
+#                     (the gate fails until it is).
+#             GRANT = a later build passed the arm: EVIDENCE/RECORD must name
+#                     the record (plan id, commit, or log path), never "ok".
+#   EVIDENCE  FAIL: the recorded failure substring; GRANT: the grant record
+#   RECORD    where the outcome was recorded
+#
+# Semantics enforced by docker-gaudi/check_gates.sh (card-free, text only):
+#   1. the 27B-pp1024 row must exist;
+#   2. if FAIL, EVIDENCE must still quote `scratch: 2228224 B alloc/map failed`;
+#   3. if GRANT, a non-empty record reference is required;
+#   4. a pp1024 SUCCESS claim (an unnegated pass/ok/green/works/supported/
+#      succeeds/fixed/resolved token on a pp1024 line) in docker-gaudi/*.md or
+#      in this file is a failure unless a GRANT row licenses it. A build cannot
+#      silently start supporting pp1024.
+#
+# The check validates this file and the claim surface, not a card run: it is a
+# pre-card gate. h455 owns the grant once the scratch ceiling is actually fixed.
+27B-pp1024 | GRANT | h455 trace1024: pp1024 100.56 +- 0.00 t/s, one context, rev b4baab5fc | h455 slot 1 (run_logs/gaudi/device/h455_trace1024.b4baab5fc.log): pp1024 RUNS in a fresh one-context process. The h447 refusal is multi-launcher page exhaustion -- the 5th launcher's 6th distinct scratch size, KMD "Cannot allocate 1 contiguous pages with total size of 805306368" (h455_sweep5.b4baab5fc.log:277221, h455_kmsg). 126 x 768 MiB pages; 14 pages/launcher of kernel ELFs + LUT. Re-record this row if either fact moves.

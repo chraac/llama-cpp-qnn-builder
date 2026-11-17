@@ -12,6 +12,15 @@ This script ties that registry to the two facts it can drift from:
      `${VAR:-}` row in BOTH run services of `docker-compose-run.yml`
      (`gaudi-run` and `gaudi-device`), or is listed in
      `tools/probe_registry_card_only.def` with a reason.
+  C. every `GGML_GAUDI_*` / `GAUDI_*` (and the band instrument's `BAND_*`) name
+     a ROUND probe driver names (`docker-gaudi/h4[5-6][0-9]_probe.sh`, and
+     `docker-gaudi/tools/band.sh` once h461 lands) obeys the same
+     forwarding/card-only rule. h463 added this because the round's drivers set
+     knobs the dev probe never touches; a knob added to a driver and not to the
+     compose allowlist is silently dropped by `--env` on the card.
+  D. when the band instrument exists, `tools/band.sh` and `tools/band_bar.def`
+     exist together and every bar row is `NAME | numeric value | reason`.
+     Absent (h461 not run yet) is not an error; half-present is.
 
 A lexical GAUDI_* hit is not a read (h231's caveat): only `getenv`/`env_*`
 call sites count, and the constructible `GAUDI_SPMU_EV%u` family is expanded
@@ -21,8 +30,9 @@ probe does not exercise every ELF), never a failure.
 Exit: 0 = agree, 1 = drift, 2 = the checker could not run.
 
 `--selftest` proves the check is live: it runs this same CLI against a
-throwaway copy of the inputs, where a PLANTED bogus probe read (and a planted
-stale card-only row) must each produce exit 1. The build gate
+throwaway copy of the inputs, where a PLANTED bogus probe read, a planted stale
+card-only row, a planted round-driver knob nothing forwards, and a band script
+without its bar file must each produce exit 1. The build gate
 (docker-gaudi/check_gates.sh) runs it, so a checker that has gone vacuous —
 e.g. one whose read regex stopped matching — fails the build instead of
 reporting OK forever.
@@ -42,6 +52,7 @@ Usage:
 """
 
 import argparse
+import glob
 import os
 import re
 import sys
@@ -70,6 +81,16 @@ BODY_RE = re.compile(
     r"(\d+)\s*,\s*(\d+)\s*\)")
 KNOB_RE = re.compile(
     r"^\s*PROBE_KNOB\(\s*([A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*\)")
+
+# Round probe drivers (h463). The four-digit h4[5-6]N form excludes the old
+# two-digit h45/h46 session scripts; the band tool is added when h461 lands.
+# BAND_* is included because the band instrument's path knobs are read from the
+# environment the same way (and were silently dropped before h463's rows).
+BUILDER_PROBE_GLOBS = ("h4[5-6][0-9]_probe.sh",)
+BUILDER_BAND_SCRIPT = os.path.join("tools", "band.sh")
+BUILDER_BAND_DEF = os.path.join("tools", "band_bar.def")
+ROUND_KNOB_RE = re.compile(
+    r"\b(GGML_GAUDI_[A-Z0-9_]+|GAUDI_[A-Z0-9_]+|BAND_[A-Z0-9_]+)\b")
 
 
 class CheckError(Exception):
@@ -184,6 +205,68 @@ def parse_card_only(path):
     return out
 
 
+def builder_probe_files(bld):
+    """The round's probe drivers plus the band tool when it exists."""
+    d = os.path.join(bld, "docker-gaudi")
+    files = []
+    for pat in BUILDER_PROBE_GLOBS:
+        files.extend(glob.glob(os.path.join(d, pat)))
+    band = os.path.join(d, BUILDER_BAND_SCRIPT)
+    if os.path.isfile(band):
+        files.append(band)
+    return sorted(set(files))
+
+
+def shell_knobs(path):
+    """Every GAUDI name a shell probe names (comment lines are not reads)."""
+    keep = [ln for ln in read(path).splitlines()
+            if not ln.lstrip().startswith("#")]
+    return set(ROUND_KNOB_RE.findall("\n".join(keep)))
+
+
+def parse_band_def(path):
+    """band_bar.def: one bar row per cell.
+
+    Two accepted forms, both ending in a reason/reference:
+      NAME | value | reason
+      cell | within_sd_pct | between_delta_pct | min_delta_pct | rev | timestamp
+    (the h461 instrument writes the six-field form; `min_delta_pct` is the bar)
+    """
+    rows = {}
+    for ln in read(path).splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        fields = [f.strip() for f in s.split("|")]
+        if len(fields) == 3:
+            name, value = fields[0], fields[1]
+            tail_ok = bool(fields[2])
+        elif len(fields) == 6:
+            name, value = fields[0], fields[3]
+            for extra in (fields[1], fields[2], fields[3]):
+                try:
+                    float(extra.rstrip("%"))
+                except ValueError:
+                    raise CheckError("band_bar: row %r has a non-numeric value"
+                                     % s)
+            tail_ok = bool(fields[4]) and bool(fields[5])
+        else:
+            raise CheckError("band_bar: row %r is neither 'NAME | value | "
+                             "reason' nor the six-field bar form" % s)
+        try:
+            bar = float(value.rstrip("%"))
+        except ValueError:
+            raise CheckError("band_bar: row %r has a non-numeric value" % s)
+        if not name or not tail_ok:
+            raise CheckError("band_bar: row %r has no name or no record" % s)
+        if bar <= 0.0:
+            raise CheckError("band_bar: row %r has a non-positive bar" % s)
+        rows[name] = bar
+    if not rows:
+        raise CheckError("band_bar: no bar rows in %s" % path)
+    return rows
+
+
 def selftest(dev, bld):
     """Plant a bogus knob in a throwaway copy of the inputs and prove exit 1.
 
@@ -260,12 +343,42 @@ def selftest(dev, bld):
         with open(card, "w", encoding="utf-8") as f:
             f.write(original)
 
+        # plant 3: a round probe driver names a knob nothing forwards
+        round_probe = os.path.join(tbld, "docker-gaudi", "h455_probe.sh")
+        with open(round_probe, "w", encoding="utf-8") as f:
+            f.write('#!/bin/bash\n: "${GGML_GAUDI_SELFTEST_ROUND_BOGUS:-}"\n')
+        code, out = run()
+        if code != 1 or "GAUDI_SELFTEST_ROUND_BOGUS" not in out:
+            failures.append("planted round-driver knob read: exit %d (expected "
+                            "1 naming GAUDI_SELFTEST_ROUND_BOGUS)" % code)
+        else:
+            print("  OK      planted round-driver knob read exits 1")
+        os.remove(round_probe)
+
+        # plant 4: the band script without its bar file
+        band = os.path.join(tbld, "docker-gaudi", "tools", "band.sh")
+        with open(band, "w", encoding="utf-8") as f:
+            f.write("#!/bin/bash\n")
+        code, out = run()
+        if code != 1 or "band_bar.def" not in out:
+            failures.append("band script without band_bar.def: exit %d "
+                            "(expected 1 naming band_bar.def)" % code)
+        else:
+            print("  OK      band script without its bar file exits 1")
+        os.remove(band)
+
+        code, out = run()
+        if code != 0:
+            failures.append("restored copy exited %d (expected 0)" % code)
+        else:
+            print("  OK      restored copy exits 0")
+
     if failures:
         for f in failures:
             print("  FAIL    %s" % f)
         print("\nSELFTEST FAIL: the registry check no longer catches planted drift")
         return 1
-    print("\nSELFTEST OK: planted drift is caught in both directions")
+    print("\nSELFTEST OK: planted drift is caught in every direction")
     return 0
 
 
@@ -302,12 +415,36 @@ def main(argv):
         reads = probe_reads(probe_path)
         services = parse_compose(compose_path)
         card_only = parse_card_only(card_path)
+        round_files = builder_probe_files(bld)
+        round_reads = set()
+        for p in round_files:
+            round_reads |= shell_knobs(p)
     except CheckError as e:
         print("probe_registry_check: %s" % e)
         return 2
     except OSError as e:
         print("probe_registry_check: %s" % e)
         return 2
+
+    # D. the band instrument: both halves or neither, and a parseable bar file
+    band_dir = os.path.join(bld, "docker-gaudi")
+    band_script = os.path.join(band_dir, BUILDER_BAND_SCRIPT)
+    band_def = os.path.join(band_dir, BUILDER_BAND_DEF)
+    has_script = os.path.isfile(band_script)
+    has_def = os.path.isfile(band_def)
+    band_cells = {}
+    if has_script != has_def:
+        errors.append("band: %s exists without %s (the instrument cannot "
+                      "calibrate from a bar file it does not have)"
+                      % ("tools/band.sh" if has_script else "tools/band_bar.def",
+                         "tools/band_bar.def" if has_script else "tools/band.sh"))
+    elif has_def:
+        try:
+            band_cells = parse_band_def(band_def)
+        except CheckError as e:
+            errors.append(str(e))
+
+    all_reads = reads | round_reads
 
     # registry self-checks
     for b in bodies:
@@ -350,16 +487,16 @@ def main(argv):
     # forwarded there before h247 and are not this check's to re-home).
     fwd_any = services["gaudi-run"] | services["gaudi-device"]
     both = services["gaudi-run"] & services["gaudi-device"]
-    for n in sorted((services["gaudi-run"] - services["gaudi-device"]) & reads):
+    for n in sorted((services["gaudi-run"] - services["gaudi-device"]) & all_reads):
         errors.append("probe knob %s is forwarded by gaudi-run but not by "
                       "gaudi-device (the card --env drops it)" % n)
-    dev_only = sorted((services["gaudi-device"] - services["gaudi-run"]) & reads)
+    dev_only = sorted((services["gaudi-device"] - services["gaudi-run"]) & all_reads)
     if dev_only:
         warns.append("%d probe knob(s) forwarded only by gaudi-device (legacy; "
                      "the two run services are not fully in agreement): %s"
                      % (len(dev_only), ", ".join(dev_only[:6])
                         + (" ..." if len(dev_only) > 6 else "")))
-    for n in sorted(reads):
+    for n in sorted(all_reads):
         if n in fwd_any:
             if n in card_only:
                 errors.append("%s is forwarded by a run service but also "
@@ -369,7 +506,7 @@ def main(argv):
             continue
         errors.append("probe-read knob %s is neither forwarded by a run "
                       "service nor listed in probe_registry_card_only.def" % n)
-    for n in sorted(set(card_only) - reads):
+    for n in sorted(set(card_only) - all_reads):
         errors.append("card-only entry %s is never read by the probe (stale)" % n)
 
     # D. the split-1 attribute is actually declared on the q8 probe knob
@@ -392,12 +529,18 @@ def main(argv):
     print("compose    %s -- gaudi-run %d keys / gaudi-device %d keys"
           % (compose_path, len(services["gaudi-run"]),
              len(services["gaudi-device"])))
+    print("builder    %s -- %d round probe script(s), %d env knob(s)"
+          % (os.path.join(bld, "docker-gaudi"), len(round_files),
+             len(round_reads)))
+    if band_cells:
+        print("band       %s -- %d cell bar(s) parsed"
+              % (band_def, len(band_cells)))
     print("  OK      table rows resolve to manifest ELFs       %d rows"
           % len(bodies))
     print("  OK      probe reads forwarded by a run service    %d forwarded "
-          "(%d in both)" % (len(reads & fwd_any), len(reads & both)))
+          "(%d in both)" % (len(all_reads & fwd_any), len(all_reads & both)))
     print("  OK      probe reads classified card-only          %d classified"
-          % len(reads & set(card_only)))
+          % len(all_reads & set(card_only)))
     for w in warns:
         print("  WARN    %s" % w)
     if errors:

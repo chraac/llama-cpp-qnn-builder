@@ -1,0 +1,27 @@
+# band_bar.def -- the per-cell minimum measurable delta at 95 % (h461).
+#
+# Seeded from the h447 record at rev b4baab5fc (the two-container measurement
+# recorded in run_logs/gaudi/device/h447_band*.b4baab5fc.log). The pass-a logs
+# are the only pass in this tree; the between-container deltas below are the
+# published h447 numbers, and a bar that cannot be re-derived from pass a alone
+# carries the record's stated class minimum (noted per row). A fresh
+#   docker-gaudi/tools/band.sh sum
+# from both container passes REPLACES this table wholesale.
+#
+# Consumed by claim probes:
+#   docker-gaudi/tools/band.sh --check <cell> <delta>
+#   exit 0 = at/above the bar, 1 = below it, 2 = no bar / rev mismatch.
+#
+# within_sd_pct is the relative `+-` from the N=5 repeats inside one container
+# (llama-bench's spread of repeats, not the sd of a mean). The instrument uses
+# the larger of the two passes; here only pass a is available.
+# min_delta_pct = max(2 x within_sd_pct, |between_delta_pct|), rounded UP to
+# the next 0.1. Rounding up is deliberate: a bar too tight is worse than one
+# too loose. 27b-tg16 carries the record's 3.3 % decode minimum (pass a alone
+# gives 2.70 %, so the published bar is the conservative one).
+#
+# cell | within_sd_pct | between_delta_pct | min_delta_pct | rev | timestamp
+27b-pp32 | 0.73 | +2.25 | 2.30 | b4baab5fc | 2026-11-17T15:53:34Z
+27b-tg16 | 1.35 | -0.90 | 3.30 | b4baab5fc | 2026-11-17T15:53:34Z
+1b-tg16 | 0.24 | -0.23 | 0.50 | b4baab5fc | 2026-11-17T15:53:39Z
+3b-pp32 | 0.93 | +0.56 | 1.90 | b4baab5fc | 2026-11-17T15:53:48Z

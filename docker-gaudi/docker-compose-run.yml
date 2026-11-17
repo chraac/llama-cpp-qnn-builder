@@ -109,6 +109,17 @@ services:
       GGML_GAUDI_BOUNCE: ${GGML_GAUDI_BOUNCE:-}
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
       GGML_GAUDI_SO_PER_PART: ${GGML_GAUDI_SO_PER_PART:-}
+      # h463: the round's probe knobs, mirrored here so gaudi-run and
+      # gaudi-device agree. h455/h460 read BATCH_TRACE and the per-op scratch
+      # epoch, h455 reads the TPC/decode part caps, and the h445/h447 drivers
+      # set PROFILE/LAUNCH_TIMING. Every reader treats an empty value as OFF
+      # (`env_on` / `v && v[0]`), so these rows are behaviour-neutral here.
+      GGML_GAUDI_BATCH_TRACE: ${GGML_GAUDI_BATCH_TRACE:-}
+      GGML_GAUDI_BATCH_SCRATCH_EPOCH: ${GGML_GAUDI_BATCH_SCRATCH_EPOCH:-}
+      GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
+      GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
+      GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
+      GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
       # h231: card-experiment / diagnostic seams. Every env knob the backend
       # reads is either forwarded here or classified in
       # kernels/elf_manifest.cmake (ENV_UNFORWARDED_OK). Empty is the shipped
@@ -172,6 +183,12 @@ services:
       GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
       GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
       GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
+      # h463/h461: the band instrument's paths. tools/band.sh reads these from
+      # its environment; empty falls through to the script's own defaults, so
+      # the rows are behaviour-neutral here and --env BAND_BAR reaches the card.
+      BAND_BUILD_DIR: ${BAND_BUILD_DIR:-}
+      BAND_LOG_DIR: ${BAND_LOG_DIR:-}
+      BAND_BAR: ${BAND_BAR:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
@@ -664,6 +681,12 @@ services:
       GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
       GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
       GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
+      # h463/h461: the band instrument's paths. tools/band.sh reads these from
+      # its environment; empty falls through to the script's own defaults, so
+      # the rows are behaviour-neutral here and --env BAND_BAR reaches the card.
+      BAND_BUILD_DIR: ${BAND_BUILD_DIR:-}
+      BAND_LOG_DIR: ${BAND_LOG_DIR:-}
+      BAND_BAR: ${BAND_BAR:-}
     volumes:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
