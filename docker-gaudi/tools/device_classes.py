@@ -65,10 +65,19 @@ Options:
   --anchor-device F   anchor 1 target ms/token (default 65.04)
   --anchor-mulmat F   anchor 2 target ms/token (default 14.307)
   --anchor-prefill F  prefill anchor ms/token (default 6.27)
+  --residual          decompose the `not attributed` bucket (h492).  It checks
+                      first whether the block us are device us at all (batch
+                      carrier: dev column 0 -> the subtrahend is host enqueue),
+                      then reports the device token's own anatomy separately.
+                      Exits 3 when > 50 % of the bucket is not recoverable --
+                      the pre-registered fallback (one bucket, no body).
+  --ref-token-ms F    reference clean token for the residual % column (112.23)
   --json              also print the table as JSON
 
-Exit: 0 = all measurable anchors within 5 %, 2 = an anchor missed,
-      1 = the input could not be windowed (no decode phase / no token cadence).
+Exit: 0 = all measurable anchors within 5 % (and, with --residual, the bucket
+      decomposes), 2 = an anchor missed, 3 = the residual bucket does not
+      decompose (> 50 % unrecoverable), 1 = the input could not be windowed
+      (no decode phase / no token cadence).
 """
 
 import argparse
@@ -112,9 +121,9 @@ def load_csv(path):
 
 
 def parse_log(path):
-    """-> dict with blocks, dumps, rev, eval_runs, model, tests, timing summary."""
-    out = {"blocks": [], "dumps": [], "rev": None, "eval_runs": None,
-           "model": None, "tests": [], "summary": []}
+    """-> dict with blocks, block_totals, dumps, rev, eval_runs, model, tests, summary."""
+    out = {"blocks": [], "block_totals": [], "dumps": [], "rev": None,
+           "eval_runs": None, "model": None, "tests": [], "summary": []}
     cur = None
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
@@ -132,7 +141,12 @@ def parse_log(path):
                 continue
             m = TIMING_TOTAL_RE.match(s)
             if m:
-                # total_us, device_us, host_us close the block
+                # total_us, device_us, host_us close the block.  `device` is 0
+                # on the batch carrier (the device work happens at the pass
+                # flush), so `total` is then the HOST enqueue time -- the
+                # residual report keys off this rather than assuming.
+                out["block_totals"].append(
+                    (float(m.group(1)), float(m.group(2)), float(m.group(3))))
                 cur = None
                 continue
         if s.startswith("[gaudi-timing]"):
@@ -222,6 +236,161 @@ def pct(part, whole):
     return 100.0 * part / whole if whole > 0 else 0.0
 
 
+def residual_report(rows, log, graphs, passes, starts, win_lo, win_hi, nwin,
+                    dev_tok_us, attr_tok_us, ref_us):
+    """Decompose the "not attributed" bucket (h492).
+
+    The bucket is defined by the instrument as
+
+        device token (sum of `pass` spans)  -  attributed `Gaudi Timings:` us
+
+    and it is only a DEVICE-time residual when those block us are device us.
+    On the batch carrier the perf logger's device column is 0 (the device work
+    happens at the pass flush), so the printed `total` is the HOST enqueue time
+    and the subtraction mixes domains.  This report measures that first, then
+    refuses to distribute the bucket; it reports the device token's own anatomy
+    separately, clearly labelled as NOT a decomposition of the bucket.
+
+    `attr_tok_us` is the instrument's own attributed total for the window (the
+    `Gaudi Timings:` op-line sum when the log has blocks, the exact single-op
+    split sum when it does not), so the bucket here is the same quantity the
+    per-op table prints.
+
+    Returns (unrecoverable_us, verdict_code) with verdict_code 3 when more than
+    50 % of the bucket is not recoverable -- the h492 pre-registered fallback.
+    """
+    bt = log["block_totals"]
+    n_tot = len(bt)
+    n_dev = sum(1 for t in bt if t[1] > 0.0)
+    attr_us = attr_tok_us * nwin
+    unjoined_us = sum(t[0] for t in bt[min(len(bt), len(graphs)):])
+
+    # time join: a block carries no timestamp, so the only join is by graph
+    # index.  Check whether the paired pass span lies inside the graph span,
+    # and how much of the device token the two spans actually share.
+    overlap = 0.0
+    psum = 0.0
+    inside = 0
+    npair = 0
+    deferred = 0.0
+    for p in passes:
+        gi = graph_index(starts, p[2])
+        if gi < win_lo or gi >= win_hi:
+            continue
+        g = graphs[gi]
+        p0, p1 = p[2], p[2] + p[3]
+        g0, g1 = g[2], g[2] + g[3]
+        npair += 1
+        psum += p[3]
+        overlap += max(0.0, min(p1, g1) - max(p0, g0))
+        deferred += max(0.0, p1 - g1)
+        if p0 >= g0 - 0.05 and p1 <= g1 + 0.05:
+            inside += 1
+
+    # nested CS waits inside the windowed passes (the batch flush/wait marker)
+    api = sorted((r for r in rows if r[0] == "api" and r[1] == "hlthunk_wait_for_cs"),
+                 key=lambda r: r[2])
+    at = [r[2] for r in api]
+    wait_us = 0.0
+    n_wait = 0
+    for p in passes:
+        gi = graph_index(starts, p[2])
+        if gi < win_lo or gi >= win_hi:
+            continue
+        p0, p1 = p[2], p[2] + p[3]
+        i0 = bisect.bisect_left(at, p0 - 20.0)
+        for r in api[i0:]:
+            if r[2] > p1 + 20.0:
+                break
+            a, b = max(p0, r[2]), min(p1, r[2] + r[3])
+            if b > a:
+                wait_us += b - a
+                n_wait += 1
+
+    # a pass whose start is in one token and whose end is past that token's
+    # last graph end -- the cross-window (unclosed) class
+    cross_us = 0.0
+    n_cross = 0
+    s = (win_hi - win_lo) // nwin if nwin else 0
+    for t in range(nwin):
+        a = win_lo + t * s
+        b = a + s
+        if b > len(graphs):
+            break
+        gend = graphs[b - 1][2] + graphs[b - 1][3]
+        for p in passes:
+            gi = graph_index(starts, p[2])
+            if gi < a or gi >= b:
+                continue
+            if p[2] + p[3] > gend + 0.05:
+                cross_us += p[2] + p[3] - gend
+                n_cross += 1
+
+    bucket = dev_tok_us - attr_tok_us
+    if n_tot == 0:
+        recoverable = 0.0                 # no per-op device marker for a multi-op split
+        why = "multi-op splits carry no per-op device marker"
+    elif n_dev == 0:
+        recoverable = 0.0                 # subtrahend is host; no device sub-marker at all
+        why = "the subtrahend is host enqueue time"
+    else:
+        # per-op carrier: the bucket is pass overhead outside the op CSs, and
+        # the nested waits are the only marker that bounds it
+        recoverable = min(max(0.0, bucket), wait_us / nwin)
+        why = "pass overhead, bounded by the nested waits"
+    unrecoverable = max(0.0, bucket - recoverable)
+
+    print()
+    print(f"residual (--residual; ref token {ref_us / 1000.0:.3f} ms)")
+    if n_tot == 0:
+        print("  carrier          this log has no `Gaudi Timings:` blocks -> no join at all")
+    elif n_dev == 0:
+        print(f"  carrier          BATCH=1: {n_dev}/{n_tot} blocks report device us; every `total` "
+              f"is the HOST enqueue time")
+        print("                   (the same instrument attributes 99.0 % on a per-op carrier, "
+              "BATCH=0; coverage")
+        print("                    measures the carrier, not the device decomposition)")
+    else:
+        print(f"  carrier          {n_dev}/{n_tot} blocks report device us (per-op carrier or mixed)")
+    if n_tot == 0:
+        print(f"  join index       no blocks to pair; the attribution is the {attr_tok_us:.0f} us/token "
+              f"exact single-op split sum")
+    else:
+        print(f"  join index       {min(len(bt), len(graphs))}/{len(graphs)} blocks paired by graph index; "
+              f"{pct(attr_us - unjoined_us, attr_us) if attr_us else 0.0:.1f} % of attributed us joined; "
+              f"unjoined {unjoined_us / 1000.0:.3f} ms")
+    print(f"  join time        {inside}/{npair} pass spans lie inside their graph span; "
+          f"pass/graph overlap {overlap / nwin:.0f} us/token ({pct(overlap / nwin, dev_tok_us):.1f} % "
+          f"of the device token)")
+    print(f"  bucket           device {dev_tok_us:.0f} - attributed {attr_tok_us:.0f} = "
+          f"{bucket:.1f} us/token ({pct(bucket, ref_us):.2f} % of the ref token)")
+    print(f"  classes inside the bucket")
+    print(f"    {'recoverable (device-measured)':32} {recoverable:9.1f} us/token "
+          f"{pct(recoverable, ref_us):7.2f} %   {why}")
+    print(f"    {'not recoverable':32} {unrecoverable:9.1f} us/token "
+          f"{pct(unrecoverable, ref_us):7.2f} %   "
+          + ("closed: no device sub-marker exists inside a batched pass"
+             if n_dev == 0 else "remainder"))
+    print("  device-token anatomy (NOT a decomposition of the bucket)")
+    print(f"    {'nested hlthunk_wait_for_cs':32} {wait_us / nwin:9.1f} us/token "
+          f"{pct(wait_us / nwin, ref_us):7.2f} %   {n_wait} wait(s) / {npair} pass(es)")
+    print(f"    {'pass non-wait (flush/doorbell)':32} {(psum - wait_us) / nwin:9.1f} us/token "
+          f"{pct((psum - wait_us) / nwin, ref_us):7.2f} %")
+    print(f"    {'S20 deferred tail':32} {deferred / nwin:9.1f} us/token "
+          f"{pct(deferred / nwin, ref_us):7.2f} %   "
+          f"{pct(deferred, psum):.1f} % of the device token")
+    print(f"    {'cross-token pass tail':32} {cross_us / nwin:9.1f} us/token "
+          f"{pct(cross_us / nwin, ref_us):7.2f} %   {n_cross} pass(es) of {npair}")
+    share = pct(unrecoverable, bucket) if bucket > 0 else 0.0
+    if share > 50.0:
+        print(f"  verdict          ONE BUCKET, NOT MEASURED: {share:.1f} % > 50 % unrecoverable "
+              f"-> pre-registered fallback, no body")
+        return unrecoverable, 3
+    print(f"  verdict          decomposed: {100.0 - share:.1f} % recovered, "
+          f"{share:.1f} % unrecoverable")
+    return unrecoverable, 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("csv")
@@ -235,6 +404,10 @@ def main(argv):
     ap.add_argument("--anchor-device", type=float, default=65.04)
     ap.add_argument("--anchor-mulmat", type=float, default=14.307)
     ap.add_argument("--anchor-prefill", type=float, default=6.27)
+    ap.add_argument("--residual", action="store_true",
+                    help="decompose the `not attributed` bucket; exit 3 if it does not decompose")
+    ap.add_argument("--ref-token-ms", type=float, default=112.23,
+                    help="reference clean token ms for the residual table's %% column")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv[1:])
 
@@ -389,6 +562,7 @@ def main(argv):
                 if f == "MUL_MAT":
                     mulmat_tok += line["total"]
         op_span_tok = sum(tot.values()) / nwin
+        attr_tok_us = op_span_tok
         joined_us = sum(tot.values())
         print()
         print(f"per-op table (op-span us; window = {nwin} tokens; "
@@ -415,8 +589,15 @@ def main(argv):
         print(f"  join: {nb}/{len(graphs)} graph rows have a timing block "
               f"({pct(joined_us, joined_us + unjoined_us):.1f} % of block us joined); "
               f"unjoined {unjoined_us / 1000.0:.3f} ms -- reported, never distributed")
-        print(f"  note: op spans explain {pct(op_span_tok, dev_tok_us):.1f} % of the device token; "
-              f"the perf logger's device column is exact only on BATCH=0 (per-op carrier)")
+        n_dev_blocks = sum(1 for t in log["block_totals"] if t[1] > 0.0)
+        if log["block_totals"] and n_dev_blocks == 0:
+            print(f"  WARNING: 0/{len(log['block_totals'])} blocks report device us "
+                  f"(batch carrier) -- the op-span column is HOST enqueue time, so the")
+            print(f"           '% device' share and 'not attributed' row are NOT a device "
+                  f"decomposition; use --residual.")
+        else:
+            print(f"  note: op spans explain {pct(op_span_tok, dev_tok_us):.1f} % of the device token; "
+                  f"the perf logger's device column is exact only on BATCH=0 (per-op carrier)")
         joined_mulmat = mulmat_tok / nwin  # us/token
         d2 = pct(joined_mulmat / 1000.0 - args.anchor_mulmat, args.anchor_mulmat)
         ok2 = abs(d2) <= 5.0
@@ -446,6 +627,7 @@ def main(argv):
                 amb += d
                 amb_splits += 1
         total_dev = exact + amb
+        attr_tok_us = exact / nwin
         print()
         print(f"per-op table (exact single-op splits only; window = {nwin} tokens)")
         print("  note: this log has no `Gaudi Timings:` blocks, so a multi-op split's")
@@ -468,6 +650,16 @@ def main(argv):
                          "placement": "GAUDI"})
         print(f"  anchor 2     MUL_MAT {args.anchor_mulmat:.3f} ms/token -> "
               f"not measured (no Gaudi Timings blocks in {args.log})")
+
+    # ---- residual decomposition (h492) ------------------------------------------
+    code = 0
+    resid_unrec = None
+    if args.residual:
+        if args.window != "tokens":
+            print(f"  note: --residual always uses the token window, not --window {args.window}")
+        resid_unrec, code = residual_report(rows, log, graphs, passes, starts,
+                                           win_lo, win_hi, nwin, dev_tok_us,
+                                           attr_tok_us, args.ref_token_ms * 1000.0)
 
     # ---- placement (GAUDI vs CPU split) from the split dump ---------------------
     if log["dumps"]:
@@ -494,8 +686,13 @@ def main(argv):
                           "anchor1_delta_pct": round(d1, 3),
                           "anchor2_measured_ms": (None if joined_mulmat is None
                                                   else round(joined_mulmat / 1000.0, 4)),
+                          "residual_unrecoverable_us": (None if resid_unrec is None
+                                                        else round(resid_unrec, 3)),
+                          "residual_exit": code,
                           "rows": rows_out}, indent=2))
-    return 0 if ok1 and (not blocks or ok2) else 2
+    if not (ok1 and (not blocks or ok2)):
+        return 2
+    return code
 
 
 if __name__ == "__main__":

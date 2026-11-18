@@ -24,6 +24,12 @@ per-op shares cannot be separated, one bucket is printed marked
 "not measured" -- never reconstructed.
 
 Usage:  prefill_curve.py [--root <builder>] [--sweep <log>] [--prof512 <csv>]
+        prefill_curve.py --check [--sweep <log>]     # the reproducibility gate (h491)
+
+`--check` reads only the sweep log and compares the four pp points against the
+pin below; it prints the report only, never the decomposition.  Exit 0 = all
+four inside their bands, 2 = a point outside its band or an input that cannot
+be read (named, never a silent pass).
 """
 
 import csv
@@ -259,25 +265,33 @@ def ms(x):
     return x / 1000.0
 
 
+POINTS_RE = re.compile(r'\|\s*pp(\d+)\s*\|\s*([\d.]+)\s*\u00b1\s*([\d.]+)\s*\|')
+
+
+def read_sweep_points(path):
+    """-> ([(n, t/s, printed band)] sorted by n, rev) from a llama-bench log."""
+    pts = []
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = POINTS_RE.search(line)
+            if m:
+                pts.append((int(m.group(1)), float(m.group(2)), float(m.group(3))))
+    pts.sort()
+    rev = '?'
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = re.search(r'build: (\w+)', line)
+            if m:
+                rev = m.group(1)
+    return pts, rev
+
+
 def fmt_mib(n):
     return f'{n / 1048576.0:.3f} MiB'
 
 
 def section_points(sweep):
-    pts = []
-    pat = re.compile(r'\|\s*pp(\d+)\s*\|\s*([\d.]+)\s*\u00b1\s*([\d.]+)\s*\|')
-    with open(sweep, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            m = pat.search(line)
-            if m:
-                pts.append((int(m.group(1)), float(m.group(2)), float(m.group(3))))
-    pts.sort()
-    rev = '?'
-    with open(sweep, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            m = re.search(r'build: (\w+)', line)
-            if m:
-                rev = m.group(1)
+    pts, rev = read_sweep_points(sweep)
     print(f'## item 0 - the curve (source {os.path.basename(sweep)}, rev {rev})')
     if len(pts) != 4:
         raise SystemExit(f'{sweep}: expected four pp rows, found {len(pts)}')
@@ -400,6 +414,67 @@ def section_packet(fits):
     print('      2,228,224 / 5,242,880 / 6,291,456 / 17,825,792 B  (one page each)')
 
 
+# ------------------------------------------------ the reproducibility pin ---
+#
+# h491: the four points and their bands are pinned HERE as constants, on
+# purpose.  A check that reads its own expected value -- or its own +/- --
+# out of the log it is checking passes any perturbation of that log.  The
+# bands are the +/- h447 printed next to each mean, in t/s.
+CURVE_PIN = ((32, 73.87, 0.27), (128, 90.66, 0.44),
+             (256, 100.18, 0.78), (512, 104.03, 1.23))
+
+
+def check_curve(sweep):
+    """--check: the four prefill points reproduce inside their pinned bands.
+
+    Exit 0 = all four inside; 2 = a point outside its band, a missing or
+    ambiguous point, or an input that cannot be read (always named).
+    """
+    if not os.path.exists(sweep):
+        print(f'prefill_curve: {sweep}: missing input (the pinned sweep log)',
+              file=sys.stderr)
+        return 2
+    try:
+        pts, rev = read_sweep_points(sweep)
+    except OSError as exc:
+        print(f'prefill_curve: {sweep}: cannot read ({exc})', file=sys.stderr)
+        return 2
+
+    by_n = {}
+    for n, t, b in pts:
+        by_n.setdefault(n, []).append((t, b))
+    print(f'## check - the four prefill points (source {os.path.basename(sweep)}, '
+          f'rev {rev})')
+    print(f'  {"n":>4} {"pinned":>8} {"band":>6} {"measured":>9} {"delta":>8} '
+          f'{"ms/prefill":>11} {"verdict":>8}')
+    ok = True
+    for n, ref_t, ref_b in CURVE_PIN:
+        rows = by_n.get(n, [])
+        if len(rows) != 1:
+            why = 'MISSING' if not rows else 'AMBIGUOUS'
+            print(f'  {n:4d} {ref_t:8.2f} {ref_b:6.2f} {"--":>9} {"--":>8} '
+                  f'{"--":>11} {why:>8}  ({len(rows)} pp{n} row(s) in the log)')
+            ok = False
+            continue
+        t, printed_band = rows[0]
+        d = t - ref_t
+        good = abs(d) <= ref_b
+        ok = ok and good
+        note = '' if abs(printed_band - ref_b) < 1e-9 else \
+            f'  (log prints +/-{printed_band:.2f}, pin is +/-{ref_b:.2f})'
+        print(f'  {n:4d} {ref_t:8.2f} {ref_b:6.2f} {t:9.2f} {d:+8.2f} '
+              f'{1000.0 * n / t:11.2f} {"PASS" if good else "MISS":>8}{note}')
+    extra = sorted(set(by_n) - {p[0] for p in CURVE_PIN})
+    if extra:
+        print(f'  unexpected pp row(s) {extra} -- the input is not the pinned sweep')
+        ok = False
+    if ok:
+        print('  -> the four points reproduce inside their bands')
+        return 0
+    print('  -> a point is outside its band: the curve is not reproducible')
+    return 2
+
+
 def main(argv):
     root = argv[argv.index('--root') + 1] if '--root' in argv else None
     logs = os.path.join(root, 'run_logs', 'gaudi', 'device') if root else LOGS
@@ -412,6 +487,9 @@ def main(argv):
 
     def p(name, default):
         return os.path.join(logs, name) if root else default
+
+    if '--check' in argv:
+        return check_curve(sweep)
 
     ns, wall, band, fits = section_points(sweep)
     profiles = [
@@ -428,4 +506,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv)
+    sys.exit(main(sys.argv))

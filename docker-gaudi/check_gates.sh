@@ -19,9 +19,19 @@
 #   known_failures.def                 the pp1024 deployment ceiling is pinned:
 #                                      the recorded failure still matches, and a
 #                                      pp1024 success claim needs a GRANT row
+#   device_classes.py                  the two device anchors reproduce (h491):
+#                                      h445 device 63.398 within 5 % of 65.04
+#                                      and h435 MUL_MAT 14.312 within 5 % of
+#                                      14.307; both planted windows exit 2
+#   prefill_curve.py --check           the four prefill points reproduce
+#                                      (h491): 433.19 / 1411.87 / 2555.40 /
+#                                      4921.66 ms inside their bands; a
+#                                      perturbed point exits 2
 #
 # The pin's own selftest plants a changed failure message and a claim without a
-# grant; either passing the gate is a failure of the gate.
+# grant; either passing the gate is a failure of the gate.  The two instruments
+# are self-tested the same way (a planted window, a planted point) -- an
+# instrument that has gone quiet passes everything, so it must fail the build.
 #
 # Exit: 0 = all gates pass, 1 = a gate failed, 2 = a gate could not run.
 #
@@ -190,6 +200,119 @@ PIN
     return 0
 }
 
+# ── the two reproducibility instruments (h491) ───────────────────────────────
+#
+# device_classes.py pins the two device anchors (h445's 65.04 ms/token device,
+# h435's 14.307 ms/token MUL_MAT); prefill_curve.py --check pins the four
+# prefill points.  Both read logs already on disk -- no card, no build.  Each
+# gate is followed by a planted defect that MUST exit 2, because a gate whose
+# instrument has gone quiet is worse than none.
+_dc="$_builder/docker-gaudi/tools/device_classes.py"
+_pc="$_builder/docker-gaudi/tools/prefill_curve.py"
+_dev_logs="$_builder/run_logs/gaudi/device"
+_h445_csv="$_dev_logs/h445_prof.b4baab5fc.csv"
+_h445_log="$_dev_logs/h445_prof.b4baab5fc.log"
+_h435_csv="$_dev_logs/h435_tg16.2af5e2d14.csv"
+_h435_log="$_dev_logs/h435_prof_tg16.2af5e2d14.log"
+_sweep="$_dev_logs/h447_sweep2.b4baab5fc.log"
+
+# _anchor <label> <csv> <log> <tag> -- require the instrument's <tag> line to
+# say PASS.  device_classes.py exits 0 when a log carries no `Gaudi Timings:`
+# blocks and prints "not measured" for anchor 2 (h445's log is such a log), so
+# the PASS line -- not the exit code alone -- is what this gate reads.  A
+# missing input, a miss, or a quiet anchor is exit 2 with a named reason.
+_anchor() {
+    local label="$1" csv="$2" log="$3" tag="$4" out rc=0
+    if [ ! -f "$csv" ] || [ ! -f "$log" ]; then
+        echo "  MISSING $label input: $csv / $log"
+        return 2
+    fi
+    out=$("$_py" -I "$_dc" "$csv" "$log" \
+          --anchor-device 65.04 --anchor-mulmat 14.307 2>&1) || rc=$?
+    printf '%s\n' "$out" | grep -E 'device token|anchor [12] ' || true
+    if printf '%s\n' "$out" | grep -qE "^${tag} .*PASS"; then
+        return 0
+    fi
+    echo "  $label: '$tag' did not PASS (instrument exit $rc)"
+    return 2
+}
+
+_gate_device() {
+    if [ ! -f "$_dc" ]; then
+        echo "  MISSING device_classes.py: $_dc"
+        return 2
+    fi
+    echo "-- anchor 1: device ms/token (h445 pair)"
+    _anchor h445 "$_h445_csv" "$_h445_log" 'anchor 1' || return $?
+    echo "-- anchor 2: MUL_MAT ms/token (h435 pair: its log carries Gaudi Timings)"
+    _anchor h435 "$_h435_csv" "$_h435_log" 'anchor 2' || return $?
+    return 0
+}
+
+# The instrument must still bite: both planted windows are the historical
+# traps, and each must exit 2.  If one passes, the anchors above are not
+# evidence -- device_classes.py has gone vacuous.
+_gate_device_selftest() {
+    local win out rc ok=0
+    for win in whole last-graphs; do
+        rc=0
+        out=$("$_py" -I "$_dc" "$_h445_csv" "$_h445_log" --window "$win" 2>&1) || rc=$?
+        printf '%s\n' "$out" | grep -E 'device token|anchor 1 ' | sed 's/^/    /' || true
+        if [ "$rc" -eq 2 ]; then
+            echo "  OK      planted --window $win exits 2"
+        else
+            echo "  FAIL    planted --window $win did not exit 2 (exit $rc)"
+            ok=1
+        fi
+    done
+    return "$ok"
+}
+
+_curve() { # [<sweep>] -- the four pinned points against their bands
+    local sweep="${1:-$_sweep}" rc=0
+    if [ ! -f "$_pc" ]; then
+        echo "  MISSING prefill_curve.py: $_pc"
+        return 2
+    fi
+    "$_py" -I "$_pc" --check --sweep "$sweep" || rc=$?
+    return "$rc"
+}
+
+# The curve instrument must still bite: one point moved 3.87 t/s (band 0.27)
+# must exit 2, and a missing input must exit 2 naming the path -- never 0.
+_gate_curve_selftest() {
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) \
+        || { echo "  FAIL    curve selftest: mktemp failed"; return 2; }
+    sed 's/73\.87 ± 0\.27/70.00 ± 0.27/' "$_sweep" > "$tmp/perturbed.log"
+    if cmp -s "$_sweep" "$tmp/perturbed.log"; then
+        echo "  FAIL    curve selftest: the plant did not change the log"
+        ok=1
+    fi
+    rc=0
+    "$_py" -I "$_pc" --check --sweep "$tmp/perturbed.log" \
+        > "$tmp/plant.out" 2>&1 || rc=$?
+    grep -E 'MISS|->' "$tmp/plant.out" | sed 's/^/    /' || true
+    if [ "$rc" -eq 2 ]; then
+        echo "  OK      a perturbed point exits 2"
+    else
+        echo "  FAIL    a perturbed point did not exit 2 (exit $rc)"
+        ok=1
+    fi
+    rc=0
+    "$_py" -I "$_pc" --check --sweep "$tmp/absent.log" \
+        > "$tmp/absent.out" 2>&1 || rc=$?
+    sed 's/^/    /' "$tmp/absent.out" || true
+    if [ "$rc" -eq 2 ] && grep -qi 'missing input' "$tmp/absent.out"; then
+        echo "  OK      a missing curve input exits 2 with a named reason"
+    else
+        echo "  FAIL    a missing curve input did not exit 2 with a named reason (exit $rc)"
+        ok=1
+    fi
+    rm -rf "$tmp"
+    return "$ok"
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -223,6 +346,24 @@ if _pin_check "$_builder/docker-gaudi"; then
 else
     _status=1
 fi
+
+echo "== gate: device anchors =="
+_grc=0
+_gate_device || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: device instrument self-test (planted windows) =="
+    _gate_device_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: prefill curve =="
+_grc=0
+_curve || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: prefill curve self-test (planted point) =="
+    _gate_curve_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
 
 if [ "$_status" -ne 0 ]; then
     echo "check_gates: FAILED (exit $_status)"
