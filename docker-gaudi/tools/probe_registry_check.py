@@ -82,15 +82,22 @@ BODY_RE = re.compile(
 KNOB_RE = re.compile(
     r"^\s*PROBE_KNOB\(\s*([A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*\)")
 
-# Round probe drivers (h463). The four-digit h4[5-6]N form excludes the old
-# two-digit h45/h46 session scripts; the band tool is added when h461 lands.
-# BAND_* is included because the band instrument's path knobs are read from the
-# environment the same way (and were silently dropped before h463's rows).
-BUILDER_PROBE_GLOBS = ("h4[5-6][0-9]_probe.sh",)
+# Round probe drivers (h463; widened h483 to h450-h489). The four-digit
+# h4[5-8]N form excludes the old two-digit h45/h46 session scripts and reaches
+# this round's h470/h475/h477/h478 drivers, whose knobs the dev probe never
+# reads. The band tool is added when h461 lands. BAND_* is included because the
+# band instrument's path knobs are read from the environment the same way (and
+# were silently dropped before h463's rows).
+BUILDER_PROBE_GLOBS = ("h4[5-8][0-9]_probe.sh",)
 BUILDER_BAND_SCRIPT = os.path.join("tools", "band.sh")
 BUILDER_BAND_DEF = os.path.join("tools", "band_bar.def")
+# Probe-driver namespace. BAND_* is deliberately NOT here: it is the band
+# instrument's namespace (fact C's parenthetical), and the round drivers use
+# plain shell locals named BAND_DECODE/BAND_PREFILL (h478:94-95) that are not
+# environment knobs. Scanning them as knobs is a false positive.
 ROUND_KNOB_RE = re.compile(
-    r"\b(GGML_GAUDI_[A-Z0-9_]+|GAUDI_[A-Z0-9_]+|BAND_[A-Z0-9_]+)\b")
+    r"\b(GGML_GAUDI_[A-Z0-9_]+|GAUDI_[A-Z0-9_]+)\b")
+BAND_KNOB_RE = re.compile(r"\b(BAND_[A-Z0-9_]+)\b")
 
 
 class CheckError(Exception):
@@ -218,10 +225,18 @@ def builder_probe_files(bld):
 
 
 def shell_knobs(path):
-    """Every GAUDI name a shell probe names (comment lines are not reads)."""
+    """Every GAUDI name a shell probe names (comment lines are not reads).
+
+    BAND_* is scanned only in the band instrument itself; in the h4xx probe
+    drivers a BAND_-shaped name is a shell local, not an environment knob.
+    """
     keep = [ln for ln in read(path).splitlines()
             if not ln.lstrip().startswith("#")]
-    return set(ROUND_KNOB_RE.findall("\n".join(keep)))
+    text = "\n".join(keep)
+    names = set(ROUND_KNOB_RE.findall(text))
+    if os.path.basename(path) == os.path.basename(BUILDER_BAND_SCRIPT):
+        names |= set(BAND_KNOB_RE.findall(text))
+    return names
 
 
 def parse_band_def(path):
@@ -295,6 +310,15 @@ def selftest(dev, bld):
                 dst = os.path.join(tdev if side == "dev" else tbld, rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(os.path.join(src[side], rel), dst)
+            # h483: the round drivers name card-only knobs (GAUDI_RPY_*,
+            # GAUDI_H47*_*) the dev probe never reads. Copy them so the BASELINE
+            # copy can resolve those classifications; otherwise every
+            # driver-only card-only row would look stale and the baseline would
+            # fail. Plant 3 still overwrites h455_probe.sh below.
+            pat = BUILDER_PROBE_GLOBS[0]
+            for p in glob.glob(os.path.join(bld, "docker-gaudi", pat)):
+                dst = os.path.join(tbld, "docker-gaudi", os.path.basename(p))
+                shutil.copyfile(p, dst)
         except OSError as e:
             print("probe_registry_check --selftest: setup: %s" % e)
             return 2

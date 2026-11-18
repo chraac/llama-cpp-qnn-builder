@@ -13,6 +13,9 @@
 #   p1_race.sh --selftest              the determinism driver forwards the
 #                                      recipe flags (kv + claims) and a planted
 #                                      dropped flag is detected
+#   check_recipe.sh --selftest         the regime preflight refuses a
+#                                      prefill-dominant run and accepts a
+#                                      decode-dominant one (h478/h483)
 #   known_failures.def                 the pp1024 deployment ceiling is pinned:
 #                                      the recorded failure still matches, and a
 #                                      pp1024 success claim needs a GRANT row
@@ -202,6 +205,15 @@ if [ ! -f "$_p1" ]; then
     [ "$_status" -ne 0 ] || _status=2
 else
     bash "$_p1" --selftest || _status=$?
+fi
+
+echo "== gate: check_recipe regime preflight self-test =="
+_cr="$_builder/docker-gaudi/check_recipe.sh"
+if [ ! -f "$_cr" ]; then
+    echo "check_gates: $_cr not found"
+    [ "$_status" -ne 0 ] || _status=2
+else
+    bash "$_cr" --selftest || _status=$?
 fi
 
 echo "== gate: pp1024 known-failure pin =="

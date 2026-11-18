@@ -54,6 +54,10 @@ GAUDI_GDN_STEPS | gdn_probe shape: the recorded form is the default (sv=128 hv=3
 GAUDI_GDN_SV | gdn_probe shape: the recorded form is the default (sv=128 hv=32 hq=hk=32 rb=2); shape sweeps are ad hoc
 GAUDI_GEMV_DCORE_MASK | spmu gemv placement: the fixture pins dcore0 (setenv 0x1) for the EML counter; ad-hoc
 GAUDI_GEMV_SRAM | gemv_probe SRAM staging arm; one-off
+GAUDI_H470_GATE_ONLY | h470 sob probe driver gate selector (h470_probe.sh); ad-hoc card arm, set in-container, not a routine forwarded knob
+GAUDI_H470_IMG | h470 sob probe driver anchored-image path (h470_probe.sh); host-side path, set in-container, not a routine forwarded knob
+GAUDI_H475_DIR | h475 N-sweep probe directory selector (h475_probe.sh:190); host-side path, not a forwarded knob
+GAUDI_H475_IMG | h475 N-sweep anchored-image override (h475_probe.sh:195); host-side path, not a forwarded knob
 GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MX_K | spmu mx stimulus shape; ad-hoc ablation
@@ -86,6 +90,10 @@ GAUDI_RAW_DYN | raw_mme rung: ours vs captured 256-B vendor dynamic list; ad-hoc
 GAUDI_RAW_ECB_OPCODE | raw_mme rung: static-descriptor opcode low nibble; ad-hoc raw-ECB control
 GAUDI_RAW_LISTS | raw_mme rung: ECB lists in host_shared vs the scal pool; ad-hoc raw-ECB control
 GAUDI_RAW_PROGRAM | raw_mme rung: production-shaped scheduler ring program; ad-hoc raw-ECB control (unset = today's exact bytes)
+GAUDI_RPY_ARM | h470/h475 replay lifecycle arm selector (h470_sob_probe.c:872; default B); ad-hoc probe-binary read, set in-container
+GAUDI_RPY_GATE_ONLY | h470/h402 pre-card gate-only arm (h470_sob_probe.c:865, h402_c_fp16_probe.c:670); ad-hoc zero-submit gate
+GAUDI_RPY_REPS | h475 runtime dispatch count N (h470_sob_probe.c:897; default 16); ad-hoc N-sweep read
+GAUDI_RPY_SHAPE | h402 fp16 shape selector (h402_c_fp16_probe.c:639; default a); ad-hoc probe-binary read
 GAUDI_S11_PRINT | s11_order diagnostic print; ad-hoc
 GAUDI_S26_DCORE | S26 fence-monitor program knobs; closed investigation, ad-hoc control arms
 GAUDI_S26_FENCE | S26 fence-monitor program knobs; closed investigation, ad-hoc control arms
