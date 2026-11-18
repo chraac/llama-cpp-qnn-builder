@@ -173,6 +173,14 @@ static unsigned g_same = 0;
  * the quarter loss is the engine pipelining two stores through four output
  * ports, yielding between entries makes them serial and the loss should go. */
 static unsigned g_yield = 0;
+/* h495 arm D: publish a TWO-CHUNK static ECB list -- one descriptor per 256-B
+ * chunk, chunk 1 at STA_OFF+0x100 pointing at the second CB (0xC20) -- and
+ * dispatch with static_ecb_list_eng_offset = 1 (chunks, not bytes).  The
+ * per-chunk bit `single_static_chunk` is arm D's one variable:
+ * GAUDI_RPY_SSC=0 (the plan's value) or 1 (the value Intel's own builder
+ * computes, sched_pkts.cpp:53-55, for a one-chunk per-engine offset). */
+static unsigned g_eng2 = 0;
+static unsigned g_ssc  = 0;   /* single_static_chunk when g_eng2 */
 
 /* DCORE0_MME_QM_ARC_DCCM: the group-0 QMAN carrying the CB (h288). */
 #define QMAN_BASE 0x1000007FFC0C0000ull
@@ -446,6 +454,26 @@ static uint32_t h340_build_static_2chunk_n(uint8_t * out, unsigned tiles)
 static uint32_t h340_build_static_2chunk(uint8_t * out)
 {
     return h340_build_static_2chunk_n(out, 1u);
+}
+
+/* h495 arm D: ONE 256-B static chunk holding exactly one descriptor -- the
+ * per-engine static list shape (template_structs.h:110-122, one
+ * StaticEcbCmdBuf[] entry per physical MME engine, each padded to 256 B and
+ * carrying its own LIST_SIZE).  `desc_idx` selects the CB the descriptor
+ * pushes: CB_AOFF + desc_idx*CB_STRIDE.  desc_idx == 0 is byte-identical to
+ * the h336 golden chunk, so chunk 0 keeps the external anchor. */
+static uint32_t h340_build_static_2chunk_one(uint8_t * out, unsigned desc_idx)
+{
+    const uint32_t total = ECB_LIST_2CHUNK_SIZE; /* 256 */
+    memset(out, 0, total);
+    put_u32(out, 0, ecb_list_size_word(total, /*topology_start=*/true, /*yield=*/false));
+    uint32_t w0 = ecb_static_desc_word0(CPU_ID_ALL, CB_LEN, 0, /*yield=*/false);
+    w0 = (w0 & ~0xFu) | (5u & 0xFu);   /* opcode 5, the h327 zero-nibble form */
+    put_u32(out, 4, w0);
+    put_u32(out, 8, CB_AOFF + desc_idx * CB_STRIDE);
+    put_u32(out, 12, ecb_nop_word(0, /*switch_cq=*/true, 0, false));
+    put_pad_nop(out, 16, total, false);
+    return total;
 }
 
 /* GOLDEN_* = external anchors. h361 changes the DYNAMIC golden: it is now the
@@ -897,10 +925,13 @@ static void append_dispatch(uint8_t *P, unsigned *off, unsigned calign, uint32_t
     memset(d, 0, sizeof(*d));
     d->opcode = SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3;
     d->engine_group_type = 0;     /* SCHED_GROUP_MME_COMPUTE */
-    d->single_static_chunk = 1;
+    /* h495 arm D: a two-chunk static list (one per physical MME engine) is
+     * dispatched with an engine offset of ONE 256-B chunk.  The per-chunk bit is
+     * the arm's one variable; every other arm keeps the h336 single-chunk form. */
+    d->single_static_chunk = g_eng2 ? (g_ssc ? 1u : 0u) : 1u;
     d->single_dynamic_chunk = 1;
     d->static_ecb_list_offset = 1;
-    d->static_ecb_list_eng_offset = 0;
+    d->static_ecb_list_eng_offset = g_eng2 ? 1u : 0u;
     d->use_gc_nop = 0;
     d->dynamic_ecb_list_addr_256 = (region_core + 0x8400u) >> 8;
     *off += (unsigned)sizeof(*d);
@@ -935,10 +966,12 @@ static void append_launch_formA(uint8_t *P, unsigned *off, unsigned calign,
 
 /* h495 arm C: a 1-descriptor static list IS the h336 control byte for byte; a
  * multi-descriptor list is deliberately a different shape, so every h336 static
- * golden comparison is meaningful only at tiles == 1. */
+ * golden comparison is meaningful only at tiles == 1.  h495 arm D publishes a
+ * 1-descriptor chunk 0 (the list itself is two chunks), so chunk 0 keeps the
+ * same anchor. */
 static bool sta_bytes_are_golden(const uint8_t *p)
 {
-    return (g_tiles == 1u) ? (memcmp(p, GOLDEN_STA, sizeof(GOLDEN_STA)) == 0) : true;
+    return (g_tiles == 1u || g_eng2) ? (memcmp(p, GOLDEN_STA, sizeof(GOLDEN_STA)) == 0) : true;
 }
 
 int main(int argc, char **argv)
@@ -1053,14 +1086,41 @@ int main(int argc, char **argv)
                    g_tiles, "SKIP(tiles>1)");
     }
 
+    /* h495 arm D: two published static chunks, one descriptor each.  This needs
+     * two CBs (tiles == 2) because each chunk's descriptor pushes its own CB and
+     * each CB writes its own 0x40000-byte C slice. */
+    {
+        const char *e2 = getenv("GAUDI_RPY_ENG2");
+        if (e2 != NULL && e2[0] != '\0' && e2[0] != '0') g_eng2 = 1;
+        if (g_eng2) {
+            if (g_tiles != MAX_TILES) {
+                printf("[rpy] arm D forces GAUDI_RPY_TILES=%u (each chunk needs its own CB)\n",
+                       (unsigned)MAX_TILES);
+                g_tiles = MAX_TILES;
+            }
+            {
+                const char *ssc = getenv("GAUDI_RPY_SSC");
+                if (ssc != NULL && ssc[0] != '\0') g_ssc = (ssc[0] == '0') ? 0u : 1u;
+            }
+            printf("[rpy] arm D: TWO-CHUNK static list, chunk 1 @ image+0x%x -> CB 0x%x; "
+                   "single_static_chunk=%u static_ecb_list_eng_offset=1 (chunks)\n",
+                   STA_OFF + ECB_LIST_2CHUNK_SIZE, CB_AOFF + CB_STRIDE, g_ssc);
+        }
+    }
+
     /* Item 0's bytes on the C side: emit the builder's 256-B pair card-free and
      * assert it equals the EXTERNAL goldens BEFORE anything touches the device.
      * h361: the dynamic golden is the captured production WorkDist list
      * (h267 g0_0_dynamic.bin); the static golden is the unchanged h336 control.
      * Both are measured captures, not this emitter's output. */
     uint8_t dyn_b[ECB_LIST_2CHUNK_SIZE], sta_b[ECB_LIST_2CHUNK_SIZE];
+    uint8_t sta_b1[ECB_LIST_2CHUNK_SIZE];   /* h495 arm D: second engine's chunk */
     h340_build_dynamic_2chunk(dyn_b);
-    h340_build_static_2chunk_n(sta_b, g_tiles);
+    /* arm D publishes one descriptor per chunk, so chunk 0 is always the
+     * single-descriptor golden; every other mode keeps its tile count. */
+    h340_build_static_2chunk_n(sta_b, g_eng2 ? 1u : g_tiles);
+    memset(sta_b1, 0, sizeof(sta_b1));
+    if (g_eng2) h340_build_static_2chunk_one(sta_b1, 1u);
     {
         char md_d[33], md_s[33];
         md5_hex(dyn_b, sizeof(dyn_b), md_d);
@@ -1071,7 +1131,7 @@ int main(int argc, char **argv)
         printf("[lst] builder dynamic md5=%s\n", md_d);
         printf("[lst] builder static  md5=%s\n", md_s);
         const bool gd = strcmp(md_d, GOLDEN_DYN_MD5) == 0;
-        const bool gs = (g_tiles == 1u) ? (strcmp(md_s, GOLDEN_STA_MD5) == 0) : true;
+        const bool gs = (g_tiles == 1u || g_eng2) ? (strcmp(md_s, GOLDEN_STA_MD5) == 0) : true;
         printf("[lst] builder md5 == golden (dyn h267 WorkDist / sta h336 control): dyn=%s sta=%s\n",
                gd ? "MATCH" : "MISMATCH", gs ? "MATCH" : "MISMATCH");
         /* h361 GATE0: decode the emitted WorkDist fields, not just the hash. */
@@ -1372,7 +1432,7 @@ int main(int argc, char **argv)
         md5_hex(dyn_b, sizeof(dyn_b), md);
         md5_hex(sta_b, sizeof(sta_b), mdp);
         const bool gd = strcmp(md, GOLDEN_DYN_MD5) == 0;
-        const bool gs = (g_tiles == 1u) ? (strcmp(mdp, GOLDEN_STA_MD5) == 0) : true;
+        const bool gs = (g_tiles == 1u || g_eng2) ? (strcmp(mdp, GOLDEN_STA_MD5) == 0) : true;
         const bool bd = memcmp(dyn_b, GOLDEN_DYN, sizeof(GOLDEN_DYN)) == 0;
         const bool bs = sta_bytes_are_golden(sta_b);
         printf("[lst] GATE builder dyn md5=%s first32:", md);
@@ -1385,6 +1445,29 @@ int main(int argc, char **argv)
                gd ? "PASS" : "FAIL", gs ? "PASS" : "FAIL", bd ? "PASS" : "FAIL", bs ? "PASS" : "FAIL",
                (gd && gs && bd && bs) ? "PASS" : "FAIL");
         ok &= gd && gs && bd && bs;
+
+        /* h495 arm D: chunk 1 must be the SAME 256-B form with only the
+         * descriptor's addr_offset moved to the second CB.  Assert the moved
+         * word and byte-identity everywhere else; a typo in the chunk would
+         * otherwise look like an engine that refused to run. */
+        if (g_eng2) {
+            uint32_t c0_w0 = 0, c0_off = 0, c1_w0 = 0, c1_off = 0;
+            memcpy(&c0_w0, sta_b + 4, 4);  memcpy(&c0_off, sta_b + 8, 4);
+            memcpy(&c1_w0, sta_b1 + 4, 4); memcpy(&c1_off, sta_b1 + 8, 4);
+            const bool head1 = memcmp(sta_b, sta_b1, 8) == 0;
+            const bool tail1 = memcmp(sta_b + 12, sta_b1 + 12,
+                                      ECB_LIST_2CHUNK_SIZE - 12u) == 0;
+            const bool c1_ok = head1 && tail1 && (c1_w0 == c0_w0) &&
+                               (c0_off == CB_AOFF) && (c1_off == CB_AOFF + CB_STRIDE) &&
+                               (c1_off != c0_off);
+            printf("[lst] GATE-D chunk0 md5=%s chunk1 first16:", mdp);
+            for (unsigned i = 0; i < 16; i++) printf(" %02x", sta_b1[i]);
+            printf("\n[lst] GATE-D chunk0 desc_w0=0x%08x cb=0x%x | chunk1 desc_w0=0x%08x cb=0x%x "
+                   "(head/tail identical=%u/%u) -> %s\n",
+                   c0_w0, c0_off, c1_w0, c1_off, head1 ? 1u : 0u, tail1 ? 1u : 0u,
+                   c1_ok ? "PASS" : "FAIL");
+            ok &= c1_ok;
+        }
 
         /* h361: the anchored image carries the pristine h336 SHELL in its
          * dynamic slot (the builder's WorkDist chunk is published over it at
@@ -1610,6 +1693,32 @@ int main(int argc, char **argv)
                (unsigned)SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3,
                (lead_ok && next_ok) ? "PASS" : "FAIL", span);
         ok &= a4;
+
+        /* h495 arm D: prove the SUBMITTED dispatch packet -- not a struct in a
+         * header -- carries the arm's two fields.  dword0 bit 14 is
+         * single_static_chunk; dword1 = static_ecb_list_offset:16 |
+         * static_ecb_list_eng_offset:16, both in 256-B chunks. */
+        if (g_eng2) {
+            uint32_t d0 = 0, d1 = 0;
+            bool found = false;
+            for (unsigned o = 0; o + 12u <= l0; o += 4) {
+                uint32_t dw;
+                memcpy(&dw, prog + gstart[0] + o, 4);
+                if ((dw & 0x1Fu) == SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3) {
+                    d0 = dw;
+                    memcpy(&d1, prog + gstart[0] + o + 4, 4);
+                    found = true;
+                    break;
+                }
+            }
+            const unsigned ssc_bit = (d0 >> 14) & 1u;
+            const unsigned s_off = d1 & 0xFFFFu, e_off = (d1 >> 16) & 0xFFFFu;
+            const bool okd = found && (ssc_bit == g_ssc) && (s_off == 1u) && (e_off == 1u);
+            printf("[lst] GATE-D submitted dispatch dword0=0x%08x dword1=0x%08x "
+                   "(single_static_chunk=%u static_ecb_list_offset=%u eng_offset=%u, want %u/1/1)"
+                   " -> %s\n", d0, d1, ssc_bit, s_off, e_off, g_ssc, okd ? "PASS" : "FAIL");
+            ok &= okd;
+        }
         if (do_release) {
             printf("[lst] GATE release-only barrier at +%u dword0=0x%08x (want 0x%08x) -> %s\n",
                    grel_off, grel_dw0, FINAL_RELEASE_DW0,
@@ -1646,6 +1755,15 @@ int main(int argc, char **argv)
             }
         } else {
             printf("[rpy] published lists = VENDOR (h289 post-patch image; bytes == builder)\n");
+        }
+        if (g_eng2) {
+            memcpy(image + STA_OFF + ECB_LIST_2CHUNK_SIZE, sta_b1, ECB_LIST_2CHUNK_SIZE);
+            printf("[rpy] published static chunk 1 @ image+0x%x (%u B) -> CB 0x%x\n",
+                   STA_OFF + ECB_LIST_2CHUNK_SIZE, ECB_LIST_2CHUNK_SIZE, CB_AOFF + CB_STRIDE);
+            if (memcmp(image + STA_OFF + ECB_LIST_2CHUNK_SIZE, sta_b1, ECB_LIST_2CHUNK_SIZE) != 0) {
+                printf("[rpy] STOP: chunk-1 overwrite did not take (no submit made)\n");
+                scal_destroy(s); hlthunk_close(g_fd); return 7;
+            }
         }
         printf("[lst] published dynamic first32:");
         for (unsigned i = 0; i < 32; i++) printf(" %02x", image[DYN_OFF + i]);
