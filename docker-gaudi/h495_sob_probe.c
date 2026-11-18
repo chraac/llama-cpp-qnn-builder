@@ -181,6 +181,18 @@ static unsigned g_yield = 0;
  * computes, sched_pkts.cpp:53-55, for a one-chunk per-engine offset). */
 static unsigned g_eng2 = 0;
 static unsigned g_ssc  = 0;   /* single_static_chunk when g_eng2 */
+/* h505 arm E2: insert ONE extra 12-B ALLOC_BARRIER_V2 unit with
+ * (rel,alloc) = (0,0) -- the header's "allots/frees no SO set" barrier
+ * (gaudi2_arc_sched_packets.h:611) -- immediately AFTER rep0's (1,0) unit.
+ * Per §11.104.0(b) there is no SO_SET_ALLOC opcode in the SCHED enum
+ * (gaudi2_arc_sched_packets.h:24-36), so the plan's "explicit SO_SET_ALLOC
+ * ahead of the (0,0) barrier" is implemented as its decomposed form: the
+ * existing (1,0) unit supplies the SO set (the "explicit alloc"), and the
+ * inserted (0,0) unit is the barrier that carries neither alloc nor free.
+ * One new access vs arm B: the (0,0) barrier packet. Never run before E1/E3:
+ * bare (0,0) (h351 arm A) and (1,1) (arm C) both faulted (§11.87). */
+static unsigned g_e2zb     = 0;
+static unsigned g_e2zb_off = 0;   /* where the (0,0) unit's dword0 landed */
 
 /* DCORE0_MME_QM_ARC_DCCM: the group-0 QMAN carrying the CB (h288). */
 #define QMAN_BASE 0x1000007FFC0C0000ull
@@ -960,6 +972,15 @@ static void append_launch_formA(uint8_t *P, unsigned *off, unsigned calign,
     append_recipe_nop(P, off, calign, recipe_base_dev);
     if (with_alloc) {
         append_alloc_unit(P, off, calign, cg_index, rel, alloc, b2b, alloc_off);
+        if (g_e2zb) {
+            /* h505 E2: the (0,0) barrier right after the explicit-alloc unit.
+             * Same target 5, same engine group; bits (rel=0, alloc=0), b2b=0. */
+            g_e2zb_off = *off;
+            const uint32_t zw = append_alloc_unit(P, off, calign, cg_index,
+                                                  /*rel=*/false, /*alloc=*/false,
+                                                  /*b2b=*/false, NULL);
+            printf("[rpy] E2 (0,0) barrier unit at +%u dword0=0x%08x\n", g_e2zb_off, zw);
+        }
     }
     append_dispatch(P, off, calign, region_core);
 }
@@ -1008,6 +1029,16 @@ int main(int argc, char **argv)
      * stays 0x10800a06. rel/alloc are unchanged from the selected arm. */
     const char *b2b_env = getenv("GAUDI_RPY_B2B");
     const bool b2b_bit = (b2b_env != NULL && strcmp(b2b_env, "1") == 0);
+    /* h505 E2: GAUDI_RPY_E2ZB=1 inserts the (0,0) barrier after rep0's alloc
+     * unit (see the g_e2zb comment). Requires with_alloc, i.e. arm B/C. */
+    {
+        const char *zb_env = getenv("GAUDI_RPY_E2ZB");
+        if (zb_env != NULL && strcmp(zb_env, "1") == 0) {
+            g_e2zb = 1;
+            printf("[rpy] E2ZB: rep0 carries the explicit (1,0) alloc unit PLUS a "
+                   "(0,0) barrier unit (the decomposed vendor form)\n");
+        }
+    }
     printf("[rpy] ARM %s: rep0 alloc=%u rel=%u b2b=%u (%s)\n", arm_env, arm_alloc_bits, arm_rel_bits,
            b2b_bit ? 1u : 0u,
            arm_is_a ? "vendor TEST-harness control"
@@ -1558,14 +1589,18 @@ int main(int argc, char **argv)
             printf("[lst] GATE bytes rep1: SKIP (N=1, no rep1)\n");
         }
 
-        /* rep 0 carries exactly one alloc unit, and it is the ARM's word.
-         * h351 adds the dword0 DECODE (11.86.5): opcode / cg / target / rel /
-         * alloc / b2b / ngrp, asserted against the arm's table row. */
-        unsigned rep0_op6 = 0;
+        /* rep 0 carries exactly one alloc unit (TWO under E2ZB: the (1,0)
+         * explicit alloc + the inserted (0,0) barrier), and the first is the
+         * ARM's word. h351 adds the dword0 DECODE (11.86.5): opcode / cg /
+         * target / rel / alloc / b2b / ngrp, asserted against the arm's row. */
+        unsigned rep0_op6 = 0, op6_dw[2] = {0, 0}, op6_at[2] = {0, 0};
         for (unsigned o = 0; o + 4 <= l0; o += 4) {
             uint32_t dw;
             memcpy(&dw, prog + gstart[0] + o, 4);
-            if ((dw & 0x1Fu) == SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2) rep0_op6++;
+            if ((dw & 0x1Fu) == SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2) {
+                if (rep0_op6 < 2u) { op6_dw[rep0_op6] = dw; op6_at[rep0_op6] = o; }
+                rep0_op6++;
+            }
         }
         unsigned d_op = 0, d_cg = 0, d_tgt = 0, d_rel = 0, d_alloc = 0, d_b2b = 0, d_ngrp = 0;
         decode_alloc_dw0(galloc_dw0, &d_op, &d_cg, &d_tgt, &d_rel, &d_alloc, &d_b2b, &d_ngrp);
@@ -1581,10 +1616,27 @@ int main(int argc, char **argv)
                arm_env, d_op, d_cg, d_tgt, d_rel, d_alloc, d_b2b, d_ngrp,
                cgi.index_in_scheduler & 0xFu, arm_rel_bits, arm_alloc_bits, b2b_bit ? 1u : 0u,
                dec_ok ? "PASS" : "FAIL");
-        const bool a2 = (galloc_dw0 == gwant_re0) && (rep0_op6 == 1) && dec_ok;
-        printf("[lst] GATE2 rep0 alloc dword0=0x%08x (want 0x%08x, opcode6 units=%u); "
+        /* h505 E2ZB: the SECOND op-6 in rep 0 must be the (0,0) barrier word
+         * with the same cg/target and the 01 00 00 00 trailer 8 B later. */
+        bool e2_gate = true;
+        if (g_e2zb) {
+            const uint32_t zwant = alloc_barrier_word(cgi.index_in_scheduler, 5,
+                                                      false, false, false);
+            uint8_t ztail = 0xAA;
+            if (gstart[0] + op6_at[1] + 12u <= gstart[0] + l0)
+                ztail = prog[gstart[0] + op6_at[1] + 8u];
+            e2_gate = (op6_dw[1] == zwant) && (ztail == 0x01u) &&
+                      (op6_at[1] == op6_at[0] + 12u);
+            printf("[lst] GATE2-E2 second op6 @+%u dword0=0x%08x (want 0x%08x) trailer=%02x "
+                   "(want 01) gap=%u (want 12) -> %s\n",
+                   op6_at[1], op6_dw[1], zwant, ztail, op6_at[1] - op6_at[0],
+                   e2_gate ? "PASS" : "FAIL");
+        }
+        const unsigned want_op6 = g_e2zb ? 2u : 1u;
+        const bool a2 = (galloc_dw0 == gwant_re0) && (rep0_op6 == want_op6) && dec_ok && e2_gate;
+        printf("[lst] GATE2 rep0 alloc dword0=0x%08x (want 0x%08x, opcode6 units=%u/%u); "
                "rep0_len=%u rep1_len=%u span_delta=%u (diagnostic, NOT the assertion) -> %s\n",
-               galloc_dw0, gwant_re0, rep0_op6, l0, l1, l0 - l1, a2 ? "PASS" : "FAIL");
+               galloc_dw0, gwant_re0, rep0_op6, want_op6, l0, l1, l0 - l1, a2 ? "PASS" : "FAIL");
         ok &= a2;
         printf("[lst] GATE program_start=%u (after 3 PDMA chunk pairs)\n", gprog_start);
 
@@ -1681,7 +1733,14 @@ int main(int argc, char **argv)
         if (galloc_off + unit_len + 4u <= gstart[0] + l0)
             memcpy(&nextw, prog + galloc_off + unit_len, 4);
         const unsigned next_op = nextw & 0x1Fu;
-        const bool next_ok = (next_op == SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3);
+        /* h505 E2ZB: the (0,0) unit follows the (1,0) unit, so the next opcode
+         * is another op-6, not the dispatch; GATE2-E2 above owns its bytes. */
+        const bool next_ok = g_e2zb
+            ? (next_op == SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2)
+            : (next_op == SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3);
+        const unsigned next_want = g_e2zb
+            ? (unsigned)SCHED_COMPUTE_ARC_CMD_ALLOC_BARRIER_V2
+            : (unsigned)SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3;
         const unsigned span = l0 - l1;
         const bool a4 = unit_ok && lead_ok && next_ok;
         printf("[lst] GATE3 unit @%u len=%u bytes:", galloc_off, unit_len);
@@ -1689,8 +1748,7 @@ int main(int argc, char **argv)
         printf(" -> %s\n", unit_ok ? "PASS" : "FAIL");
         printf("[lst] GATE3 lead_pad=%u lead_words=0x%08x 0x%08x class=%s; next_opcode=%u "
                "(want %u) -> %s (span_delta=%u, diagnostic only)\n",
-               lead, leadw0, leadw1, leadcls, next_op,
-               (unsigned)SCHED_COMPUTE_ARC_CMD_DISPATCH_COMPUTE_ECB_LIST_V3,
+               lead, leadw0, leadw1, leadcls, next_op, next_want,
                (lead_ok && next_ok) ? "PASS" : "FAIL", span);
         ok &= a4;
 
