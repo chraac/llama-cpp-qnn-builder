@@ -69,8 +69,8 @@ run_smoke() {
     [ "$IN_CONTAINER" -eq 1 ] || { echo "run_smoke: not in the device container" >&2; exit 1; }
     cd /mnt/build_gaudi || exit 1
     REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
-    local LOG="$OUT/h499_smoke.${REV}.log"
-    echo "=== h499 pre-flight -- gaudi-bringup smoke (rev $REV) ==="
+    local LOG="$OUT/${SMOKE_LABEL:-h499_smoke}.${REV}.log"
+    echo "=== pre-flight -- gaudi-bringup smoke (rev $REV) ==="
     ./gaudi-bringup smoke > "$LOG" 2>&1
     local rc=$?
     # the smoke tool prints its own header (card: HL225, TPCs, RUNG 1 PASS); it
@@ -113,6 +113,55 @@ run_cell() { # $1 = label, $2 = model, $3 = n_predict
     echo "  build: $(grep -m1 '^build:' "$LOG" || echo 'build: ?')"
     if [ "$rc" -ne 0 ]; then
         echo "  !! cell exited $rc -- stop; do not retry a faulted cell" >&2
+        exit "$rc"
+    fi
+    return 0
+}
+
+# h517: the profiling build with the profiler OFF (empty GGML_GAUDI_PROFILE)
+# and ON (a CSV path) on the SAME cell. The discriminator: if the OFF arm
+# faults too, the repack-readback fault is the card's state, not the
+# instrument. A fault stops the run -- never retry, never load the 27B after.
+FAULT_RE='repack: reading the weight back failed|tpc_hbw_rresp_err'
+
+run_h517_cell() { # $1 = arm label, $2 = model, $3 = n_predict, $4 = off|csv
+    local arm="$1" model="$2" n="$3" mode="${4:-csv}"
+    [ "$IN_CONTAINER" -eq 1 ] || { echo "run_h517_cell: not in the device container" >&2; exit 1; }
+    cd /mnt/build_gaudi || exit 1
+    REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
+    local LOG="$OUT/h517_${arm}.${REV}.log"
+    local CSV="$OUT/h517_${arm}.${REV}.csv"
+    [ -f "$model" ] || { echo "  !! model missing: $model" >&2; exit 1; }
+    rm -f "$CSV"
+    local prof=""
+    [ "$mode" = csv ] && prof="$CSV"
+    echo "=== h517 $arm -- $model, -p 32 -n $n -ngl 99 -nkvo 1 -r 1, GGML_GAUDI_PROFILE='${prof}' (rev $REV) ==="
+    echo "  log: $LOG"
+    echo "  csv: ${prof:-<none, profiler off>}"
+    echo "  start $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+    # empty assignment = profiler off (gaudi-prof.h treats "" as off); the
+    # binary is the same GGML_GAUDI_PROFILING build either way.
+    GGML_GAUDI_PROFILE="$prof" timeout 1800 ./llama-bench -m "$model" -p 32 -n "$n" \
+        -ngl 99 -nkvo 1 -r 1 > "$LOG" 2>&1
+    local rc=$?
+    echo "  end   $(date -u '+%Y-%m-%d %H:%M:%S') UTC  exit $rc"
+    attest "$LOG" || exit 1
+    if [ -n "$prof" ]; then
+        echo "  csv rows: $(wc -l < "$CSV" 2>/dev/null || echo 0)"
+        for k in graph op pass copy gap token sync; do
+            printf '    %-6s %s\n' "$k" "$(awk -F, -v k="$k" '$1==k{n++} END{print n+0}' "$CSV" 2>/dev/null)"
+        done
+    fi
+    echo "  llama-bench rows:"
+    grep -E '^\| (Qwen|Llama|meta|qwen|llama)' "$LOG" | sed 's/^/    /' || true
+    if grep -Eq "$FAULT_RE" "$LOG"; then
+        echo "  !! FAULT: repack readback -- recording verbatim, stopping (no retry)" >&2
+        grep -nE 'not completed|no pass snapshot|LIN_DMA|repack|failed|error' "$LOG" | sed 's/^/    /' >&2
+        exit 3
+    fi
+    if [ "$rc" -ne 0 ]; then
+        echo "  !! $arm exited $rc -- stop; do not retry a faulted cell" >&2
+        tail -20 "$LOG" | sed 's/^/    /' >&2
         exit "$rc"
     fi
     return 0
@@ -313,6 +362,14 @@ case "${1:-}" in
     preflight) run_smoke; run_cell preflight "$MODEL_1B" 64 ;;
     price)     run_cell price27 "$MODEL_27B" 32 ;;
     all)       run_smoke; run_cell preflight "$MODEL_1B" 64 || exit $?; echo; run_cell price27 "$MODEL_27B" 32 ;;
+    # h517 discriminator: OFF first; if it faults the session stops before the
+    # ON arm and before any 27B load.
+    off)       SMOKE_LABEL=h517_smoke run_smoke; run_h517_cell off "$MODEL_1B" 64 off ;;
+    on)        run_h517_cell on "$MODEL_1B" 64 csv ;;
+    disc)      SMOKE_LABEL=h517_smoke run_smoke; \
+               run_h517_cell off "$MODEL_1B" 64 off || exit $?; echo; \
+               run_h517_cell on "$MODEL_1B" 64 csv ;;
+    price27)   run_h517_cell price27 "$MODEL_27B" 32 csv ;;
     analyze)   shift; analyze_arm "$@" ;;
-    *) echo "usage: $0 preflight | price | all | analyze <csv> [tokens] [token_ms]" >&2; exit 2 ;;
+    *) echo "usage: $0 preflight | price | all | off | on | disc | price27 | analyze <csv> [tokens] [token_ms]" >&2; exit 2 ;;
 esac
