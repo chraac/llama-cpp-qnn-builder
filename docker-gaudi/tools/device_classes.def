@@ -1,0 +1,57 @@
+# device_classes.def -- the device-time class table (h480).
+#
+# Produced by docker-gaudi/tools/device_classes.py. Regenerate with:
+#   python -I docker-gaudi/tools/device_classes.py \
+#     run_logs/gaudi/device/h435_tg16.2af5e2d14.csv \
+#     run_logs/gaudi/device/h435_prof_tg16.2af5e2d14.log
+#   python -I docker-gaudi/tools/device_classes.py \
+#     run_logs/gaudi/device/h445_prof.b4baab5fc.csv \
+#     run_logs/gaudi/device/h445_prof.b4baab5fc.log
+#   python -I docker-gaudi/tools/device_classes.py \
+#     run_logs/gaudi/device/h447_prof512.b4baab5fc.csv \
+#     run_logs/gaudi/device/h447_prof512.b4baab5fc.log
+#
+# PROVENANCE
+#   rev         2af5e2d14 (12674) for the class rows; b4baab5fc (12675) for the anchors
+#   csv         run_logs/gaudi/device/h435_tg16.2af5e2d14.csv + h435_prof_tg16.2af5e2d14.log
+#   window      decode tokens 2..15 of 16 (S = 401 GAUDI graph_compute per token, from
+#               the split dump; prefill phase + warmup token 0 + first token 1 excluded)
+#               = 14 tokens
+#   model       qwen35 27B Q4_0, tg16, -nkvo 1
+#   denominator device token 63.544 ms/token (mean of the 14 pass-span buckets; sd 0.363,
+#               se 0.097). Every row carries the profiler's own ~4.6 % (5.17 ms/token).
+#   join        6817/6817 graph rows have a `Gaudi Timings:` block (100.0 % of block us
+#               joined; unjoined 0.000 ms). The h445 log has NO such blocks, so only
+#               single-op splits are per-op exact there (12.7 % of its device time).
+#
+# FORMAT: NAME | value | reason
+#   value = us/token in the stated window for a class row; ms/token for an anchor row.
+#   `op-span` is the sum of the `Gaudi Timings:` per-op totals. Those blocks print
+#   `(device 0.0, host ...)` on this run: the batch carrier was on, so the perf
+#   logger fell back to its op-span (host) times. It is therefore an op-span number,
+#   not an independent device measurement. The device measurement is the `pass`
+#   span; the part no op span covers is `not-attributed`, reported and NEVER
+#   distributed across classes.
+
+# --- device classes, tg16, window 14 tokens (rev 2af5e2d14) ---------------------
+MUL_MAT | 14312.2 | op-span us/token; 497.0 launches/token, 28.8 us/launch; 22.5 % of the 63.544 ms device token; the MUL_MAT device time beyond this op span sits in not-attributed (batch carrier)
+ADD | 3689.9 | op-span us/token; 176.0 launches/token, 21.0 us/launch; 5.8 % of the device token
+MUL | 2851.0 | op-span us/token; 321.0 launches/token, 8.9 us/launch; 4.5 % of the device token
+RMS_NORM | 2095.6 | op-span us/token; 289.0 launches/token, 7.3 us/launch; 3.3 % of the device token
+GLU | 492.2 | op-span us/token; 64.0 launches/token, 7.7 us/launch; 0.8 % of the device token (the split dump calls the same 64 nodes SWIGLU)
+SET_ROWS | 221.7 | op-span us/token; 32.0 launches/token, 6.9 us/launch; 0.3 % of the device token
+GET_ROWS | 53.8 | op-span us/token; 2.0 launches/token, 26.9 us/launch; 0.1 % of the device token
+not-attributed | 39828.0 | device us/token from `pass` spans that no op span covers (batch flush/wait); 62.7 % of the device token; never distributed across classes
+
+# --- anchors (the instrument's falsifiers; 5 % gate) ----------------------------
+anchor.device_ms_per_token.h445_prof | 63.398 | mean of 31 pass-span buckets, rev b4baab5fc, csv h445_prof; target 65.04 -> -2.53 % PASS
+anchor.device_ms_per_token.h445_prof2 | 63.438 | mean of 31 pass-span buckets, rev b4baab5fc, csv h445_prof2; target 65.04 -> -2.46 % PASS
+anchor.device_ms_per_token.h435 | 63.544 | mean of 14 pass-span buckets, rev 2af5e2d14; target 65.04 -> -2.30 % PASS (its own recorded value is 63.188 -> +0.56 %)
+anchor.mulmat_ms_per_token.h435 | 14.312 | sum of MUL_MAT op-span totals / 14 tokens, rev 2af5e2d14; target 14.307 -> +0.04 % PASS; the quantity is op-span, not device (the blocks print device 0.0)
+anchor.prefill_ms_per_token.h447_pp512 | 6.300 | last contiguous pass burst 3.226 s / 512 prompt tokens, rev b4baab5fc; target 6.27 -> +0.48 % PASS
+
+# --- placement (GAUDI vs CPU split), last split dump of the same run -----------
+split.gaudi_per_token | 401 | GAUDI graph_compute calls per decoded token
+split.cpu_per_token | 401 | CPU splits per decoded token (device 0 by placement)
+cpu_ops.scale_per_token | 192 | SCALE on CPU splits; part of the 47.19 ms non-device bill (h445)
+cpu_ops.cpy_per_token | 192 | CPY on CPU splits; the -nkvo 1 host-resident state copies (h445)
