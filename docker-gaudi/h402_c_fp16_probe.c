@@ -643,7 +643,23 @@ int main(int argc, char **argv)
         printf("[rpy] STOP: GAUDI_RPY_SHAPE=%s is not a|b (no submit made)\n", sh);
         return 1;
     }
-    const uint32_t dimK = 256u;
+    /* h495: dimK is the one shape axis h402 never varied (every arm ran 256).
+     * The generator already takes it as a parameter; the buffers bound it from
+     * above (B is dimC*dimK f16 in 0x20000 B, so dimK <= 256). Default 256. */
+    uint32_t dimK = 256u;
+    {
+        const char *dk = getenv("GAUDI_RPY_DIMK");
+        if (dk != NULL && dk[0] != '\0') {
+            char *endp = NULL;
+            const long v = strtol(dk, &endp, 10);
+            if (endp == dk || *endp != '\0' || v < 32 || v > 256 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..256 in steps of 32 "
+                       "(no submit made)\n", dk);
+                return 1;
+            }
+            dimK = (uint32_t)v;
+        }
+    }
     const uint32_t dimW = 32u;
     const uint32_t dimC = is_t2 ? 128u : 256u;
     const uint32_t dt_in = 0x08u;    /* fp16 */
