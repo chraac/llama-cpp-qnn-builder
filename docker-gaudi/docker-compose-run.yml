@@ -73,6 +73,10 @@ services:
       # D1/h25: claim Q5_K / IQ4_XS MUL_MAT too (default on); =0 is the A/B
       GGML_GAUDI_Q5_K: ${GGML_GAUDI_Q5_K:-}
       GGML_GAUDI_IQ4_XS: ${GGML_GAUDI_IQ4_XS:-}
+      # h481: the fused Q4_0 GEMV + bias epilogue (opt-in; empty/unset = the
+      # shipped two-launch MUL_MAT -> ADD chain). Without this line
+      # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
+      GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -291,6 +295,10 @@ services:
       # D1/h25: claim Q5_K / IQ4_XS MUL_MAT too (default on); =0 is the A/B
       GGML_GAUDI_Q5_K: ${GGML_GAUDI_Q5_K:-}
       GGML_GAUDI_IQ4_XS: ${GGML_GAUDI_IQ4_XS:-}
+      # h481: the fused Q4_0 GEMV + bias epilogue (opt-in; empty/unset = the
+      # shipped two-launch MUL_MAT -> ADD chain). Without this line
+      # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
+      GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
