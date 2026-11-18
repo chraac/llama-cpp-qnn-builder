@@ -157,6 +157,22 @@
  * unchanged. Only the number of identical form-A reps in the list varies;
  * rep0 (the (1,0) alloc) and the single target+N wait are the same bytes. */
 static unsigned g_reps = FORM_A_REPS;
+static unsigned g_tiles = 1;   /* h495 arm C: descriptors per static ECB list */
+/* h495 arm C2: shift EVERY descriptor's C base by g_ctile_base*C_TILE_BYTES.
+ * tiles=1 + C_TILE=1 isolates "a C base at +0x40000 loses a quarter" from
+ * "two descriptors in one list lose a quarter" -- the store-geometry question. */
+static unsigned g_ctile_base = 0;
+/* h495 arm C3: reverse the descriptor->C-slice mapping. If the SECOND entry
+ * loses a quarter either way the loss follows list position; if the HIGH
+ * address loses either way it follows the store map. */
+static unsigned g_swap = 0;
+/* h495 arm C4: every descriptor writes the SAME C slice. Is the quarter loss a
+ * property of co-issued stores, or of two DIFFERENT destinations? */
+static unsigned g_same = 0;
+/* h495 arm C5: the `yield` bit on every static-desc entry except the last. If
+ * the quarter loss is the engine pipelining two stores through four output
+ * ports, yielding between entries makes them serial and the loss should go. */
+static unsigned g_yield = 0;
 
 /* DCORE0_MME_QM_ARC_DCCM: the group-0 QMAN carrying the CB (h288). */
 #define QMAN_BASE 0x1000007FFC0C0000ull
@@ -184,6 +200,13 @@ static unsigned g_reps = FORM_A_REPS;
 #define CB_OFF   0x8820u               /* recipe_base + 0x820 */
 #define CB_AOFF  0x820u
 #define CB_LEN   768u
+/* h495 arm C: descriptors per static ECB list.  Each tile owns one CB at
+ * CB_AOFF + i*CB_STRIDE and one C slice at C_OFF + i*C_TILE_BYTES.  With the
+ * legacy shape (dimW 512 x dimK 256 f16) one dispatch writes 131072 elements =
+ * 0x40000 B, so the 0x80000-byte C buffer holds exactly two tiles. */
+#define MAX_TILES      2u
+#define CB_STRIDE      0x400u
+#define C_TILE_BYTES   0x40000u
 
 /* h361: the WorkDist's DMA source offset, the anchored image's DYNAMIC
  * descriptor slot (DYN_OFF + 12), read exactly as CB_AOFF is. The captured
@@ -394,23 +417,35 @@ static uint32_t h340_build_dynamic_2chunk(uint8_t * out)
     return total;
 }
 
-/* h340 -- C transcription of build_static_ecb_list_2chunk (256-B, one desc). */
-static uint32_t h340_build_static_2chunk(uint8_t * out)
+/* h340 -- C transcription of build_static_ecb_list_2chunk (256-B, one desc).
+ * h495 arm C: `tiles` descriptors in the ONE list (native's normal form); each
+ * entry is 8 B -- {word0, addr_offset} -- and the switch_cq NOP closes the list
+ * after the last one.  tiles == 1 reproduces the h336 control byte for byte. */
+static uint32_t h340_build_static_2chunk_n(uint8_t * out, unsigned tiles)
 {
     const uint32_t total = ECB_LIST_2CHUNK_SIZE; /* 256 */
+    unsigned t;
     memset(out, 0, total);
     put_u32(out, 0, ecb_list_size_word(total, /*topology_start=*/true, /*yield=*/false));
-    /* {size 768, addr_index 0, addr_offset 0x820, cpu_index CPU_ID_ALL},
-     * opcode 5 (h327 zero-nibble overwrite; default is 4) */
-    uint32_t w0 = ecb_static_desc_word0(CPU_ID_ALL, CB_LEN, 0, false);
-    w0 = (w0 & ~0xFu) | (5u & 0xFu);
-    put_u32(out, 4, w0);
-    put_u32(out, 8, CB_AOFF);
+    for (t = 0; t < tiles; t++) {
+        /* {size 768, addr_index 0, addr_offset CB_AOFF + t*stride, cpu CPU_ID_ALL},
+         * opcode 5 (h327 zero-nibble overwrite; default is 4) */
+        uint32_t w0 = ecb_static_desc_word0(CPU_ID_ALL, CB_LEN, 0,
+                                            g_yield != 0u && (t + 1u < tiles));
+        w0 = (w0 & ~0xFu) | (5u & 0xFu);
+        put_u32(out, 4 + t * 8, w0);
+        put_u32(out, 8 + t * 8, CB_AOFF + t * CB_STRIDE);
+    }
     /* switch_cq NOP immediately after the last command (padding 0) */
-    put_u32(out, 12, ecb_nop_word(0, /*switch_cq=*/true, 0, false));
-    /* filler NOP to 256 (padding 59) */
-    put_pad_nop(out, 16, total, false);
+    put_u32(out, 4 + tiles * 8, ecb_nop_word(0, /*switch_cq=*/true, 0, false));
+    /* filler NOP to 256 */
+    put_pad_nop(out, 8 + tiles * 8, total, false);
     return total;
+}
+
+static uint32_t h340_build_static_2chunk(uint8_t * out)
+{
+    return h340_build_static_2chunk_n(out, 1u);
 }
 
 /* GOLDEN_* = external anchors. h361 changes the DYNAMIC golden: it is now the
@@ -898,6 +933,14 @@ static void append_launch_formA(uint8_t *P, unsigned *off, unsigned calign,
     append_dispatch(P, off, calign, region_core);
 }
 
+/* h495 arm C: a 1-descriptor static list IS the h336 control byte for byte; a
+ * multi-descriptor list is deliberately a different shape, so every h336 static
+ * golden comparison is meaningful only at tiles == 1. */
+static bool sta_bytes_are_golden(const uint8_t *p)
+{
+    return (g_tiles == 1u) ? (memcmp(p, GOLDEN_STA, sizeof(GOLDEN_STA)) == 0) : true;
+}
+
 int main(int argc, char **argv)
 {
     const char *busid = (argc > 1) ? argv[1] : "0000:01:00.0";
@@ -957,6 +1000,58 @@ int main(int argc, char **argv)
         printf("[rpy] dispatch count N=%u (GAUDI_RPY_REPS; default %u)\n",
                g_reps, (unsigned)FORM_A_REPS);
     }
+    /* h495 item 2 (arm C): how many DESCRIPTORS sit inside the one static ECB
+     * list.  Native's normal form -- recipe_ecb.cpp:369-430, mme_signal_info.cpp
+     * :25-34 (signalEn0 on the last descriptor only) -- is N descriptors in one
+     * list, one DISPATCH, one barrier.  This probe has carried exactly one per
+     * list since h289.  Tiles are laid out CB_AOFF + i*CB_STRIDE, each writing
+     * its own 0x40000-byte C slice, so C itself becomes the per-descriptor
+     * witness that §11.101/§11.102 wrongly assumed it already was. */
+    {
+        const char *t_env = getenv("GAUDI_RPY_TILES");
+        if (t_env != NULL && t_env[0] != '\0') {
+            char *endp = NULL;
+            const long v = strtol(t_env, &endp, 10);
+            if (endp == t_env || *endp != '\0' || v < 1 || v > (long)MAX_TILES) {
+                printf("[rpy] STOP: GAUDI_RPY_TILES=%s is not 1..%u (no submit made)\n",
+                       t_env, (unsigned)MAX_TILES);
+                return 1;
+            }
+            g_tiles = (unsigned)v;
+        }
+        {
+            const char *cb_env = getenv("GAUDI_RPY_C_TILE");
+            if (cb_env != NULL && cb_env[0] != '\0') {
+                char *endp = NULL;
+                const long v = strtol(cb_env, &endp, 10);
+                if (endp == cb_env || *endp != '\0' || v < 0 || v > 1) {
+                    printf("[rpy] STOP: GAUDI_RPY_C_TILE=%s is not 0..1 (no submit made)\n", cb_env);
+                    return 1;
+                }
+                g_ctile_base = (unsigned)v;
+            }
+        }
+        {
+            const char *sm_env = getenv("GAUDI_RPY_SAME");
+            if (sm_env != NULL && sm_env[0] != '\0' && sm_env[0] != '0') g_same = 1;
+            {
+                const char *yl_env = getenv("GAUDI_RPY_YIELD");
+                if (yl_env != NULL && yl_env[0] != '\0' && yl_env[0] != '0') g_yield = 1;
+            }
+            const char *sw_env = getenv("GAUDI_RPY_SWAP");
+            if (sw_env != NULL && sw_env[0] != '\0' && sw_env[0] != '0') g_swap = 1;
+        }
+        if (g_swap) printf("[rpy] descriptor->C-slice mapping REVERSED (GAUDI_RPY_SWAP)\n");
+        if (g_same) printf("[rpy] ALL descriptors write C slice 0 (GAUDI_RPY_SAME)\n");
+        printf("[rpy] descriptors per static ECB list=%u (GAUDI_RPY_TILES; default 1)\n", g_tiles);
+        if (g_ctile_base != 0u)
+            printf("[rpy] C base shifted by %u tile(s) = 0x%x bytes (GAUDI_RPY_C_TILE)\n",
+                   g_ctile_base, g_ctile_base * C_TILE_BYTES);
+        if (g_tiles != 1u)
+            printf("[rpy] NOTE tiles=%u: the h336 STATIC-list goldens below are SKIPPED -- a "
+                   "multi-descriptor list is deliberately a different shape (report: %s)\n",
+                   g_tiles, "SKIP(tiles>1)");
+    }
 
     /* Item 0's bytes on the C side: emit the builder's 256-B pair card-free and
      * assert it equals the EXTERNAL goldens BEFORE anything touches the device.
@@ -965,7 +1060,7 @@ int main(int argc, char **argv)
      * Both are measured captures, not this emitter's output. */
     uint8_t dyn_b[ECB_LIST_2CHUNK_SIZE], sta_b[ECB_LIST_2CHUNK_SIZE];
     h340_build_dynamic_2chunk(dyn_b);
-    h340_build_static_2chunk(sta_b);
+    h340_build_static_2chunk_n(sta_b, g_tiles);
     {
         char md_d[33], md_s[33];
         md5_hex(dyn_b, sizeof(dyn_b), md_d);
@@ -976,7 +1071,7 @@ int main(int argc, char **argv)
         printf("[lst] builder dynamic md5=%s\n", md_d);
         printf("[lst] builder static  md5=%s\n", md_s);
         const bool gd = strcmp(md_d, GOLDEN_DYN_MD5) == 0;
-        const bool gs = strcmp(md_s, GOLDEN_STA_MD5) == 0;
+        const bool gs = (g_tiles == 1u) ? (strcmp(md_s, GOLDEN_STA_MD5) == 0) : true;
         printf("[lst] builder md5 == golden (dyn h267 WorkDist / sta h336 control): dyn=%s sta=%s\n",
                gd ? "MATCH" : "MISMATCH", gs ? "MATCH" : "MISMATCH");
         /* h361 GATE0: decode the emitted WorkDist fields, not just the hash. */
@@ -999,7 +1094,7 @@ int main(int argc, char **argv)
                wd_ok ? "PASS" : "FAIL");
         if (!gd || !gs || !wd_ok ||
             memcmp(dyn_b, GOLDEN_DYN, sizeof(GOLDEN_DYN)) != 0 ||
-            memcmp(sta_b, GOLDEN_STA, sizeof(GOLDEN_STA)) != 0) {
+            !sta_bytes_are_golden(sta_b)) {
             printf("[rpy] STOP: builder bytes != golden (no submit made)\n");
             return 1;
         }
@@ -1117,7 +1212,7 @@ int main(int argc, char **argv)
         memcpy(patched_sta + 4, &sd, 4);
         memcpy(patched_sta + 8, &so, 4);
         const bool img_dyn = memcmp(patched_dyn, GOLDEN_DYN_SHELL, 256) == 0;
-        const bool img_sta = memcmp(patched_sta, GOLDEN_STA, 256) == 0;
+        const bool img_sta = sta_bytes_are_golden(patched_sta);
         const bool img_ok  = img_dyn && img_sta;
         printf("[rpy] anchored image: pristine dynamic == h336 shell=%s, patched static == h336 "
                "control=%s -> %s\n",
@@ -1143,19 +1238,28 @@ int main(int argc, char **argv)
         uint8_t cb[1024];
         const uint64_t a_va = bio.device_address + A_OFF;
         const uint64_t b_va = bio.device_address + B_OFF;
-        const uint64_t c_va = bio.device_address + C_OFF;
         const uint32_t sob32 = 0xFC101000u; /* smsync::sob_addr(0, 0x400) low 32 */
-        unsigned n;
-        h289_build_mul_desc(desc, a_va, b_va, c_va, sob32);
-        n = h289_build_cb(cb, desc);
-        if (n != CB_LEN) { printf("[rpy] STOP: CB %u != %u (no submit made)\n", n, CB_LEN); return 5; }
-        memcpy(image + CB_OFF, cb, n);
-        printf("[rpy] operands A=0x%llx B=0x%llx C=0x%llx; desc va dwords: "
-               "%08x %08x %08x %08x %08x %08x %08x %08x; cb_len=%u\n",
+        unsigned n = 0, t;
+        /* h495 arm C: one descriptor (and therefore one CB) per tile, each with
+         * its own C slice, all referenced from the ONE static ECB list. */
+        for (t = 0; t < g_tiles; t++) {
+            const unsigned slot = g_same ? 0u
+                : ((g_swap && g_tiles > 1u) ? (g_tiles - 1u - t) : t);
+            const uint64_t c_va = bio.device_address + C_OFF +
+                (uint64_t)(slot + g_ctile_base) * C_TILE_BYTES;
+            h289_build_mul_desc(desc, a_va, b_va, c_va, sob32);
+            n = h289_build_cb(cb, desc);
+            if (n != CB_LEN) { printf("[rpy] STOP: CB %u != %u (no submit made)\n", n, CB_LEN); return 5; }
+            memcpy(image + CB_OFF + (size_t)t * CB_STRIDE, cb, n);
+            printf("[rpy] tile %u: CB at region+0x%x C=0x%llx ", t, CB_AOFF + t * CB_STRIDE,
+                   (unsigned long long)c_va);
+            printf("desc va dwords: %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                   desc[0x008 / 4], desc[0x00C / 4], desc[0x010 / 4], desc[0x014 / 4],
+                   desc[0x018 / 4], desc[0x01C / 4], desc[0x020 / 4], desc[0x024 / 4]);
+        }
+        printf("[rpy] operands A=0x%llx B=0x%llx C=0x%llx; cb_len=%u; tiles=%u\n",
                (unsigned long long)a_va, (unsigned long long)b_va,
-               (unsigned long long)c_va,
-               desc[0x008 / 4], desc[0x00C / 4], desc[0x010 / 4], desc[0x014 / 4],
-               desc[0x018 / 4], desc[0x01C / 4], desc[0x020 / 4], desc[0x024 / 4], n);
+               (unsigned long long)(bio.device_address + C_OFF), n, g_tiles);
         /* h475 ENGAGEMENT PROOF (source-first, before the sweep): decode the
          * sync contract this descriptor actually carries. Source: mme.h:248-286
          * (MmeSyncObject), mme_signal_info.cpp:82-150 (getSignalMask = all
@@ -1268,9 +1372,9 @@ int main(int argc, char **argv)
         md5_hex(dyn_b, sizeof(dyn_b), md);
         md5_hex(sta_b, sizeof(sta_b), mdp);
         const bool gd = strcmp(md, GOLDEN_DYN_MD5) == 0;
-        const bool gs = strcmp(mdp, GOLDEN_STA_MD5) == 0;
+        const bool gs = (g_tiles == 1u) ? (strcmp(mdp, GOLDEN_STA_MD5) == 0) : true;
         const bool bd = memcmp(dyn_b, GOLDEN_DYN, sizeof(GOLDEN_DYN)) == 0;
-        const bool bs = memcmp(sta_b, GOLDEN_STA, sizeof(GOLDEN_STA)) == 0;
+        const bool bs = sta_bytes_are_golden(sta_b);
         printf("[lst] GATE builder dyn md5=%s first32:", md);
         for (unsigned i = 0; i < 32; i++) printf(" %02x", dyn_b[i]);
         printf("\n");
@@ -1286,7 +1390,7 @@ int main(int argc, char **argv)
          * dynamic slot (the builder's WorkDist chunk is published over it at
          * submit time) and the h336 static control after the descriptor patch. */
         const bool img_dyn = memcmp(image + DYN_OFF, GOLDEN_DYN_SHELL, 256) == 0;
-        const bool img_sta = memcmp(image + STA_OFF, GOLDEN_STA, 256) == 0;
+        const bool img_sta = sta_bytes_are_golden(image + STA_OFF);
         printf("[lst] GATE anchored image: dynamic==h336 shell=%s static==h336 control=%s -> %s\n",
                img_dyn ? "PASS" : "FAIL", img_sta ? "PASS" : "FAIL",
                (img_dyn && img_sta) ? "PASS" : "FAIL");
@@ -1762,6 +1866,21 @@ int main(int argc, char **argv)
             }
             printf("[rpy] C[%u f16] 1536.0=%u sentinel=%u other=%u max_abs_diff=%g mismatches=%u\n",
                    n32k, n1536, nsent, nother, maxdiff, nmis);
+            /* h495 arm C: one line per tile. With tiles > 1 every element must be
+             * 1536.0 (no sentinel left); with tiles == 1 tile 0 is the written
+             * half and tile 1 must remain untouched sentinel. */
+            if (g_tiles > 1u) {
+                const unsigned per = n32k / g_tiles;
+                for (unsigned t = 0; t < g_tiles; t++) {
+                    unsigned ok = 0, sent = 0;
+                    for (unsigned i = t * per; i < (t + 1u) * per && i < n32k; i++) {
+                        if (h[i] == 0x6600u) ok++;
+                        else if (h[i] == 0xBC00u) sent++;
+                    }
+                    printf("[rpy] tile %u [%u..%u): 1536.0=%u/%u sentinel=%u\n",
+                           t, t * per, (t + 1u) * per, ok, per, sent);
+                }
+            }
             printf("[rpy] C first8:");
             for (unsigned i = 0; i < 8 && i < n32k; i++)
                 printf(" 0x%04x(%g)", h[i], half_to_float(h[i]));
