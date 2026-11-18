@@ -149,7 +149,14 @@
 #define CHUNK    2048u
 
 /* form A: N dispatches per SO-set allocation (mme-code-research.md 11.86.3). */
+#ifndef FORM_A_REPS
 #define FORM_A_REPS 16u
+#endif
+/* h475 N-sweep: the RUNTIME dispatch count (GAUDI_RPY_REPS, 1..FORM_A_REPS).
+ * Unset -> FORM_A_REPS, so the h470/h361 arm bytes and control flow are
+ * unchanged. Only the number of identical form-A reps in the list varies;
+ * rep0 (the (1,0) alloc) and the single target+N wait are the same bytes. */
+static unsigned g_reps = FORM_A_REPS;
 
 /* DCORE0_MME_QM_ARC_DCCM: the group-0 QMAN carrying the CB (h288). */
 #define QMAN_BASE 0x1000007FFC0C0000ull
@@ -885,6 +892,23 @@ int main(int argc, char **argv)
      * falsifier); GAUDI_RPY_FINAL_RELEASE=0 drops it for the no-release arm. */
     const char *rel_env = getenv("GAUDI_RPY_FINAL_RELEASE");
     const bool do_release = !(rel_env != NULL && strcmp(rel_env, "0") == 0);
+    /* h475 N-sweep: the dispatch count. Default 16 (the h470 arm). */
+    {
+        const char *reps_env = getenv("GAUDI_RPY_REPS");
+        if (reps_env != NULL && reps_env[0] != '\0') {
+            char *endp = NULL;
+            const long v = strtol(reps_env, &endp, 10);
+            if (endp == reps_env || *endp != '\0' ||
+                v < 1 || v > (long)FORM_A_REPS) {
+                printf("[rpy] STOP: GAUDI_RPY_REPS=%s is not 1..%u (no submit made)\n",
+                       reps_env, (unsigned)FORM_A_REPS);
+                return 1;
+            }
+            g_reps = (unsigned)v;
+        }
+        printf("[rpy] dispatch count N=%u (GAUDI_RPY_REPS; default %u)\n",
+               g_reps, (unsigned)FORM_A_REPS);
+    }
 
     /* Item 0's bytes on the C side: emit the builder's 256-B pair card-free and
      * assert it equals the EXTERNAL goldens BEFORE anything touches the device.
@@ -1067,6 +1091,36 @@ int main(int argc, char **argv)
                (unsigned long long)c_va,
                desc[0x008 / 4], desc[0x00C / 4], desc[0x010 / 4], desc[0x014 / 4],
                desc[0x018 / 4], desc[0x01C / 4], desc[0x020 / 4], desc[0x024 / 4], n);
+        /* h475 ENGAGEMENT PROOF (source-first, before the sweep): decode the
+         * sync contract this descriptor actually carries. Source: mme.h:248-286
+         * (MmeSyncObject), mme_signal_info.cpp:82-150 (getSignalMask = all
+         * outer loops -> one signal per descriptor), :264-272 (soValue=1,
+         * soOp=1), :256-263 (slave signaling), mme_descriptor_generator.cpp:
+         * 866-874 (a slave SO addr is valid only when signalEnX && slaveSignalEn
+         * && slaveXUseSlaveSOAddr). These words come from h289_desc.h:122-127,
+         * the same vendor shape h402 uses. */
+        {
+            const uint32_t s0 = desc[0x140 / 4], v0 = desc[0x148 / 4], v1 = desc[0x150 / 4];
+            printf("[sobdesc] dw0@0x140=0x%08x signalMask0=%u signalEn0=%u signalMask1=%u "
+                   "signalEn1=%u masterWaitFence=%u slaveSendFence=%u slaveSignalEn=%u "
+                   "slave0UseSlaveSO=%u slave1UseSlaveSO=%u slave0UseMasterSO+4=%u "
+                   "slave1UseMasterSO+4=%u\n",
+                   s0, s0 & 0x3Fu, (s0 >> 6) & 1u, (s0 >> 8) & 0x3Fu, (s0 >> 14) & 1u,
+                   (s0 >> 15) & 1u, (s0 >> 16) & 1u, (s0 >> 17) & 1u,
+                   (s0 >> 18) & 1u, (s0 >> 19) & 1u, (s0 >> 20) & 1u, (s0 >> 21) & 1u);
+            printf("[sobdesc] so0Val@0x148=0x%08x soValue=%u soOp=%u | so1Val@0x150=0x%08x "
+                   "soValue=%u soOp=%u\n",
+                   v0, v0 & 0x7FFFu, (v0 >> 31) & 1u, v1, v1 & 0x7FFFu, (v1 >> 31) & 1u);
+            const uint32_t b0 = desc[0x020 / 4], b1 = desc[0x024 / 4];
+            printf("[sobdesc] brains dw @0x020=0x%08x @0x024=0x%08x", b0, b1);
+            for (unsigned i = 0; i < 4; i++)
+                printf(" %02x(masterEn=%u slaveEn=%u)", (b0 >> (8 * i)) & 0xffu,
+                       ((b0 >> (8 * i)) >> 6) & 1u, ((b0 >> (8 * i)) >> 7) & 1u);
+            for (unsigned i = 0; i < 4; i++)
+                printf(" %02x(masterEn=%u slaveEn=%u)", (b1 >> (8 * i)) & 0xffu,
+                       ((b1 >> (8 * i)) >> 6) & 1u, ((b1 >> (8 * i)) >> 7) & 1u);
+            printf("\n");
+        }
         printf("[rpy] cb first=%08x %08x last=%08x %08x tail=%08x %08x %08x %08x\n",
                *(uint32_t *)&cb[0], *(uint32_t *)&cb[4],
                *(uint32_t *)&cb[184 * 4], *(uint32_t *)&cb[185 * 4],
@@ -1194,7 +1248,7 @@ int main(int argc, char **argv)
                                                       arm_rel_bits != 0u, arm_alloc_bits != 0u,
                                                       b2b_bit);
         memset(prog, 0, sizeof(prog));
-        for (unsigned r = 0; r < FORM_A_REPS; r++) {
+        for (unsigned r = 0; r < g_reps; r++) {
             gstart[r] = goff;
             append_launch_formA(prog, &goff, gcalign, bir.device_address + 0x8000,
                                 bir.core_address, cgi.index_in_scheduler,
@@ -1213,7 +1267,8 @@ int main(int argc, char **argv)
             grel_dw0 = append_alloc_unit(prog, &goff, gcalign, cgi.index_in_scheduler,
                                          /*rel=*/true, /*alloc=*/false, /*b2b=*/false, NULL);
         }
-        const unsigned l0 = gend[0] - gstart[0], l1 = gend[1] - gstart[1];
+        const unsigned l0 = gend[0] - gstart[0];
+        const unsigned l1 = (g_reps > 1u) ? (gend[1] - gstart[1]) : 0u;   /* h475: N=1 has no rep1 */
 
         /* diagnostic, not the assertion: the same builder from offset 0. The
          * mandated GATE3 below is measured at the REAL ring position. */
@@ -1243,9 +1298,13 @@ int main(int argc, char **argv)
         printf("[lst] GATE bytes rep0[%u] @%u:", l0, gstart[0]);
         for (unsigned i = 0; i < l0; i++) printf(" %02x", prog[gstart[0] + i]);
         printf("\n");
-        printf("[lst] GATE bytes rep1[%u] @%u:", l1, gstart[1]);
-        for (unsigned i = 0; i < l1; i++) printf(" %02x", prog[gstart[1] + i]);
-        printf("\n");
+        if (g_reps > 1u) {
+            printf("[lst] GATE bytes rep1[%u] @%u:", l1, gstart[1]);
+            for (unsigned i = 0; i < l1; i++) printf(" %02x", prog[gstart[1] + i]);
+            printf("\n");
+        } else {
+            printf("[lst] GATE bytes rep1: SKIP (N=1, no rep1)\n");
+        }
 
         /* rep 0 carries exactly one alloc unit, and it is the ARM's word.
          * h351 adds the dword0 DECODE (11.86.5): opcode / cg / target / rel /
@@ -1280,7 +1339,7 @@ int main(int argc, char **argv)
         /* reps 1..15 must contain neither alloc-barrier opcode 6 nor h340's
          * 06 0a 80 11 bytes; the scan is over their exact emitted spans. */
         unsigned bad_op = 0, bad_seq = 0, scanned = 0;
-        for (unsigned r = 1; r < FORM_A_REPS; r++) {
+        for (unsigned r = 1; r < g_reps; r++) {
             const uint8_t *p = prog + gstart[r];
             const unsigned len = gend[r] - gstart[r];
             scanned += len;
@@ -1294,8 +1353,9 @@ int main(int argc, char **argv)
             }
         }
         const bool a3 = (bad_op == 0 && bad_seq == 0);
-        printf("[lst] GATE2 reps1..%u no alloc opcode6=%u no 06 0a 80 11=%u over %u bytes -> %s\n",
-               (unsigned)FORM_A_REPS - 1u, bad_op, bad_seq, scanned, a3 ? "PASS" : "FAIL");
+        printf("[lst] GATE2 reps1..%u no alloc opcode6=%u no 06 0a 80 11=%u over %u bytes -> %s%s\n",
+               (g_reps > 0u) ? g_reps - 1u : 0u, bad_op, bad_seq, scanned, a3 ? "PASS" : "FAIL",
+               (g_reps > 1u) ? "" : " (N=1: vacuous)");
         ok &= a3;
         /* ---- GATE3 (h351 CORRECTED): the unit's OWN CONTENT, not a span.
          * At the live ring offset, rep 0's inserted bytes must be exactly the
@@ -1389,7 +1449,7 @@ int main(int argc, char **argv)
         } else {
             printf("[lst] GATE release-only barrier disabled (GAUDI_RPY_FINAL_RELEASE=0)\n");
         }
-        printf("[lst] GATE program_bytes=%u reps=%u%s\n", goff, (unsigned)FORM_A_REPS,
+        printf("[lst] GATE program_bytes=%u reps=%u%s\n", goff, g_reps,
                do_release ? " +release" : "");
 
         if (!ok) {
@@ -1464,7 +1524,7 @@ int main(int argc, char **argv)
     unsigned rep_start[FORM_A_REPS], rep_end[FORM_A_REPS];
     unsigned rel_off = 0;
     uint32_t rel_dw0 = 0;
-    for (unsigned r = 0; r < FORM_A_REPS; r++) {
+    for (unsigned r = 0; r < g_reps; r++) {
         rep_start[r] = off;
         append_launch_formA(P, &off, calign, bir.device_address + 0x8000, bir.core_address,
                             cgi.index_in_scheduler, /*with_alloc=*/r == 0,
@@ -1495,8 +1555,10 @@ int main(int argc, char **argv)
     }
     printf("[rpy] form A program %u bytes: %u reps (rep0=%u rep1=%u delta=%d), "
            "rep0 alloc bits=%u, %s; descriptor target region+0x%x\n",
-           off, (unsigned)FORM_A_REPS, rep_end[0] - rep_start[0], rep_end[1] - rep_start[1],
-           (int)((rep_end[0] - rep_start[0]) - (rep_end[1] - rep_start[1])),
+           off, g_reps, rep_end[0] - rep_start[0],
+           (g_reps > 1u) ? (rep_end[1] - rep_start[1]) : 0u,
+           (g_reps > 1u) ? (int)((rep_end[0] - rep_start[0]) - (rep_end[1] - rep_start[1]))
+                         : (int)(rep_end[0] - rep_start[0]),
            arm_alloc_bits,
            do_release ? "release-only 0x10800a06 LAST" : "no final release",
            CB_AOFF);
@@ -1509,14 +1571,14 @@ int main(int argc, char **argv)
         clock_gettime(CLOCK_MONOTONIC, &ta0);
         rc = scal_stream_submit(st, off, si.submission_alignment);
         form_a_wait = (rc == 0) ?
-            scal_completion_group_wait(cg, target + (int)FORM_A_REPS, 5000000) : -99;
+            scal_completion_group_wait(cg, target + (int)g_reps, 5000000) : -99;
         clock_gettime(CLOCK_MONOTONIC, &ta1);
         form_a_wall_ms = (double)(ta1.tv_sec - ta0.tv_sec) * 1e3 +
                          (double)(ta1.tv_nsec - ta0.tv_nsec) / 1e6;
         printf("[rpy] launch submit %d (pi=%u); wait rc=%d (target %d); wall=%.4f ms\n",
-               rc, off, form_a_wait, target + (int)FORM_A_REPS, form_a_wall_ms);
+               rc, off, form_a_wait, target + (int)g_reps, form_a_wall_ms);
         fflush(stdout);
-        if (form_a_wait == 0) target += (int)FORM_A_REPS;
+        if (form_a_wait == 0) target += (int)g_reps;
     }
 
     usleep(1000000);
@@ -1537,13 +1599,13 @@ int main(int argc, char **argv)
      * costs at most 100 ms and the loop stops at the first success. This turns
      * "it timed out" into a number, which is what distinguishes h340's rep-6
      * cutoff from any other. ---- */
-    int retired = (form_a_wait == 0) ? (int)FORM_A_REPS : -1;
+    int retired = (form_a_wait == 0) ? (int)g_reps : -1;
     if (form_a_wait != 0) {
-        for (int k = (int)FORM_A_REPS; k >= 1; k--) {
+        for (int k = (int)g_reps; k >= 1; k--) {
             if (scal_completion_group_wait(cg, target + k, 100000) == 0) { retired = k; break; }
         }
         printf("[rpy] CG counter probe: target=%d retired=%d of %u (highest CG target reached)\n",
-               target, retired, (unsigned)FORM_A_REPS);
+               target, retired, g_reps);
     }
     {
         unsigned moved = 0;
@@ -1641,11 +1703,11 @@ int main(int argc, char **argv)
     {
         const double flops = 2.0 * 512.0 * 256.0 * 256.0; /* 67.108864 MFLOP */
         if (rc == 0 && form_a_wait == 0 && form_a_wall_ms > 0.0) {
-            const double per_rep_ms = form_a_wall_ms / (double)FORM_A_REPS;
+            const double per_rep_ms = form_a_wall_ms / (double)g_reps;
             const double tf_per_rep = flops / ((per_rep_ms * 1e-3) * 1e12);
             printf("[rpy] MME form A: reps=%u submit=1 wait=1 wall=%.4f ms wall_per_rep=%.4f ms "
                    "TFLOPS_per_rep=%.4f (2*512*256*256/wall_per_rep)\n",
-                   (unsigned)FORM_A_REPS, form_a_wall_ms, per_rep_ms, tf_per_rep);
+                   g_reps, form_a_wall_ms, per_rep_ms, tf_per_rep);
             printf("[rpy] MME shape: dimK 256 x dimC 256 x dimW 512, dense fp16 in/out, "
                    "C 131072 f16; TPC same-shape baseline: not measured\n");
             if (per_rep_ms < 0.000155) {
