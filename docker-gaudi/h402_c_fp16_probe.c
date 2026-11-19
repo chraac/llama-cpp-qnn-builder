@@ -108,6 +108,29 @@ static uint32_t g_aspat_full = 0u;   /* h556: 0 = golden dimW/8-1, 1 = dimW-1 */
 /* h556: A-port base-offset multiplier, in units of dimC. 2 = the h289 golden. */
 static uint32_t g_aoff_mult = 2u;
 
+/* h556: two-engine carriage. g_eng2 publishes a second 256-B static chunk at
+ * STA_OFF+0x100 (one STATIC_DESC_V2 tagged cpu_index 1) pointing at a second CB
+ * at CB_AOFF+0x400, and dispatches with static_ecb_list_eng_offset = 1. */
+static uint32_t g_eng2 = 0u;
+
+/* Load 182 "dNNN xxxxxxxx" words; returns 1 if any were read. */
+static int h556_load_desc_file(const char *path, uint32_t *d)
+{
+    FILE *fp = fopen(path, "r");
+    char line[256];
+    int loaded = 0;
+    if (fp == NULL) return 0;
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        unsigned i, v;
+        if (sscanf(line, "d%u %x", &i, &v) == 2 && i < H289_DESC_DW) {
+            d[i] = v;
+            loaded = 1;
+        }
+    }
+    fclose(fp);
+    return loaded;
+}
+
 static void mme_build_mul_desc_shape(uint32_t *d, uint64_t a_va, uint64_t b_va,
                                      uint64_t c_va, uint32_t sob_addr,
                                      uint32_t dt_in, uint32_t dt_out,
@@ -714,7 +737,7 @@ static void append_launch(uint8_t *P, unsigned *off, unsigned calign,
         d->single_static_chunk = 1;
         d->single_dynamic_chunk = 1;
         d->static_ecb_list_offset = 1;
-        d->static_ecb_list_eng_offset = 0;
+        d->static_ecb_list_eng_offset = g_eng2 ? 1u : 0u;
         d->use_gc_nop = 0;
         d->dynamic_ecb_list_addr_256 = (region_core + 0x8400u) >> 8;
         *off += (unsigned)sizeof(*d);
@@ -791,6 +814,10 @@ int main(int argc, char **argv)
         if (sp != NULL && sp[0] != 0) {
             g_aspat_full = (strtol(sp, NULL, 10) != 0) ? 1u : 0u;
         }
+    }
+    {
+        const char *e2 = getenv("GAUDI_RPY_ENG2");
+        if (e2 != NULL && e2[0] != 0 && e2[0] != '0') g_eng2 = 1u;
     }
     {
         const char *ao = getenv("GAUDI_RPY_AOFF");
@@ -952,27 +979,11 @@ int main(int argc, char **argv)
              * h556_mme_goldens --words).  Only the operand base addresses and the
              * SOB address are ours; everything else is the generator's. */
             const char *df = getenv("GAUDI_RPY_DESC_FILE");
-            int loaded = 0;
             if (df != NULL && df[0] != 0) {
-                FILE *fp = fopen(df, "r");
-                if (fp == NULL) {
-                    printf("[rpy] STOP: cannot open descriptor file %s (no submit made)\n", df);
+                if (!h556_load_desc_file(df, desc)) {
+                    printf("[rpy] STOP: descriptor file %s had no words\n", df);
                     return 5;
                 }
-                {
-                    /* the file carries the generator's chatter too; scan line by line
-                     * and take only the "dNNN xxxxxxxx" rows */
-                    char line[256];
-                    while (fgets(line, sizeof(line), fp) != NULL) {
-                        unsigned idx, val;
-                        if (sscanf(line, "d%u %x", &idx, &val) == 2 && idx < H289_DESC_DW) {
-                            desc[idx] = val;
-                            loaded = 1;
-                        }
-                    }
-                }
-                fclose(fp);
-                if (!loaded) { printf("[rpy] STOP: descriptor file %s had no words\n", df); return 5; }
                 /* our addresses; the generator leaves these zero */
                 put64_(desc, 0x000, c_va + 2ull * dimK);
                 put64_(desc, 0x008, c_va);
@@ -991,6 +1002,57 @@ int main(int argc, char **argv)
         n = h289_build_cb(cb, desc);
         if (n != CB_LEN) { printf("[rpy] STOP: CB %u != %u (no submit made)\n", n, CB_LEN); return 5; }
         memcpy(image + CB_OFF, cb, n);
+        if (g_eng2) {
+            /* engine 1: its own descriptor (one row phase apart), its own CB at
+             * CB_AOFF+0x400, its own 256-B static chunk at STA_OFF+0x100. */
+            static uint32_t desc2[H289_DESC_DW];
+            uint8_t cb2[1024];
+            const char *df2 = getenv("GAUDI_RPY_DESC_FILE2");
+            unsigned n2;
+            if (df2 == NULL || df2[0] == 0) {
+                printf("[rpy] STOP: GAUDI_RPY_ENG2=1 needs GAUDI_RPY_DESC_FILE2 (no submit made)\n");
+                return 5;
+            }
+            memcpy(desc2, desc, sizeof(desc2));
+            if (!h556_load_desc_file(df2, desc2)) {
+                printf("[rpy] STOP: descriptor file %s had no words\n", df2);
+                return 5;
+            }
+            put64_(desc2, 0x000, c_va + 2ull * dimK);
+            put64_(desc2, 0x008, c_va);
+            put64_(desc2, 0x010, a_va);
+            put64_(desc2, 0x018, b_va);
+            put32_(desc2, 0x144, sob32);
+            n2 = h289_build_cb(cb2, desc2);
+            if (n2 != CB_LEN) { printf("[rpy] STOP: CB2 %u != %u\n", n2, CB_LEN); return 5; }
+            if (CB_OFF + 0x400u + n2 > EXT_IMG) {
+                printf("[rpy] STOP: engine-1 CB past the image (no submit made)\n");
+                return 5;
+            }
+            memcpy(image + CB_OFF + 0x400u, cb2, n2);
+            /* second 256-B chunk = a copy of the first with cpu_index 1 and the
+             * target moved by 0x400; the switch NOP and padding ride along */
+            memcpy(image + STA_OFF + 0x100, image + STA_OFF, 0x100);
+            {
+                uint32_t sd1, so1;
+                memcpy(&sd1, image + STA_OFF + 0x104, 4);
+                memcpy(&so1, image + STA_OFF + 0x108, 4);
+                sd1 = (sd1 & ~(0xffu << 8)) | (1u << 8);
+                sd1 = (sd1 & ~(0x1fffu << 16)) | ((CB_LEN & 0x1fffu) << 16);
+                so1 = CB_AOFF + 0x400u;
+                memcpy(image + STA_OFF + 0x104, &sd1, 4);
+                memcpy(image + STA_OFF + 0x108, &so1, 4);
+                /* chunk 0's entry is engine 0 explicitly */
+                {
+                    uint32_t sd0;
+                    memcpy(&sd0, image + STA_OFF + 4, 4);
+                    sd0 = (sd0 & ~(0xffu << 8)) | (0u << 8);
+                    memcpy(image + STA_OFF + 4, &sd0, 4);
+                }
+                printf("[rpy] ENG2: chunk0 cpu=0 -> 0x%x, chunk1 cpu=1 -> 0x%x (size %u)\n",
+                       CB_AOFF, so1, (sd1 >> 16) & 0x1fffu);
+            }
+        }
         printf("[rpy] operands A=0x%llx B=0x%llx C=0x%llx; desc hdr=%08x %08x %08x %08x %08x; cb_len=%u\n",
                (unsigned long long)a_va, (unsigned long long)b_va,
                (unsigned long long)c_va,
