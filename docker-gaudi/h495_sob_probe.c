@@ -1341,6 +1341,39 @@ int main(int argc, char **argv)
             h289_build_mul_desc(desc, a_va, b_va, c_va, sob32);
             n = h289_build_cb(cb, desc);
             if (n != CB_LEN) { printf("[rpy] STOP: CB %u != %u (no submit made)\n", n, CB_LEN); return 5; }
+            /* h495 arm G: what is the 17.4 us fixed cost made of?  Same submit,
+             * same static entry, different CB content.  The completion group
+             * still advances (alloc + dispatch barrier), so the wall time is the
+             * CP/ARC cost of executing THIS buffer; with no command the engine
+             * never starts, and with no descriptor it never gets one.        */
+            {
+                const char *cm = getenv("GAUDI_RPY_CB_MODE");
+                const uint32_t nop_pair[2] = { 0u, 0x0A000000u };
+                unsigned o;
+                if (cm == NULL || cm[0] == '\0') cm = "full";
+                if (strcmp(cm, "nocmd") == 0) {
+                    memcpy(cb + 8u + H289_DESC_DW * 4u, nop_pair, 8);
+                    if (t == 0) printf("[rpy] CB mode=nocmd: 728-B poke, no WREG_32\n");
+                } else if (strcmp(cm, "short") == 0) {
+                    uint8_t t2[1024];
+                    const uint32_t h0 = 8u;
+                    const uint32_t h1 = (2u << 24) | ((H289_MME_DESC_REG & 0xFFFFu) << 8);
+                    memset(t2, 0, sizeof(t2));
+                    memcpy(t2, &h0, 4); memcpy(t2 + 4, &h1, 4);
+                    memcpy(t2 + 8, desc, 32);                  /* 32-B descriptor */
+                    for (o = 40; o + 8 <= CB_LEN; o += 8) memcpy(t2 + o, nop_pair, 8);
+                    memcpy(cb, t2, CB_LEN);
+                    if (t == 0) printf("[rpy] CB mode=short: 32-B poke, no WREG_32\n");
+                } else if (strcmp(cm, "nop") == 0) {
+                    for (o = 0; o + 8 <= CB_LEN; o += 8) memcpy(cb + o, nop_pair, 8);
+                    if (t == 0) printf("[rpy] CB mode=nop: no descriptor, no command\n");
+                } else if (strcmp(cm, "full") != 0) {
+                    printf("[rpy] STOP: GAUDI_RPY_CB_MODE=%s is not full|nocmd|short|nop\n", cm);
+                    return 5;
+                } else if (t == 0) {
+                    printf("[rpy] CB mode=full: 728-B poke + WREG_32 (the baseline)\n");
+                }
+            }
             memcpy(image + CB_OFF + (size_t)t * CB_STRIDE, cb, n);
             printf("[rpy] tile %u: CB at region+0x%x C=0x%llx ", t, CB_AOFF + t * CB_STRIDE,
                    (unsigned long long)c_va);
