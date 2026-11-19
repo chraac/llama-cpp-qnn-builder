@@ -124,13 +124,13 @@ run_cell() { # $1 = label, $2 = model, $3 = n_predict
 # instrument. A fault stops the run -- never retry, never load the 27B after.
 FAULT_RE='repack: reading the weight back failed|tpc_hbw_rresp_err'
 
-run_h517_cell() { # $1 = arm label, $2 = model, $3 = n_predict, $4 = off|csv
-    local arm="$1" model="$2" n="$3" mode="${4:-csv}"
+run_h517_cell() { # $1 = arm label, $2 = model, $3 = n_predict, $4 = off|csv, $5 = log prefix (default h517)
+    local arm="$1" model="$2" n="$3" mode="${4:-csv}" prefix="${5:-h517}"
     [ "$IN_CONTAINER" -eq 1 ] || { echo "run_h517_cell: not in the device container" >&2; exit 1; }
     cd /mnt/build_gaudi || exit 1
     REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
-    local LOG="$OUT/h517_${arm}.${REV}.log"
-    local CSV="$OUT/h517_${arm}.${REV}.csv"
+    local LOG="$OUT/${prefix}_${arm}.${REV}.log"
+    local CSV="$OUT/${prefix}_${arm}.${REV}.csv"
     [ -f "$model" ] || { echo "  !! model missing: $model" >&2; exit 1; }
     rm -f "$CSV"
     local prof=""
@@ -165,6 +165,20 @@ run_h517_cell() { # $1 = arm label, $2 = model, $3 = n_predict, $4 = off|csv
         exit "$rc"
     fi
     return 0
+}
+
+# ------------------------------------------------------------- h538 -------
+# h538 (label-only wrapper, no new measurement logic): the h499 instrument
+# under the mandated h538_ artifact prefix. The LUT arena is a hard gate --
+# h525 proved a fresh tree without kernels/tpc_func_lut*.bin faults the card
+# (CS 176 tpc_hbw_rresp_err), so refuse to load any model before checking it.
+run_h538_cell() { # $1 = arm label, $2 = model, $3 = n_predict
+    local lut1=/mnt/build_gaudi/kernels/tpc_func_lut.bin lut32=/mnt/build_gaudi/kernels/tpc_func_lut32.bin
+    echo "=== h538 LUT arena: $(ls /mnt/build_gaudi/kernels/tpc_func_lut*.bin 2>/dev/null | tr '\n' ' ')"
+    if [ ! -f "$lut1" ] || [ ! -f "$lut32" ]; then
+        echo "  !! LUT arena incomplete -- refusing to load a model (h525)" >&2; exit 1
+    fi
+    run_h517_cell "$@" csv h538
 }
 
 # ------------------------------------------------------------- analyze ---
@@ -252,7 +266,12 @@ def main():
     print("kinds:", dict(sorted(kinds.items())))
     gaps  = [r for r in rows if r[0] == "gap"]
     toks  = [r for r in rows if r[0] == "token"]
-    passes= [(r[2], r[3]) for r in rows if r[0] == "pass"]
+    # h538: `pass` rows are (t0_us, dur_us) and union_overlap() expects (start, end).
+    # They were fed raw, so every interval failed `hi > lo` (dur << t0) and the
+    # pass-union was always 0 -- the printed "island" absorbed the device drain
+    # (75.81 ms / +405 % on the h538 27B CSV; 16.6 ms with this fix, reproducing
+    # h499's 16.9). copy/sync stay (t0, dur): contain() reads only the start.
+    passes= [(r[2], r[2] + r[3]) for r in rows if r[0] == "pass"]
     d2hs  = [(r[2], r[3]) for r in rows if r[0] == "copy" and r[5] == 1]
     syncs = [(r[2], r[3]) for r in rows if r[0] == "sync"]
     graphs= sorted([r for r in rows if r[0] == "graph"], key=lambda r: r[2])
@@ -370,6 +389,9 @@ case "${1:-}" in
                run_h517_cell off "$MODEL_1B" 64 off || exit $?; echo; \
                run_h517_cell on "$MODEL_1B" 64 csv ;;
     price27)   run_h517_cell price27 "$MODEL_27B" 32 csv ;;
+    h538)      SMOKE_LABEL=h538_smoke run_smoke; \
+               run_h538_cell 1b "$MODEL_1B" 64 || exit $?; echo; \
+               run_h538_cell 27b "$MODEL_27B" 32 ;;
     analyze)   shift; analyze_arm "$@" ;;
-    *) echo "usage: $0 preflight | price | all | off | on | disc | price27 | analyze <csv> [tokens] [token_ms]" >&2; exit 2 ;;
+    *) echo "usage: $0 preflight | price | all | off | on | disc | price27 | h538 | analyze <csv> [tokens] [token_ms]" >&2; exit 2 ;;
 esac
