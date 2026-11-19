@@ -380,6 +380,25 @@ static uint16_t rand_half(void)   /* uniform [-1, 1) */{
  * Accumulation is fp32 on the host; the MME accumulates in its ACC file, so a
  * small difference is expected and only a large one is a failure.  NMSE is the
  * discriminator: 1e-6 leaves ~3.3 decimal digits of agreement. */
+/* h556 -- layout-invariant numeric pattern.
+ *
+ * A[n][k] = f(k) for every n, B[k][m] = g(k) for every m  =>  C[n][m] = sum_k f(k)g(k)
+ * for every (n,m).  Permuting A's rows, B's columns or the output rows/columns
+ * cannot change that, so the check needs no knowledge of the operand map -- which
+ * is exactly what is missing.  What it DOES test is the pairing: if A and B walk k
+ * through different permutations, the sum comes out wrong.  And it tests depth:
+ * the value is the sum of dimC terms, not of some shorter prefix. */
+static float h556_f(uint32_t k) { return (float)((k * 37u) % 13u) / 13.0f + 0.01f; }
+static float h556_g(uint32_t k) { return (float)((k * 53u) % 11u) / 11.0f + 0.01f; }
+
+static double h556_dot_ref(uint32_t dimC)
+{
+    double s = 0.0;
+    uint32_t k;
+    for (k = 0; k < dimC; k++) s += (double)h556_f(k) * (double)h556_g(k);
+    return s;
+}
+
 static void h556_numeric_check(const uint16_t *A, const uint16_t *B, const uint16_t *C,
                                uint32_t dimW, uint32_t dimC, uint32_t dimK)
 {
@@ -933,6 +952,7 @@ int main(int argc, char **argv)
                         if (strcmp(pat, "ones") == 0) av = 1.0f;
                         else if (strcmp(pat, "row") == 0) av = (k2 == 0) ? (float)n : 0.0f;
                         else if (strcmp(pat, "col") == 0) av = (k2 == 0) ? 1.0f : 0.0f;
+                        else if (strcmp(pat, "dot") == 0) av = h556_f(k2);
                         h16[A_OFF / 2u + n * dimC + k2] = float_to_half(av);
                     }
                 for (k2 = 0; k2 < dimC; k2++)
@@ -941,6 +961,7 @@ int main(int argc, char **argv)
                         if (strcmp(pat, "ones") == 0) bv = 1.0f;
                         else if (strcmp(pat, "row") == 0) bv = (k2 == 0) ? 1.0f : 0.0f;
                         else if (strcmp(pat, "col") == 0) bv = (k2 == 0) ? (float)m : 0.0f;
+                        else if (strcmp(pat, "dot") == 0) bv = h556_g(k2);
                         h16[B_OFF / 2u + k2 * dimK + m] = float_to_half(bv);
                     }
                 printf("[rpy] PATTERN=%s (A/B overwritten after the random fill)\n", pat);
@@ -1054,7 +1075,22 @@ int main(int argc, char **argv)
                 const char *pat = getenv("GAUDI_RPY_PATTERN");
                 const uint16_t *A16 = (const uint16_t *)bix.host_address + (A_OFF / 2u);
                 const uint16_t *B16 = (const uint16_t *)bix.host_address + (B_OFF / 2u);
-                if (pat != NULL && pat[0] != '\0' && c_el <= 4096u) {
+                if (pat != NULL && strcmp(pat, "dot") == 0) {
+                    const double ref = h556_dot_ref(dimC);
+                    double lo = 1e300, hi = -1e300;
+                    uint32_t i;
+                    for (i = 0; i < c_el; i++) {
+                        const double v = (double)half_to_float(c16[i]);
+                        if (v < lo) lo = v;
+                        if (v > hi) hi = v;
+                    }
+                    {
+                        const double tol = 1e-2 * (ref > 0.0 ? ref : 1.0);
+                        const int ok = (lo - ref < tol && ref - lo < tol && hi - ref < tol && ref - hi < tol);
+                        printf("[rpy] C_DOT ref=%.6f min=%.6f max=%.6f (spread %.3e) %s\n",
+                               ref, lo, hi, hi - lo, ok ? "MATCH" : "MISMATCH");
+                    }
+                } else if (pat != NULL && pat[0] != '\0' && c_el <= 4096u) {
                     uint32_t i;
                     printf("[rpy] C_GRID (%u elements, row-major over the fcd=dimK):\n", c_el);
                     for (i = 0; i < c_el; i++) {
