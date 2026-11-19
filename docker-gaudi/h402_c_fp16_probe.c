@@ -763,7 +763,22 @@ int main(int argc, char **argv)
             dimK = (uint32_t)v;
         }
     }
-    const uint32_t dimW = 32u;
+    uint32_t dimW = 32u;
+    {
+        /* h556: output rows. Above 128 a GEMM spans more than one EU height, which
+         * is where the second MME engine's half begins. */
+        const char *dw = getenv("GAUDI_RPY_DIMW");
+        if (dw != NULL && dw[0] != 0) {
+            char *endp = NULL;
+            const long v = strtol(dw, &endp, 10);
+            if (endp == dw || *endp != '\0' || v < 32 || v > 512 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMW=%s is not 32..512 in steps of 32 "
+                       "(no submit made)\n", dw);
+                return 1;
+            }
+            dimW = (uint32_t)v;
+        }
+    }
     {
         const char *ap = getenv("GAUDI_RPY_APORT");
         if (ap != NULL && ap[0] != 0) {
@@ -1179,6 +1194,11 @@ int main(int argc, char **argv)
                         printf("[rpy] C_DOT ref=%.6f min=%.6f max=%.6f (spread %.3e) %s\n",
                                ref, lo, hi, hi - lo, ok ? "MATCH" : "MISMATCH");
                     }
+                } else if (pat != NULL && pat[0] != '\0' && c_el > 4096u) {
+                    uint32_t r;
+                    printf("[rpy] C_FIRSTCOL dimW=%u:", dimW);
+                    for (r = 0; r < dimW; r++) printf(" %.0f", (double)half_to_float(c16[r * dimK]));
+                    printf("\n");
                 } else if (pat != NULL && pat[0] != '\0' && c_el <= 4096u) {
                     uint32_t i;
                     printf("[rpy] C_GRID (%u elements, row-major over the fcd=dimK):\n", c_el);
