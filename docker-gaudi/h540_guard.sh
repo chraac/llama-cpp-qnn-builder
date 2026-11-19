@@ -278,8 +278,8 @@ cell() {
     if [ -f "$_log_dir/h540_wedge.$_rev.marker" ]; then
         say "STOP: this session already recorded a wedge (one wedge, no retry)"; return 9
     fi
-    if [ "$type" = plain ] && ! grep -qs 'H540 TOKENS/S' "$_log_dir/h540_run_mtp.$_rev.log"; then
-        say "STOP: the plain cell is the comparison arm; it runs only after the MTP arm returned tokens"
+    if [ "$type" = mtp ] && ! grep -qs 'H540 TOKENS/S' "$_log_dir/h540_run_plain.$_rev.log"; then
+        say "STOP: the plain control (h562 item 2) must return tokens first -- MTP would confound two variables"
         return 9
     fi
     preflight || { say "STOP: the device is not idle at start -- not running the cell"; return 3; }
