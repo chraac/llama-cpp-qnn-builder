@@ -330,8 +330,11 @@ static void md5_hex(const uint8_t *data, size_t n, char out[33])
 /* ------------------------------------------------------------------ */
 /* fp16 helpers + the f64 reference                                    */
 /* ------------------------------------------------------------------ */
-#define SENT32 0xBC00BC00u   /* h402: two fp16 -1.0 halves: the untouched-C sentinel */
-#define SENT16 0xBC00u       /* one fp16 -1.0 */
+/* h556: the sentinel was fp16 -1.0, which is a legal GEMM result -- at 262,144
+ * outputs a handful of rows land on it exactly and read back as "not stored".
+ * Use a quiet NaN instead; the MME never produces one from finite operands. */
+#define SENT32 0x7E007E00u   /* two fp16 quiet-NaN halves: the untouched-C sentinel */
+#define SENT16 0x7E00u       /* one fp16 quiet NaN */
 
 static float half_to_float(uint16_t h)
 {
@@ -557,9 +560,12 @@ int main(void)
 
 /* operand layout inside one hbm_shared buffer (h289's offsets) */
 #define A_OFF    0x00000ull
-#define B_OFF    0x40000ull
-#define C_OFF    0x60000ull
-#define OP_BYTES 0x100000ull
+#define B_OFF    0x400000ull
+/* h556: the arena was 1 MiB, which capped B at 128 KiB and therefore capped the
+ * output width.  Now 8 MiB so a full-K tile fits: A 512x2048 f16 (2 MiB),
+ * B 2048x512 f16 (2 MiB), C 512x512 fp32 (1 MiB). */
+#define C_OFF    0x600000ull
+#define OP_BYTES 0x800000ull
 #define C_CAP    ((OP_BYTES - C_OFF) / 4u)   /* fp32 elements of sentinel space */
 
 /* image offsets (h284 carrier) */
@@ -778,8 +784,8 @@ int main(int argc, char **argv)
         if (dk != NULL && dk[0] != '\0') {
             char *endp = NULL;
             const long v = strtol(dk, &endp, 10);
-            if (endp == dk || *endp != '\0' || v < 32 || v > 256 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..256 in steps of 32 "
+            if (endp == dk || *endp != '\0' || v < 32 || v > 512 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..512 in steps of 32 "
                        "(no submit made)\n", dk);
                 return 1;
             }
