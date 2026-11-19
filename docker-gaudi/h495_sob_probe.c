@@ -1928,6 +1928,37 @@ int main(int argc, char **argv)
         struct timespec ta0, ta1;
         clock_gettime(CLOCK_MONOTONIC, &ta0);
         rc = scal_stream_submit(st, off, si.submission_alignment);
+        /* h495 arm F: time the ENGINE, not the barrier.  The completion group
+         * advances per BARRIER (2 per submit), so the CG wait cannot say when N
+         * dispatches finished.  The descriptor's SO advances 2 per completed
+         * dispatch, so polling it to its cap is the engine's own clock.  The
+         * cap observed on this part is 6 dispatches => SOB 12.               */
+        {
+            const char *e = getenv("GAUDI_RPY_SOB_WAIT");
+            if (rc == 0 && e != NULL && e[0] != '\0' && e[0] != '0') {
+                const uint32_t want = (2u * g_reps > 12u) ? 12u : 2u * g_reps;
+                struct timespec b0, b1;
+                uint32_t v = 0;
+                double el = 0.0;
+                clock_gettime(CLOCK_MONOTONIC, &b0);
+                for (;;) {
+                    if (rd(SOB_ADDR, &v, 4) != 0) break;
+                    if (v >= want) break;
+                    clock_gettime(CLOCK_MONOTONIC, &b1);
+                    el = (double)(b1.tv_sec - b0.tv_sec) * 1e3 +
+                         (double)(b1.tv_nsec - b0.tv_nsec) / 1e6;
+                    if (el > 200.0) break;
+                }
+                clock_gettime(CLOCK_MONOTONIC, &b1);
+                el = (double)(b1.tv_sec - b0.tv_sec) * 1e3 +
+                     (double)(b1.tv_nsec - b0.tv_nsec) / 1e6;
+                printf("[rpy] SOB-WAIT reps=%u want=%u reached=%u elapsed=%.4f ms "
+                       "(%.4f ms/dispatch; 2*512*256*256/elapsed = %.2f TFLOPS)\n",
+                       g_reps, want, v, el, el / (double)g_reps,
+                       6.7108864e7 * (double)g_reps / (el * 1e9));
+                fflush(stdout);
+            }
+        }
         form_a_wait = (rc == 0) ?
             scal_completion_group_wait(cg, target + wait_delta, 5000000) : -99;
         clock_gettime(CLOCK_MONOTONIC, &ta1);
