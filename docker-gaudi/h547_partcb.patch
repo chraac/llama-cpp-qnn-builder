@@ -1,0 +1,311 @@
+diff --git a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+index 689b96d4b..356feb22d 100644
+--- a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
++++ b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+@@ -158,6 +158,12 @@ class hlthunk_launcher final : public launcher {
+         if (const char * v = getenv("GGML_GAUDI_IMG_ARENA"); v != nullptr && v[0] != '\0') {
+             img_arena_ = strcmp(v, "0") != 0;
+         }
++        // h547: memoize the fully patched per-partition CB. Off by default;
++        // only an explicit non-"0" value turns it on (env_on would read "0" as
++        // ON, the h1 trap).
++        if (const char * v = getenv("GGML_GAUDI_PART_CB_CACHE"); v != nullptr && v[0] != '\0') {
++            part_cb_cache_ = strcmp(v, "0") != 0;
++        }
+         // h34 item 0: a collision probe for the arena's content key — a
+         // different seed cannot reproduce a specific 64-bit key, so a defect
+         // that moves or disappears with the seed is a key collision.
+@@ -1351,8 +1357,14 @@ class hlthunk_launcher final : public launcher {
+                 // the per-op key was computed from the descriptor above, before
+                 // the build; a partition's CB differs from the template only in
+                 // the three padded words below, so folding those in is O(1).
+-                if (img_arena_ && !arena_key_desc_on) {
+-                    tmpl_key = arena_hash(tmpl, cb_size);  // the pre-h39 form (A/B)
++                // h547: with the memo on the key must discriminate the
++                // template's BYTES (a hit reuses finished bytes instead of
++                // re-emitting them), so the pre-h39 full-content hash replaces
++                // the descriptor key — strictly stronger, same cost class.
++                const bool part_cb_memo = part_cb_cache_ && batch_ && img_arena_;
++                if (img_arena_ && (!arena_key_desc_on || part_cb_memo)) {
++                    scoped_timing t(timing::get().part_hash);
++                    tmpl_key = arena_hash(tmpl, cb_size);  // pre-h39 form (A/B) / h547 memo key
+                 }
+                 for (uint32_t i = 0; i < (uint32_t) part_list.size(); i++) {
+                     const partition & p      = part_list[i];
+@@ -1362,8 +1374,70 @@ class hlthunk_launcher final : public launcher {
+                     // (the first chunk on the queue in this pass). Taken before
+                     // the push so the per-queue order is the chunk order.
+                     const uint64_t carry = (pub_behalf_ && pub_op_) ? pub_take(p.qid) : 0;
+-                    uint8_t *         dst    = nullptr;
++                    // h547: the arena key moves ahead of the copy so the memo can
++                    // answer before the partition CB is materialized. The chain
++                    // and its value are unchanged.
++                    uint64_t pkey = tmpl_key;
++                    if (batch_ && img_arena_) {
++                        pkey = arena_mix(pkey, p.so_addr);
++                        pkey = arena_mix(pkey, p.tid_base);
++                        pkey = arena_mix(pkey, p.tid_size);
++                        // the CB embeds what it publishes (the carry), not
++                        // its own word — fold the bytes that are in it
++                        pkey = arena_mix(pkey, pub_behalf_ ? carry : pub_va);
++                    }
+                     if (batch_) {
++                        // h34: perturb the key (collision probe)
++                        pkey = arena_mix(pkey, arena_seed_);
++                        if (arena_key_bits < 64) {  // forced-collision probe
++                            pkey &= (1ull << arena_key_bits) - 1;
++                        }
++                    }
++                    // h547: every word the patches write, exactly. A memo hit
++                    // must match this record word-for-word; template identity
++                    // is in pkey (a full-content hash when the memo is on).
++                    part_cb_rec           rec{};
++                    const part_cb_entry * memo = nullptr;
++                    if (part_cb_memo) {
++                        rec.cb_size  = cb_size;
++                        rec.so_addr  = p.so_addr;
++                        rec.tid_base = p.tid_base;
++                        rec.tid_size = p.tid_size;
++                        if (order_fence_ && order_so_write_ && !order_signal_qman_) {
++                            rec.flags |= 1u << 0;
++                            rec.so_msg = p.so_msg;
++                        }
++                        if (kernel_mail && (!tag_sync || d.sync.patch_carry) &&
++                            (!pub_behalf_ || carry != 0)) {
++                            rec.flags |= 1u << 1;
++                            rec.w_pub0 = pub_behalf_ ? (uint32_t) carry : (uint32_t) pub_va;
++                            rec.w_pub1 = pub_behalf_ ? (uint32_t) (carry >> 32)
++                                                     : (uint32_t) (pub_va >> 32);
++                        }
++                        if (msg_pub_off != 0) {
++                            rec.flags |= 1u << 2;
++                            rec.w_msg0 = (uint32_t) pub_va;
++                            rec.w_msg1 = (uint32_t) (pub_va >> 32);
++                        }
++                        const auto mi = part_cb_memo_.find(pkey);
++                        if (mi != part_cb_memo_.end()) {
++                            for (const part_cb_entry & e : mi->second) {
++                                const part_cb_rec & r = e.rec;
++                                if (r.cb_size == rec.cb_size && r.so_addr == rec.so_addr &&
++                                    r.tid_base == rec.tid_base && r.tid_size == rec.tid_size &&
++                                    r.so_msg == rec.so_msg && r.w_pub0 == rec.w_pub0 &&
++                                    r.w_pub1 == rec.w_pub1 && r.w_msg0 == rec.w_msg0 &&
++                                    r.w_msg1 == rec.w_msg1 && r.flags == rec.flags) {
++                                    memo = &e;
++                                    break;
++                                }
++                            }
++                        }
++                    }
++                    uint8_t *         dst    = nullptr;
++                    if (memo != nullptr) {
++                        timing::get().memo_hits++;
++                    } else if (batch_) {
+                         // build into scratch so the bytes can be hashed for the
+                         // arena before they are placed (a hit stages nothing)
+                         dst = part_cb;
+@@ -1379,68 +1453,85 @@ class hlthunk_launcher final : public launcher {
+                                        d.kernel_name, stage_off + slot_bytes);
+                         return -1;
+                     }
+-                    if (dst == nullptr) {
++                    if (dst == nullptr && memo == nullptr) {
+                         return -1;
+                     }
+-                    memcpy(dst, tmpl, cb_size);
+-                    const auto put = [dst](uint32_t off, uint32_t v) {
+-                        memcpy(dst + off, &v, sizeof(v));
+-                    };
+-                    put(lay.at(tpc::program_layout::so_addr), p.so_addr);
+-                    if (order_fence_ && order_so_write_ && !order_signal_qman_) {
+-                        put(lay.at(tpc::program_layout::so_msg), p.so_msg);
+-                    }
+-                    put(lay.at(tpc::program_layout::tid0_base), p.tid_base);
+-                    put(lay.at(tpc::program_layout::tid0_size), p.tid_size);
+-                    // h234: an explicit sync tag keeps the carry patch only on
+-                    // request (patch_carry); the launcher default keeps it.
+-                    if (kernel_mail && (!tag_sync || d.sync.patch_carry)) {
+-                        if (pub_behalf_) {
+-                            // patch the whole 1-word descriptor only when this
+-                            // chunk actually publishes; otherwise the empty
+-                            // record from the template stands and the kernel
+-                            // returns on get_dim_size
+-                            if (carry != 0) {
+-                                const tpc::tensor_desc td = tpc::make_tensor_1d(carry, 1, 4);
+-                                memcpy(dst + lay.at(tpc::program_layout::tensor_off(n_tensors + 2)),
+-                                       &td, sizeof(td));
+-                                behalf_chunks_++;
++                    if (dst != nullptr) {
++                        {
++                            scoped_timing tc(timing::get().part_copy);
++                            memcpy(dst, tmpl, cb_size);
++                        }
++                        scoped_timing tp(timing::get().part_patch);
++                        const auto put = [dst](uint32_t off, uint32_t v) {
++                            memcpy(dst + off, &v, sizeof(v));
++                        };
++                        put(lay.at(tpc::program_layout::so_addr), p.so_addr);
++                        if (order_fence_ && order_so_write_ && !order_signal_qman_) {
++                            put(lay.at(tpc::program_layout::so_msg), p.so_msg);
++                        }
++                        put(lay.at(tpc::program_layout::tid0_base), p.tid_base);
++                        put(lay.at(tpc::program_layout::tid0_size), p.tid_size);
++                        // h234: an explicit sync tag keeps the carry patch only on
++                        // request (patch_carry); the launcher default keeps it.
++                        if (kernel_mail && (!tag_sync || d.sync.patch_carry)) {
++                            if (pub_behalf_) {
++                                // patch the whole 1-word descriptor only when this
++                                // chunk actually publishes; otherwise the empty
++                                // record from the template stands and the kernel
++                                // returns on get_dim_size
++                                if (carry != 0) {
++                                    const tpc::tensor_desc td = tpc::make_tensor_1d(carry, 1, 4);
++                                    memcpy(dst + lay.at(tpc::program_layout::tensor_off(n_tensors + 2)),
++                                           &td, sizeof(td));
++                                }
++                            } else {
++                                put(lay.at(pub_off), (uint32_t) pub_va);
++                                put(lay.at(pub_off + 4), (uint32_t) (pub_va >> 32));
++                            }
++                        }
++                        if (msg_pub_off != 0) {
++                            put(msg_pub_off, (uint32_t) pub_va);
++                            put(msg_pub_off + 4, (uint32_t) (pub_va >> 32));
++                        }
++                        if (part_cb_memo) {
++                            // the memo materialized a CB: store it (bounded, so a
++                            // mis-keyed client cannot grow it without limit)
++                            timing::get().memo_misses++;
++                            if (part_cb_memo_.size() > 4096) {
++                                part_cb_memo_.clear();
++                            }
++                            auto & bucket = part_cb_memo_[pkey];
++                            if (bucket.size() < 8) {
++                                part_cb_entry e;
++                                e.rec = rec;
++                                e.bytes.assign(part_cb, part_cb + cb_size);
++                                bucket.push_back(std::move(e));
+                             }
+-                        } else {
+-                            put(lay.at(pub_off), (uint32_t) pub_va);
+-                            put(lay.at(pub_off + 4), (uint32_t) (pub_va >> 32));
+                         }
+                     }
+-                    if (msg_pub_off != 0) {
+-                        put(msg_pub_off, (uint32_t) pub_va);
+-                        put(msg_pub_off + 4, (uint32_t) (pub_va >> 32));
++                    const uint8_t * cb_bytes = dst != nullptr ? dst : memo->bytes.data();
++                    // h547: the census is per chunk, not per materialization, so
++                    // a memo hit publishes the same carry and counts once.
++                    if (kernel_mail && (!tag_sync || d.sync.patch_carry) && pub_behalf_ && carry != 0) {
++                        behalf_chunks_++;
+                     }
+                     // h38 item 0: this CB is final now (every per-partition word
+                     // is in it) -- the per-op vs batch diff target.
+-                    cb_dump(d.kernel_name, i, (uint32_t) part_list.size(), p.qid, dst, cb_size, pd,
++                    cb_dump(d.kernel_name, i, (uint32_t) part_list.size(), p.qid, cb_bytes, cb_size, pd,
+                             kernel_mail ? n_tensors + 3 : n_tensors, d.n_inputs, d.n_outputs, lay,
+                             pub_va, carry);
+                     if (batch_) {
+-                        uint64_t pkey = tmpl_key;
+-                        if (img_arena_) {
+-                            pkey = arena_mix(pkey, p.so_addr);
+-                            pkey = arena_mix(pkey, p.tid_base);
+-                            pkey = arena_mix(pkey, p.tid_size);
+-                            // the CB embeds what it publishes (the carry), not
+-                            // its own word — fold the bytes that are in it
+-                            pkey = arena_mix(pkey, pub_behalf_ ? carry : pub_va);
+-                        }
+-                        // h34: perturb the key (collision probe)
+-                        pkey = arena_mix(pkey, arena_seed_);
+-                        if (arena_key_bits < 64) {  // forced-collision probe
+-                            pkey &= (1ull << arena_key_bits) - 1;
+-                        }
+                         if (order_fence_) {
+                             // h68: where this launch lands in the pass, so the
+                             // flush trace can compare it with the fence chunks
+                             order_launch_chunk_[p.qid].push_back((uint32_t) batch_chunks_.size());
+                         }
+-                        if (!batch_push_keyed(pkey, part_cb, cb_size, p.qid)) {
++                        bool pushed = false;
++                        {
++                            scoped_timing ta(timing::get().part_append);
++                            pushed = batch_push_keyed(pkey, cb_bytes, cb_size, p.qid) != 0;
++                        }
++                        if (!pushed) {
+                             return -1;
+                         }
+                         // p.so_msg is fence_so_value(gen, lidx) = (gen<<8)|lidx
+@@ -2219,6 +2310,33 @@ class hlthunk_launcher final : public launcher {
+     uint32_t arena_used_    = 0;      // host mirror high-water mark == bytes in SRAM
+     uint32_t arena_staged_  = 0;      // bytes already uploaded
+     uint32_t arena_pass0_   = 0;      // arena_used_ when this pass started
++    // h547: a memo of the FULLY PATCHED per-partition CB (GGML_GAUDI_PART_CB_CACHE,
++    // off by default). A partition's CB is the op's template plus the patch
++    // words below, and across tokens both recur byte-for-byte, so the same
++    // ~1.7 KiB memcpy and four puts run 1,381 x parts times a token for nothing.
++    // The key is the arena key (template content hash folded with the patch
++    // values), and the record below is compared word-for-word on every hit: a
++    // colliding key is a miss, never a wrong CB (the h38 rule). Reusing a hit
++    // skips the copy and the patches; the arena lookup, byte compare and chunk
++    // append still run, because they are per-launch, not per-content.
++    struct part_cb_rec {
++        uint32_t cb_size;
++        uint32_t so_addr;
++        uint32_t tid_base;
++        uint32_t tid_size;
++        uint32_t so_msg;  // written only if flags bit 0
++        uint32_t w_pub0;  // the carry tensor_desc's value / pub_va lo
++        uint32_t w_pub1;  // pub_va hi
++        uint32_t w_msg0;  // msg_pub_off patch value (pub_va lo) if bit 2
++        uint32_t w_msg1;
++        uint8_t  flags;  // bit0 so_msg patch, bit1 pub patch, bit2 msg pub patch
++    };
++    struct part_cb_entry {
++        part_cb_rec          rec;
++        std::vector<uint8_t> bytes;  // the finished CB, cb_size long
++    };
++    std::unordered_map<uint64_t, std::vector<part_cb_entry>> part_cb_memo_;
++    bool part_cb_cache_ = false;  // GGML_GAUDI_PART_CB_CACHE=1
+     struct arena_slot {
+         uint32_t off;  // byte offset in the arena
+         uint32_t len;  // block length (pad to 64 B between blocks)
+diff --git a/ggml/src/ggml-gaudi/gaudi-timing.h b/ggml/src/ggml-gaudi/gaudi-timing.h
+index 30d4fe191..f7b1df832 100644
+--- a/ggml/src/ggml-gaudi/gaudi-timing.h
++++ b/ggml/src/ggml-gaudi/gaudi-timing.h
+@@ -82,6 +82,19 @@ struct timing {
+     size_t quant_launches = 0;
+     size_t quant_hits     = 0;
+ 
++    // h547: the per-op host remainder's removable segments (batch + arena
++    // path, per partition): the template copy into the partition CB, the
++    // padded-word patches, the template content hash (the memo key; also the
++    // pre-h39 A/B hash), and the arena lookup + chunk append. All four are
++    // counted even when the knob is off, so the OFF/ON counters are the same
++    // units.
++    bucket part_copy;    // template -> finished CB memcpy
++    bucket part_patch;   // the padded-word patches
++    bucket part_hash;    // template content hash (once per op)
++    bucket part_append;  // arena_push_keyed + chunk append
++    size_t memo_hits   = 0;  // finished CBs reused (no copy, no patch)
++    size_t memo_misses = 0;  // finished CBs materialized and stored
++
+     // a bring-up rung sizes its tensors through the same session (hundreds of
+     // MB of setup copies), so drop the setup counts before timing launches
+     void reset() { *this = timing{}; }
+@@ -112,6 +125,14 @@ struct timing {
+         // D6 census: quantizer launches, and the GEMVs that skipped one
+         fprintf(stderr, "[gaudi-timing] --- quantize: %zu launches, %zu hits ---\n", quant_launches,
+                 quant_hits);
++        // h547: the per-op remainders. Calls are bucket.n; us/call is the
++        // average segment cost, so (us/launch) x launches/token is ms/token.
++        line("part_copy", part_copy, launches);
++        line("part_patch", part_patch, launches);
++        line("part_hash", part_hash, launches);
++        line("part_append", part_append, launches);
++        fprintf(stderr, "[gaudi-timing] --- part_cb_memo: %zu hits, %zu misses ---\n", memo_hits,
++                memo_misses);
+         fflush(stderr);
+     }
+ };
