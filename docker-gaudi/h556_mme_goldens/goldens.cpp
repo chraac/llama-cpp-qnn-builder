@@ -51,6 +51,8 @@ struct Args
     bool dumpAllGeos = true;
     bool text = true;
     bool full = true;
+    bool wordsOnly = false;
+    unsigned engine = 0;
 };
 
 EMmeDataType parseIn(const std::string& s)
@@ -199,6 +201,8 @@ int main(int argc, char** argv)
         else if (f == "--blay")  a.bLayout = next();
         else if (f == "--hex")   a.text = false;
         else if (f == "--nofull") a.full = false;
+        else if (f == "--words") a.wordsOnly = true;
+        else if (f == "--engine") a.engine = std::stoul(next());
         else if (f == "--help" || f == "-h")
         {
             std::cout << "usage: goldens [--m M] [--n N] [--k K] [--op ab|abt|atb|atbt]"
@@ -313,6 +317,14 @@ int main(int argc, char** argv)
             std::cout << "--- activation " << idx << " desc " << d << " (engine " << d << ") ---\n";
             //  header words first: these are the ones we diff against h289 by eye
             const uint32_t* w = reinterpret_cast<const uint32_t*>(&desc);
+            if (a.wordsOnly)
+            {
+                if (idx == 0 && d == a.engine)
+                {
+                    for (unsigned i = 0; i < 182; ++i) std::printf("d%03u %08x\n", i, w[i]);
+                }
+                continue;
+            }
             std::cout << "  words[0..7] =";
             for (unsigned i = 0; i < 8; ++i) std::cout << " 0x" << std::hex << std::setw(8) << std::setfill('0') << w[i];
             std::cout << std::dec << std::setfill(' ') << "\n";

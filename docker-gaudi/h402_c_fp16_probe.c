@@ -931,8 +931,48 @@ int main(int argc, char **argv)
         const uint64_t c_va = bio.device_address + C_OFF;
         const uint32_t sob32 = 0xFC101000u; /* smsync::sob_addr(0, 0x400) low 32 */
         unsigned n;
-        mme_build_mul_desc_shape(desc, a_va, b_va, c_va, sob32, dt_in, dt_out,
-                                 dimK, dimW, dimC);
+        {
+            /* h556: a descriptor emitted by the vendor generator may be used instead
+             * of the hand-built one.  The file is 182 lines of "dNNN xxxxxxxx" (see
+             * h556_mme_goldens --words).  Only the operand base addresses and the
+             * SOB address are ours; everything else is the generator's. */
+            const char *df = getenv("GAUDI_RPY_DESC_FILE");
+            int loaded = 0;
+            if (df != NULL && df[0] != 0) {
+                FILE *fp = fopen(df, "r");
+                if (fp == NULL) {
+                    printf("[rpy] STOP: cannot open descriptor file %s (no submit made)\n", df);
+                    return 5;
+                }
+                {
+                    /* the file carries the generator's chatter too; scan line by line
+                     * and take only the "dNNN xxxxxxxx" rows */
+                    char line[256];
+                    while (fgets(line, sizeof(line), fp) != NULL) {
+                        unsigned idx, val;
+                        if (sscanf(line, "d%u %x", &idx, &val) == 2 && idx < H289_DESC_DW) {
+                            desc[idx] = val;
+                            loaded = 1;
+                        }
+                    }
+                }
+                fclose(fp);
+                if (!loaded) { printf("[rpy] STOP: descriptor file %s had no words\n", df); return 5; }
+                /* our addresses; the generator leaves these zero */
+                put64_(desc, 0x000, c_va + 2ull * dimK);
+                put64_(desc, 0x008, c_va);
+                put64_(desc, 0x010, a_va);
+                put64_(desc, 0x018, b_va);
+                /* keep the generator's signalling shape, point it at our SOB */
+                put32_(desc, 0x144, sob32);
+                printf("[rpy] DESC_FILE=%s (%u words); sync words 0x140=%08x 0x148=%08x 0x14c=%08x 0x150=%08x\n",
+                       df, H289_DESC_DW, desc[0x140 / 4], desc[0x148 / 4],
+                       desc[0x14C / 4], desc[0x150 / 4]);
+            } else {
+                mme_build_mul_desc_shape(desc, a_va, b_va, c_va, sob32, dt_in, dt_out,
+                                         dimK, dimW, dimC);
+            }
+        }
         n = h289_build_cb(cb, desc);
         if (n != CB_LEN) { printf("[rpy] STOP: CB %u != %u (no submit made)\n", n, CB_LEN); return 5; }
         memcpy(image + CB_OFF, cb, n);
