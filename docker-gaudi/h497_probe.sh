@@ -37,13 +37,20 @@
 #                 is CPU-resident at -nkvo 1 -> one context ~50 of 126 pages
 #                 (agent-plans/llama.cpp/gaudi/h507-pp2048.md). Same refusal
 #                 rule; writes OUT/h507_pp2048.<rev>.log.
+#   run4096 <slot>  h530's cell: the same packet at -p 4096 (n_ctx 4096,
+#                 n_batch clamped to 2048, n_ubatch 512 -> EIGHT 512-token
+#                 ubatches). Card-free preflight says it FITS: the scratch set
+#                 is ubatch-keyed (2,228,224 B present, 8,912,896 B absent),
+#                 the 495 MiB compute buffer is n_ubatch-keyed, the KV (256 MiB)
+#                 is CPU-resident at -nkvo 1 -> ~50 of 126 pages, identical to
+#                 pp2048. Same refusal rule; writes OUT/h530_pp4096.<rev>.log.
 #   refit [log]   card-free. Reads the pp1024 row from <log> (default
 #                 OUT/h497_pp1024.<rev>.log) + the four pinned control points,
 #                 fits both forms over four and five points, prints residuals
 #                 and |c|/se. Missing fifth point -> four-point control only.
 #   publish       refit + the band test + the decision rule, one page.
 #
-# Usage: ./h497_probe.sh run 27B | run2048 27B | refit [log] | publish
+# Usage: ./h497_probe.sh run 27B | run2048 27B | run4096 27B | refit [log] | publish
 # ENV:   H497_DEV (dev tree), H497_LOG (fifth-point log), H497_TIP (rev used in
 #        the default log name), RUN_LOG_PATH (container log root).
 set -u
@@ -185,6 +192,73 @@ run2048_arm() {
     return $rc
 }
 
+# h530 item 1 -- the pp4096 cell. The first point OUTSIDE the six-point fit
+# window (32-2048). Same packet, -p 4096. llama-bench builds n_ctx = 4096,
+# n_batch = min(n_ctx, 2048) = 2048 (default -b 2048; two n_batch chunks),
+# n_ubatch = 512 -> EIGHT 512-token ubatches (llama-bench.cpp defaults
+# n_batch 2048 / n_ubatch 512; llama-context.cpp:342/344 clamps). The scratch
+# set is ubatch-keyed, so it must equal pp2048's 10 sizes including
+# 2 x 544 x 512 x 4 = 2,228,224 B (n_tok = 512, NOT 4096). The compute buffer
+# is n_ubatch-keyed (495 MiB at n_ctx 512/1024/2048), so it stays 495.00 MiB;
+# the KV is CPU-resident at -nkvo 1 and grows to 256.00 MiB on the host.
+# Device pages: ~50 of 126, identical to pp2048 (no page growth with n_ctx).
+# NB the 17,825,792 B scratch (2 x 4352 x 512 x 4, a wider op at n_tok 512) is
+# NOT a 4096-column signature and appears at pp2048 too -- do not gate on it.
+run4096_arm() {
+    local slot="${1:-}" rc
+    if [ -z "$slot" ]; then
+        echo "refuse: no 27B slot named -- usage: $0 run4096 <slot>" >&2
+        echo "        (one 27B load per container; a second lane must not share it)" >&2
+        exit 3
+    fi
+    [ -f /mnt/build_gaudi/build_rev.txt ] || { echo "not in the device container" >&2; exit 1; }
+    cd /mnt/build_gaudi || exit 1
+    REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
+    OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"; mkdir -p "$OUT"
+    local LOGX="$OUT/h530_pp4096.$REV.log"
+    [ -f "$M27" ] || { echo "  !! model missing: $M27" >&2; exit 1; }
+
+    echo "=== h530 -- pp4096, one context, -r 2 (slot: $slot, rev $REV) ==="
+    echo "  log: $LOGX"
+    echo "  start $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+    GGML_GAUDI_BATCH_TRACE=1 ./llama-bench -m "$M27" -p 4096 -n 0 -ngl 99 -nkvo 1 \
+        -r 2 -lm dio -v > "$LOGX" 2>&1
+    rc=$?
+    echo "  end   $(date -u '+%Y-%m-%d %H:%M:%S') UTC  exit $rc"
+
+    attest "$LOGX" || exit 1
+    echo "  launcher attestations: $(grep -c 'hlthunk launcher: card' "$LOGX")"
+    echo "  context params (n_ctx 4096 / n_batch 2048 clamped / n_ubatch 512 = 8 ubatches):"
+    grep -E 'llama_context: n_(batch|ubatch|ctx) ' "$LOGX" | sed 's/^/    /'
+    echo "  scratch allocations (bytes -> key; the set must equal pp2048's 10):"
+    sed -nE 's/^.*ggml-gaudi: scratch ([0-9]+) B -> key (0x[0-9a-f]+).*/    \1 B -> \2/p' "$LOGX" \
+        | sort | uniq -c
+    echo "  scratch alloc/map failures: $(grep -cE 'scratch: [0-9]+ B alloc/map failed' "$LOGX")"
+    echo "  launcher count: $(grep -c 'hlthunk launcher ready' "$LOGX") ready / $(grep -c 'hlthunk launcher: card' "$LOGX") card attestation(s)"
+    echo "  the ubatch-keyed scratch identity (2 x 544 x 512 x 4 = 2,228,224 B; n_tok = 512):"
+    grep -E 'ggml-gaudi: scratch 2228224 B -> key' "$LOGX" | sed 's/^/    /' || true
+    echo "  the single-2048-column-ubatch signature (2 x 544 x 2048 x 4) -- must be ABSENT:"
+    if grep -E 'ggml-gaudi: scratch 8912896 B -> key' "$LOGX"; then
+        echo "  !! 8,912,896 B present -- the run did NOT use 512-token ubatches" >&2
+    else
+        echo "    absent (OK)"
+    fi
+    echo "  allocation-path lines (compute buffer flat in n_ctx; KV on CPU at -nkvo 1):"
+    grep -E 'sched_reserve: +GAUDI0 compute buffer size|CPU KV buffer size|GAUDI Host compute buffer size' \
+        "$LOGX" | sed 's/^/    /'
+    echo "  refusal / failure lines:"
+    grep -nE 'scratch: [0-9]+ B alloc/map failed|op not supported|failed to compute graph|failed to decode prompt|llama_bench: error|MOCK' "$LOGX" \
+        | sed 's/^/  !! /' || true
+    echo "  llama-bench rows:"
+    grep -E '^\| (qwen|Qwen)' "$LOGX" | sed 's/^/    /'
+    echo "  build: $(grep -m1 '^build:' "$LOGX" || echo 'build: ?')"
+    echo "  predicted (PREDICTED, not measured; six-point quadratic, RMS 37.85, c 9.41 sigma):"
+    echo "    W(4096) = 46,515 ms = 88.06 t/s  (the lane packet rounds to 46,530 / 88.03)"
+    echo "    band +/-2.3 %: 45,456-47,587 ms = 86.03-90.06 t/s; >5 % out: <44,192 or >48,857 ms"
+    echo "    contrast, old five-point linear: 39,814 ms = 102.88 t/s (16.9 % away)"
+    return $rc
+}
+
 # ---------------------------------------------------------------- refit ---
 refit_arm() {
     local log="${1:-$LOG5}"
@@ -306,7 +380,8 @@ publish_arm() {
 case "${1:-}" in
     run)      shift; run_arm "$@" ;;
     run2048)  shift; run2048_arm "$@" ;;
+    run4096)  shift; run4096_arm "$@" ;;
     refit)    shift; refit_arm "$@" ;;
     publish)  shift; publish_arm "$@" ;;
-    *) echo "usage: $0 run <slot> | run2048 <slot> | refit [log] | publish [log]" >&2; exit 2 ;;
+    *) echo "usage: $0 run <slot> | run2048 <slot> | run4096 <slot> | refit [log] | publish [log]" >&2; exit 2 ;;
 esac
