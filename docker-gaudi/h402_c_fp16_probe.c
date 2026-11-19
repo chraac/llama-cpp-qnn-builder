@@ -564,8 +564,8 @@ int main(void)
 /* h556: the arena was 1 MiB, which capped B at 128 KiB and therefore capped the
  * output width.  Now 8 MiB so a full-K tile fits: A 512x2048 f16 (2 MiB),
  * B 2048x512 f16 (2 MiB), C 512x512 fp32 (1 MiB). */
-#define C_OFF    0x600000ull
-#define OP_BYTES 0x800000ull
+#define C_OFF    0x800000ull
+#define OP_BYTES 0x1000000ull
 #define C_CAP    ((OP_BYTES - C_OFF) / 4u)   /* fp32 elements of sentinel space */
 
 /* image offsets (h284 carrier) */
@@ -784,8 +784,8 @@ int main(int argc, char **argv)
         if (dk != NULL && dk[0] != '\0') {
             char *endp = NULL;
             const long v = strtol(dk, &endp, 10);
-            if (endp == dk || *endp != '\0' || v < 32 || v > 512 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..512 in steps of 32 "
+            if (endp == dk || *endp != '\0' || v < 32 || v > 1024 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..1024 in steps of 32 "
                        "(no submit made)\n", dk);
                 return 1;
             }
@@ -800,8 +800,8 @@ int main(int argc, char **argv)
         if (dw != NULL && dw[0] != 0) {
             char *endp = NULL;
             const long v = strtol(dw, &endp, 10);
-            if (endp == dw || *endp != '\0' || v < 32 || v > 512 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMW=%s is not 32..512 in steps of 32 "
+            if (endp == dw || *endp != '\0' || v < 32 || v > 1024 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMW=%s is not 32..1024 in steps of 32 "
                        "(no submit made)\n", dw);
                 return 1;
             }
@@ -1168,10 +1168,18 @@ int main(int argc, char **argv)
     printf("[rpy] launch submit %d (pi=%u)\n", rc, off);
     fflush(stdout);
 
-    usleep(1000000);
-    witness(1, "t=1s");
-    usleep(4000000);
-    witness(2, "t=5s");
+    /* h556: GAUDI_RPY_TIMED=1 skips the witness sleeps so t2-t0 is a real
+     * submit -> completion latency.  Without it the sleeps sit inside t2-t1 and
+     * the TIMING line is meaningless as a price. */
+    {
+        const char *tm = getenv("GAUDI_RPY_TIMED");
+        if (tm == NULL || tm[0] == 0 || tm[0] == '0') {
+            usleep(1000000);
+            witness(1, "t=1s");
+            usleep(4000000);
+            witness(2, "t=5s");
+        }
+    }
 
     /* h475: time the WAIT CALL alone. The legacy TIMING wait= below is
      * t2-t1, which also contains the 1 s + 4 s witness sleeps; the item-2
