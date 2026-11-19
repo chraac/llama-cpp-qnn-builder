@@ -31,8 +31,13 @@ S-graph groups with one launched-op pattern and a warm median span.
 
 Units: every number is HOST time.  The 497.6 ms is host copy time, never device.
 
-Usage:  d2h_owners.py PROFILE.csv LOG [--splits N] [--scale 4.0]
+Usage:  d2h_owners.py PROFILE.csv LOG [--splits N] [--warmup N] [--scale 4.0]
 Exit:   0 = every copy attributed and every size family named; 2 = a gate missed.
+
+`--warmup N` drops N complete passes from the front of the trailing warm run
+(the same semantics as prefill_classes.py).  The default 0 keeps the original
+2-pass window; `--warmup 1` is the ONE-PASS basis whose split alignment holds
+(305 graph rows == 305 GAUDI splits), so a post-ship CSV can be joined.
 """
 
 import argparse
@@ -155,6 +160,8 @@ def main(argv):
     ap.add_argument("csv")
     ap.add_argument("log")
     ap.add_argument("--splits", type=int, help="GAUDI graph rows per pass (else from the dump)")
+    ap.add_argument("--warmup", type=int, default=0,
+                    help="complete passes to drop from the front of the trailing run")
     ap.add_argument("--scale", type=float, default=4.0)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv[1:])
@@ -194,7 +201,9 @@ def main(argv):
     npass, base, reason = find_pass_window(durs, seq, s, args.scale)
     if not npass:
         raise SystemExit("no complete pass -- cannot window")
-    lo, hi = base, base + npass * s
+    npad = min(args.warmup, npass - 1)
+    nwin = npass - npad
+    lo, hi = base + npad * s, base + npass * s
     grp = graphs[lo:hi]
     w0, w1 = grp[0][2], grp[-1][2] + grp[-1][3]
     span = w1 - w0
@@ -216,7 +225,7 @@ def main(argv):
     print(f"profile      {args.csv}")
     if rev:
         print(f"rev          {rev[0]} ({rev[1]})")
-    print(f"window       {npass} warm pass(es) from graph #{base} ({reason}); span "
+    print(f"window       {nwin} warm pass(es) from graph #{lo} ({reason}); span "
           f"{span / 1000.0:.2f} ms; S = {s} GAUDI graphs ({s_src})")
     print(f"d2h class    {len(d2h)} copies, {sum(c[4] for c in d2h) / 2 ** 20:.2f} MiB, "
           f"{sum(c[3] for c in d2h) / 1000.0:.2f} ms HOST copy time "
