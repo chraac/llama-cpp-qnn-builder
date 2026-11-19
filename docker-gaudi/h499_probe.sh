@@ -252,7 +252,9 @@ def print_stats(per, token_ms, want, label):
         print(f"non-island (d2h) share of island = {100.0*st.mean(d2)/misl:.1f}%")
     print(f"vs oracle 15.0 ms: island/15 = {misl/1e3/15.0:.3f}x ({misl/1e3/15.0-1:+.1%})")
     if token_ms:
-        print(f"share of the token ({token_ms:.2f} ms, same log) = {100.0*misl/token_ms:.1f}%")
+        # h545: misl is in us and token_ms in ms; without /1e3 this printed
+        # 14384 % for 16.58 us of a 116.144 ms token.
+        print(f"share of the token ({token_ms:.2f} ms, same log) = {100.0*(misl/1e3)/token_ms:.1f}%")
     if want:
         print(f"tokens reported={len(per)} (decode-token count {want})")
 
