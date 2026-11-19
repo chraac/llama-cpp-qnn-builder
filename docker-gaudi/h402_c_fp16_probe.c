@@ -560,12 +560,12 @@ int main(void)
 
 /* operand layout inside one hbm_shared buffer (h289's offsets) */
 #define A_OFF    0x00000ull
-#define B_OFF    0x400000ull
+#define B_OFF    0x1000000ull
 /* h556: the arena was 1 MiB, which capped B at 128 KiB and therefore capped the
  * output width.  Now 8 MiB so a full-K tile fits: A 512x2048 f16 (2 MiB),
  * B 2048x512 f16 (2 MiB), C 512x512 fp32 (1 MiB). */
-#define C_OFF    0x800000ull
-#define OP_BYTES 0x1000000ull
+#define C_OFF    0x1800000ull
+#define OP_BYTES 0x2000000ull
 #define C_CAP    ((OP_BYTES - C_OFF) / 4u)   /* fp32 elements of sentinel space */
 
 /* image offsets (h284 carrier) */
@@ -784,8 +784,8 @@ int main(int argc, char **argv)
         if (dk != NULL && dk[0] != '\0') {
             char *endp = NULL;
             const long v = strtol(dk, &endp, 10);
-            if (endp == dk || *endp != '\0' || v < 32 || v > 1024 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..1024 in steps of 32 "
+            if (endp == dk || *endp != '\0' || v < 32 || v > 32768 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMK=%s is not 32..32768 in steps of 32 "
                        "(no submit made)\n", dk);
                 return 1;
             }
@@ -800,8 +800,8 @@ int main(int argc, char **argv)
         if (dw != NULL && dw[0] != 0) {
             char *endp = NULL;
             const long v = strtol(dw, &endp, 10);
-            if (endp == dw || *endp != '\0' || v < 32 || v > 1024 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMW=%s is not 32..1024 in steps of 32 "
+            if (endp == dw || *endp != '\0' || v < 32 || v > 32768 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMW=%s is not 32..32768 in steps of 32 "
                        "(no submit made)\n", dw);
                 return 1;
             }
@@ -849,8 +849,8 @@ int main(int argc, char **argv)
         if (dc != NULL && dc[0] != '\0') {
             char *endp = NULL;
             const long v = strtol(dc, &endp, 10);
-            if (endp == dc || *endp != '\0' || v < 32 || v > 4096 || (v % 32) != 0) {
-                printf("[rpy] STOP: GAUDI_RPY_DIMC=%s is not 32..4096 in steps of 32 "
+            if (endp == dc || *endp != '\0' || v < 32 || v > 32768 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMC=%s is not 32..32768 in steps of 32 "
                        "(no submit made)\n", dc);
                 return 1;
             }
