@@ -1,0 +1,325 @@
+diff --git a/ggml/src/ggml-gaudi/gaudi-cb.cpp b/ggml/src/ggml-gaudi/gaudi-cb.cpp
+index 1dfd07aa0..b5ce003e9 100644
+--- a/ggml/src/ggml-gaudi/gaudi-cb.cpp
++++ b/ggml/src/ggml-gaudi/gaudi-cb.cpp
+@@ -250,6 +250,15 @@ builder & builder::msg_long(uint64_t addr, uint32_t value, barrier b) {
+     return *this;
+ }
+ 
++builder & builder::msg_long_ts(uint64_t addr, barrier b) {
++    packet_msg_long pkt = {};
++    pkt.ctl  = make_ctl(PACKET_MSG_LONG, b);
++    pkt.op   = 1;  // vendor/gaudi2_packets.h: 0 = write <value>, 1 = write timestamp
++    pkt.addr = addr;
++    append(&pkt, sizeof(pkt));
++    return *this;
++}
++
+ builder & builder::msg_long(symbol addr, uint32_t value, barrier b) {
+     packet_msg_long pkt = {};
+     pkt.value = value;
+diff --git a/ggml/src/ggml-gaudi/gaudi-cb.h b/ggml/src/ggml-gaudi/gaudi-cb.h
+index df79e50e6..fd0e62fd9 100644
+--- a/ggml/src/ggml-gaudi/gaudi-cb.h
++++ b/ggml/src/ggml-gaudi/gaudi-cb.h
+@@ -126,6 +126,11 @@ class builder {
+     // sync-manager addresses; h3-oracle-notes.md §8)
+     builder & msg_long(uint64_t addr, uint32_t value, barrier b = barrier::eng);
+     builder & msg_long(symbol addr, uint32_t value, barrier b = barrier::eng);
++    // h545 (measurement-only): MSG_LONG with op=1 — the QMAN writes the
++    // device's own timestamp counter to `addr` instead of `value` (the value
++    // field is ignored in this mode). This is the independent device clock the
++    // host `pass` bracket is tested against; only GGML_GAUDI_DEV_RET emits it.
++    builder & msg_long_ts(uint64_t addr, barrier b = barrier::eng_msg);
+ 
+     // ---- sync choreography ----
+     // SOB write: msg_short with base=1 (sync-object base); addr_offset is
+diff --git a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+index 689b96d4b..e2add2f3e 100644
+--- a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
++++ b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+@@ -326,6 +326,26 @@ class hlthunk_launcher final : public launcher {
+         if (const char * v = getenv("GGML_GAUDI_CROSS_GRAPH"); v != nullptr && v[0] != '\0') {
+             cross_graph_ = strcmp(v, "0") != 0;
+         }
++        // h545 (measurement-only): the independent device timeline. It needs the
++        // batch CS (a per-queue FIFO chunk list per pass), the arena (the
++        // timestamp CBs are staged with every other CB) and the profiler output.
++        // The ordering-fence carrier rebuilds the chunk list and every arm index
++        // is position-dependent, so the instrument refuses rather than corrupt it.
++#if defined(GGML_GAUDI_PROFILING)
++        {
++            const bool want = env_on("GGML_GAUDI_DEV_RET");
++            dev_ret_on_ = want && batch_ && img_arena_ && !order_fence_ &&
++                          ::ggml::gaudi::profiler::get().on();
++            if (dev_ret_on_) {
++                fprintf(stderr, "[h545-devret] enabled: %u-pass ring, %u queue slots\n",
++                        dev_ret_ring, dev_ret_qmax);
++            } else if (want) {
++                fprintf(stderr, "[h545-devret] refused: batch=%d arena=%d fence=%d profiler=%d\n",
++                        (int) batch_, (int) img_arena_, (int) order_fence_,
++                        (int) ::ggml::gaudi::profiler::get().on());
++            }
++        }
++#endif
+         if (batch_) {
+             GGML_LOG_INFO("ggml-gaudi: batch: flush_each %d op_delay %u cycles\n",
+                           (int) batch_flush_each_, batch_op_delay_);
+@@ -438,6 +458,10 @@ class hlthunk_launcher final : public launcher {
+                 if (zero_ready_) {
+                     session_->staging_free(zero_buf_);
+                 }
++                if (ts_ready_) {
++                    session_->staging_free(ts_buf_);
++                    ts_ready_ = false;
++                }
+                 if (mail_va_ != 0) {
+                     hlthunk_memory_unmap(session_->fd(), mail_va_);
+                     hlthunk_device_memory_free(session_->fd(), mail_handle_);
+@@ -2672,6 +2696,21 @@ class hlthunk_launcher final : public launcher {
+                       (img_arena_ ? arena_bytes_ : batch_sram_max) / 1024,
+                       (unsigned long long) mail_va_, img_arena_ ? 1u : batch_ring, batch_max_ops,
+                       batch_max_slots, (int) img_arena_);
++        // h545: the timestamp ring lives in host memory mapped into the device
++        // MMU — the form a kernel already writes (`-nkvo 1` keeps the KV cache
++        // in host memory) — so the host reads it with a plain load once the CS
++        // has retired: no debug ioctl and no d2h copy on the timed path.
++        if (dev_ret_on_) {
++            const size_t ts_bytes = (size_t) dev_ret_ring * dev_ret_slot_bytes;
++            if (session_->staging_alloc(ts_buf_, ts_bytes)) {
++                ts_ready_ = true;
++                GGML_LOG_INFO("ggml-gaudi: h545 dev_ret ring: %zu B host-mapped at 0x%llx\n",
++                              ts_bytes, (unsigned long long) ts_buf_.host_va);
++            } else {
++                GGML_LOG_ERROR("ggml-gaudi: h545 dev_ret ring alloc failed (%zu B)\n", ts_bytes);
++                dev_ret_on_ = false;
++            }
++        }
+         batch_ready_ = true;
+         return true;
+     }
+@@ -2742,6 +2781,101 @@ class hlthunk_launcher final : public launcher {
+         return batch_push(cb, n, qid);
+     }
+ 
++    // ---- h545: the independent device timeline (measurement-only) ----------
++    // Byte offset of (ring slot, queue position qi, phase 0=dispatch 1=retire)
++    // inside the host-mapped timestamp ring. The address is indexed by the
++    // queue's POSITION in this pass (dev_ret_qids_), so the CB content is a
++    // function of a small bounded set and the arena caches it after one ring
++    // turn; the recorded qid list makes the read side agree with the write.
++    uint64_t dev_ret_off(uint32_t slot, uint32_t qi, uint32_t phase) const {
++        return (uint64_t) (slot % dev_ret_ring) * dev_ret_slot_bytes +
++               ((uint64_t) qi * 2 + (phase & 1u)) * 4;
++    }
++    uint64_t dev_ret_addr(uint32_t slot, uint32_t qi, uint32_t phase) const {
++        return ts_buf_.host_va + dev_ret_off(slot, qi, phase);
++    }
++
++    // One timestamp CB: a single MSG_LONG with op=1. The head is dispatched
++    // with no barrier (stamped as the queue starts the pass); the tail carries
++    // the engine/message barrier, the same form the vendor's
++    // generateSignalCommand uses, so it is written only after the queue's TPC
++    // work retires. Placed in the arena like any other CB (qid UINT32_MAX = do
++    // not push to the pass chunk list; the caller places it).
++    uint64_t dev_ret_cb(uint32_t slot, uint32_t qi, uint32_t phase, uint32_t * n_out) {
++        cb::builder prog;
++        prog.reserve(64);
++        prog.msg_long_ts(dev_ret_addr(slot, qi, phase),
++                         phase != 0 ? cb::barrier::eng_msg : cb::barrier::none);
++        prog.align_to(64);
++        const auto & b = prog.bytes();
++        uint64_t     key = 0x68353435ull;  // "h545"
++        key = arena_mix(key, ((uint64_t) (slot % dev_ret_ring) * dev_ret_qmax + qi) * 2 + (phase & 1u));
++        const uint64_t va = arena_push_keyed(key, b.data(), b.size(), UINT32_MAX);
++        if (va == 0) {
++            return 0;
++        }
++        *n_out = (uint32_t) b.size();
++        return va;
++    }
++
++    // Wrap each queue's run of chunks in this pass with the head/tail timestamp
++    // CBs. Per-queue relative order (FIFO is all a queue guarantees) is
++    // preserved, which is the only ordering the batch carrier relies on here.
++    bool batch_dev_ret_wrap() {
++        // NB: this runs at the START of a flush, before the *previous* pass is
++        // retired — never touch dev_ret_pending_/inflight state here.
++        dev_ret_qids_.clear();
++        if (!dev_ret_on_ || !ts_ready_ || batch_chunks_.empty()) {
++            return true;
++        }
++        std::vector<uint32_t> qorder;
++        for (const auto & c : batch_chunks_) {
++            bool seen = false;
++            for (uint32_t q : qorder) {
++                if (q == c.qid) {
++                    seen = true;
++                    break;
++                }
++            }
++            if (!seen) {
++                qorder.push_back(c.qid);
++            }
++        }
++        // the driver rejects a CS over 512 chunks; the ship path already caps
++        // the pass well below that, but never let the instrument push it over
++        if (qorder.size() > dev_ret_qmax || batch_chunks_.size() + 2 * qorder.size() > 500) {
++            dev_ret_skips_++;
++            return true;  // this pass keeps its shipped chunk list; no rows
++        }
++        const uint32_t                      slot = (uint32_t) (batch_passes_ % dev_ret_ring);
++        std::vector<hlthunk_session::cb_at> out;
++        out.reserve(batch_chunks_.size() + 2 * qorder.size());
++        for (uint32_t qi = 0; qi < (uint32_t) qorder.size(); qi++) {
++            const uint32_t q = qorder[qi];
++            uint32_t       n = 0;
++            const uint64_t head = dev_ret_cb(slot, qi, 0, &n);
++            if (head == 0) {
++                return false;
++            }
++            out.push_back({ head, n, q });
++            for (const auto & c : batch_chunks_) {
++                if (c.qid == q) {
++                    out.push_back(c);
++                }
++            }
++            const uint64_t tail = dev_ret_cb(slot, qi, 1, &n);
++            if (tail == 0) {
++                return false;
++            }
++            out.push_back({ tail, n, q });
++        }
++        batch_chunks_.swap(out);
++        dev_ret_qids_ = qorder;
++        dev_ret_slot_ = slot;
++        dev_ret_passes_++;
++        return true;
++    }
++
+     // S13-B: place one CB (or data block) in the durable arena and record its
+     // chunk. Bytes that recur — the same op at the same position with the same
+     // tensors — are already resident, so nothing is appended and the flush has
+@@ -4023,6 +4157,41 @@ class hlthunk_launcher final : public launcher {
+             ::ggml::gaudi::profiler::get().emit("pass", "batch", batch_pass_t0_, dur, batch_pass_ops_,
+                                                 batch_pass_chunks_, batch_pass_bytes_);
+         }
++        // h545: the device-side rows for the pass that just retired. The CS
++        // wait returning is the ordering point for the QMAN's timestamp writes
++        // (MSI-order: a posted write is visible before the completion), so a
++        // plain load of the host-mapped ring is sound here.
++        if (dev_ret_on_ && dev_ret_pending_ && ok && ts_ready_) {
++            auto & p = ::ggml::gaudi::profiler::get();
++            __sync_synchronize();
++            const double    host_now = p.now_us();
++            const uint8_t * base     = static_cast<const uint8_t *>(ts_buf_.host);
++            uint32_t        max_end  = 0;
++            bool            any      = false;
++            for (uint32_t qi = 0; qi < (uint32_t) dev_ret_inflight_qids_.size(); qi++) {
++                const volatile uint32_t * st = reinterpret_cast<const volatile uint32_t *>(
++                    base + dev_ret_off(dev_ret_inflight_slot_, qi, 0));
++                const volatile uint32_t * en = reinterpret_cast<const volatile uint32_t *>(
++                    base + dev_ret_off(dev_ret_inflight_slot_, qi, 1));
++                const uint32_t s = *st;
++                const uint32_t e = *en;
++                if (s == 0 && e == 0) {
++                    continue;  // neither packet ran (should not happen)
++                }
++                p.emit("dev_ret", "batch", (double) s, (double) (uint32_t) (e - s),
++                       (long) batch_inflight_pass_, (long) dev_ret_inflight_qids_[qi], 0);
++                dev_ret_rows_++;
++                if (e > max_end) {
++                    max_end = e;
++                }
++                any = true;
++            }
++            if (any) {
++                p.emit("dev_anchor", "batch", host_now, (double) max_end,
++                       (long) batch_inflight_pass_, 0, 0);
++            }
++        }
++        dev_ret_pending_ = false;
+ #endif
+         batch_inflight_.clear();
+         // S20: nothing is in flight any more, so no host copy can race it
+@@ -4042,6 +4211,11 @@ class hlthunk_launcher final : public launcher {
+         if (!batch_publish_tails()) {
+             return -1;
+         }
++        // h545: wrap each queue's chunk run with the two timestamp CBs BEFORE
++        // the image is staged, so they stage with the rest of the pass.
++        if (dev_ret_on_ && !batch_dev_ret_wrap()) {
++            return -1;
++        }
+         // S13 probe: hash the staged pass image so the same pass in two
+         // consecutive tokens can be compared byte for byte. The whole S13
+         // premise ("decode re-runs the same graph, so the image repeats and
+@@ -4335,6 +4509,13 @@ class hlthunk_launcher final : public launcher {
+             // Every compute CS of the pass is tracked: a multi-queue group
+             // completes independently, so the last seq is not a pass barrier.
+             batch_inflight_ = std::move(pass_seqs);
++            // h545: the pass is in flight; its timestamp ring slot is reserved
++            // until the deferred wait reads it (the next flush or a drain), so
++            // the build-side list is copied out before the next wrap clears it.
++            batch_inflight_pass_     = batch_passes_;
++            dev_ret_inflight_qids_   = dev_ret_qids_;
++            dev_ret_inflight_slot_   = dev_ret_slot_;
++            dev_ret_pending_         = !dev_ret_inflight_qids_.empty();
+             if (order_poll_ms_ > 0 && order_dbg_last_.npq > 0) {
+                 // S26: sample the SO state while the pass is in flight. This is
+                 // the only way to see which hop is dead when the CS stalls: the
+@@ -4692,6 +4873,33 @@ class hlthunk_launcher final : public launcher {
+     uint64_t pub_chunks_   = 0;
+     uint64_t wait_chunks_  = 0;
+     long     batch_pass_bytes_  = 0;
++
++    // ---- h545 (measurement-only): the independent device timeline ----------
++    // A pass is one CS and a queue executes its chunks FIFO, so wrapping each
++    // queue's chunk run in the pass with two tiny timestamp CBs (head =
++    // dispatch, tail = after the TPC retires, eng_msg barrier) gives that
++    // queue's device-busy interval in the DEVICE's own clock. Nothing on the
++    // host enters the measurement: the host only reads the ring after the CS
++    // wait, and emits dev_ret (t0=start tick, dur=end-start ticks, a=pass,
++    // b=qid) plus dev_anchor (t0=host now_us, dur=max end tick, a=pass), which
++    // converts ticks to host µs offline. GGML_GAUDI_DEV_RET=1; batch + arena +
++    // profiler only, and never with GGML_GAUDI_ORDER_FENCE (that carrier
++    // rebuilds the chunk list and every arm index is position-dependent).
++    static constexpr uint32_t dev_ret_ring = 64;  // passes before a slot is rewritten
++    static constexpr uint32_t dev_ret_qmax = 32;  // queues per pass (TPCs are <= 25)
++    static constexpr uint32_t dev_ret_slot_bytes = dev_ret_qmax * 2 * 4;
++    bool     dev_ret_on_      = false;
++    bool     ts_ready_        = false;
++    bool     dev_ret_pending_ = false;
++    uint32_t dev_ret_slot_    = 0;        // slot being wrapped (this build)
++    uint32_t dev_ret_inflight_slot_ = 0;  // slot of the submitted, unwaited pass
++    uint64_t batch_inflight_pass_ = 0;    // pass index of the in-flight pass
++    hlthunk_session::staging_buffer ts_buf_{};  // host-mapped timestamp ring
++    std::vector<uint32_t> dev_ret_qids_;            // queues wrapped for this build
++    std::vector<uint32_t> dev_ret_inflight_qids_;   // ... of the submitted pass
++    uint64_t dev_ret_passes_  = 0;
++    uint64_t dev_ret_skips_   = 0;
++    uint64_t dev_ret_rows_    = 0;
+ };
+ 
+ launcher * create_hlthunk_launcher(int fd) {
+diff --git a/ggml/src/ggml-gaudi/gaudi-prof.h b/ggml/src/ggml-gaudi/gaudi-prof.h
+index 1a977c497..4f8654c63 100644
+--- a/ggml/src/ggml-gaudi/gaudi-prof.h
++++ b/ggml/src/ggml-gaudi/gaudi-prof.h
+@@ -36,6 +36,16 @@
+ //          wait, so dur = device time; a = ops, b = chunks, c = staged bytes
+ //   stage  a pass/launch staging DMA; a = bytes
+ //   copy   host<->device copy; a = bytes, b = 0 (h2d) / 1 (d2h)
++//   dev_ret    (h545, GGML_GAUDI_DEV_RET) a per-queue device-busy interval in
++//              the ENGINE's own timestamp ticks: t0 = start tick,
++//              dur = (retire - start) ticks, a = pass index, b = qid. No host
++//              clock enters it; this is the independent timeline the `pass`
++//              bracket is tested against.
++//   dev_anchor (h545) the two-clock calibration for one pass: t0 = the host
++//              now_us at which the pass's CS wait returned, dur = the largest
++//              dev_ret end tick of that pass, a = pass index. Offline the
++//              anchor pairs fit host_us = alpha * tick + beta; dev_ret
++//              intervals are then placed on the host timeline with alpha/beta.
+ //
+ // Time inside `graph` spans is the backend; everything between them is the
+ // host side of llama.cpp (scheduler, CPU ops, copies between splits, sampler).
