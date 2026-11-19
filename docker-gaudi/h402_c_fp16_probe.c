@@ -661,7 +661,26 @@ int main(int argc, char **argv)
         }
     }
     const uint32_t dimW = 32u;
-    const uint32_t dimC = is_t2 ? 128u : 256u;
+    /* h556: dimC is the contraction. It was pinned at 256 by the vendor's
+     * createHardcodedDesc fixture, not by the hardware. The shipped generator
+     * puts the whole K in spatialSizeMinus1B and tensorA.validElements[0] and
+     * never splits it (K up to 65536 = one activation), so this knob tests
+     * full-K contraction in a single descriptor. Arena bound: B is
+     * dimC*dimK f16 inside [B_OFF, C_OFF) = 128 KiB, so dimC*dimK <= 65536. */
+    uint32_t dimC = is_t2 ? 128u : 256u;
+    {
+        const char *dc = getenv("GAUDI_RPY_DIMC");
+        if (dc != NULL && dc[0] != '\0') {
+            char *endp = NULL;
+            const long v = strtol(dc, &endp, 10);
+            if (endp == dc || *endp != '\0' || v < 32 || v > 4096 || (v % 32) != 0) {
+                printf("[rpy] STOP: GAUDI_RPY_DIMC=%s is not 32..4096 in steps of 32 "
+                       "(no submit made)\n", dc);
+                return 1;
+            }
+            dimC = (uint32_t)v;
+        }
+    }
     const uint32_t dt_in = 0x08u;    /* fp16 */
     const uint32_t dt_out = 0x08u;   /* h402: fp16 C -- the dtype discriminator */
     const uint32_t a_el = dimW * dimC, b_el = dimC * dimK, c_el = dimW * dimK;
