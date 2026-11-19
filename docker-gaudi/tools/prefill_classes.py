@@ -17,7 +17,12 @@ The pre-fill carrier differs from decode in three ways, and each is handled:
      graph_compute spans that bracket it, so the gaps ARE the CPU-split class
      and each gap is attributable to the named split the dump places between
      those two GAUDI splits.  This is the tool's core contribution: the 8 gap
-     classes below are named splits, not an anonymous remainder.
+     classes below are named splits, not an anonymous remainder.  The gap
+     interval itself is the first-class CSV `gap` row (h531), NOT a re-derived
+     `graph end[i-1] .. start[i]` arithmetic span: an inter-graph interval with
+     no `gap` row is reported as "not measured" and is never invented.  The
+     arithmetic interval is kept only to enumerate the intervals and to prove
+     the f3 partition.
 
   3. S20 keeps the previous device pass running while the host builds the next
      split, so a `pass` span can overlap a gap.  Pass spans are an OVERLAPPING
@@ -39,6 +44,10 @@ PARTITION (disjoint by construction)
   window span = graph spans + inter-graph gaps
   graph spans = GAUDI op enqueue (`op` rows) + cs submit inside graphs
                 + graph_not_itemized
+  inter-graph gaps = the first-class CSV `gap` rows (h531: one per interval,
+                [t0, t0+dur], inset inside `graph end[i-1] .. start[i]`).
+                An interval with no `gap` row is a matching `graph`-arithmetic
+                interval reported as "not measured" -- never invented.
   gaps        = d2h copy rows (host copy time)
                 + device execution inside the gap (pass spans, BRACKET)
                 + host CPU-split time (the net column; the CPU backend's
@@ -327,36 +336,60 @@ def main(argv):
     h2d = [c for c in wc if c[5] == 0]
 
     # --- gap attribution: the CPU split(s) the dump places between two GAUDI ----
+    # The gap is the first-class CSV `gap` row (h531): its own [t0, t0+dur] is
+    # the measured host gap.  The `graph end[i-1] .. start[i]` arithmetic is used
+    # ONLY to enumerate the inter-graph intervals and to check coverage; an
+    # interval with no `gap` row is counted as unmeasured and never becomes a
+    # gap class (the h542 coverage rule).
     gapcls = collections.defaultdict(lambda: {"n": 0, "gross": 0.0, "dev": 0.0,
                                               "copy": 0.0, "ncopy": 0, "nbytes": 0,
                                               "splits": [], "gapdurs": []})
     orphan = 0.0
+    cover_n = cover_un = 0
+    cover_un_area = 0.0
+    gap_starts = [ga for ga, _ in wgaprows]
     aligned = dump is not None and len(dump) and \
         sum(1 for x in dump if x["backend"] != "CPU") == len(grp)
-    if aligned:
-        gpos = [sp["index"] for sp in dump if sp["backend"] != "CPU"]
-        for i in range(1, len(grp)):
-            a0 = grp[i - 1][2] + grp[i - 1][3]
-            a1 = grp[i][2]
-            if a1 < a0 - 1e-6:            # overlap: never negative-area
-                continue
-            dur = a1 - a0
-            cs = [sp for sp in dump if gpos[i - 1] < sp["index"] < gpos[i]]
-            if not cs:
-                orphan += dur
-                name = "(no CPU split between)"
-            else:
-                name = "+".join("/".join(sorted(set(sp["ops"]))) for sp in cs)
-            cps = [c for c in wc if a0 <= c[2] < a1]
-            d = gapcls[name]
-            d["n"] += 1
-            d["gross"] += dur
-            d["dev"] += overlap_len(wp, a0, a1)
-            d["copy"] += sum(c[3] for c in cps)
-            d["ncopy"] += len(cps)
-            d["nbytes"] += sum(c[4] for c in cps)
-            d["splits"] += [sp["index"] for sp in cs]
-            d["gapdurs"].append(dur)
+    gpos = [sp["index"] for sp in dump if sp["backend"] != "CPU"] if aligned else []
+    intervals = []                     # (a0, a1) of every non-overlapping inter-graph slot
+    for i in range(1, len(grp)):
+        a0 = grp[i - 1][2] + grp[i - 1][3]
+        a1 = grp[i][2]
+        if a1 < a0 - 1e-6:            # overlap: never negative-area
+            continue
+        intervals.append((a0, a1))
+        j0 = bisect.bisect_left(gap_starts, a0)
+        j1 = bisect.bisect_left(gap_starts, a1)
+        segs = wgaprows[j0:j1]        # the `gap` rows bracketed by this slot
+        if not segs:
+            cover_un += 1
+            cover_un_area += a1 - a0
+            continue
+        cover_n += 1
+        if not aligned:
+            continue
+        ga0 = min(g for g, _ in segs)
+        ga1 = max(h for _, h in segs)
+        dur = union_len(segs)         # the measured gap area, from the rows themselves
+        cs = [sp for sp in dump if gpos[i - 1] < sp["index"] < gpos[i]]
+        if not cs:
+            orphan += dur
+            name = "(no CPU split between)"
+        else:
+            name = "+".join("/".join(sorted(set(sp["ops"]))) for sp in cs)
+        cps = [c for c in wc if ga0 <= c[2] < ga1]
+        d = gapcls[name]
+        d["n"] += 1
+        d["gross"] += dur
+        d["dev"] += overlap_len(wp, ga0, ga1)
+        d["copy"] += sum(c[3] for c in cps)
+        d["ncopy"] += len(cps)
+        d["nbytes"] += sum(c[4] for c in cps)
+        d["splits"] += [sp["index"] for sp in cs]
+        d["gapdurs"].append(dur)
+    # `gap` rows that no inter-graph interval brackets (e.g. a trailing row after
+    # the last graph) are never attributed to a named split.
+    cover_rows_out = outside_len(wgaprows, intervals)
     tower_name = None
     if aligned:
         tower_name = "/".join(sorted(set(tower_sig)))
@@ -381,15 +414,34 @@ def main(argv):
     hdr = "class (the split's ops, from the dump)"
     print(f"  {hdr:46} {'n':>5} {'gross_ms':>9} "
           f"{'dev_in':>8} {'d2h_ms':>8} {'NET host':>9} {'%win':>8} {'%ref':>7}  source")
+    if cover_un == 0 and cover_n:
+        print(f"  gap-row coverage: {len(wgaprows)} CSV `gap` rows cover all "
+              f"{cover_n} inter-graph intervals in the window (the classes below are the "
+              f"measured rows)")
+    elif cover_n == 0:
+        print(f"  gap-row coverage: 0 of {cover_un} inter-graph intervals carry a CSV `gap` "
+              f"row -- this profile predates the gap instrument; the host gap classes are "
+              f"NOT MEASURED (the {cover_un_area / 1000.0:.1f} ms arithmetic gap is not a "
+              f"measurement)")
+    else:
+        print(f"  gap-row coverage: {len(wgaprows)} CSV `gap` rows cover {cover_n} of "
+              f"{cover_n + cover_un} inter-graph intervals; {cover_un} "
+              f"({cover_un_area / 1000.0:.1f} ms) have NO `gap` row and are not measured")
+    if cover_rows_out > 1e-6:
+        print(f"  gap rows outside every inter-graph slot: {cover_rows_out / 1000.0:.2f} ms "
+              f"(not attributed to a named split)")
     if not aligned:
         print("  not measured: the log has no split dump matching this window's GAUDI "
               "graph period, so a gap cannot be attributed to a named split")
+    elif not gapcls:
+        print("  not measured: no inter-graph interval carries a CSV `gap` row here, so no "
+              "host gap class exists to attribute")
     else:
         for k in sorted(gapcls, key=lambda k: -(gapcls[k]["gross"] - gapcls[k]["dev"]
                                                 - gapcls[k]["copy"])):
             d = gapcls[k]
             row(k, d["n"], d["gross"], d["dev"], d["copy"],
-                "gap = CSV `graph` end[i-1] .. start[i]; split = dump order")
+                "gap = CSV `gap` row [t0,t0+dur]; split = dump order")
         tot = {f: sum(d[f] for d in gapcls.values())
                for f in ("n", "gross", "dev", "copy")}
         print(f"  {'GAP CLASS TOTAL':46} {tot['n']:5} {tot['gross'] / 1000.0:9.1f} "
@@ -397,7 +449,12 @@ def main(argv):
               f"{(tot['gross'] - tot['dev'] - tot['copy']) / 1000.0:9.1f} "
               f"{pct(tot['gross'] - tot['dev'] - tot['copy'], span):8.2f} "
               f"{pct(tot['gross'] - tot['dev'] - tot['copy'], ref_us):7.2f}  "
-              f"vs the measured gap area {gap_total / 1000.0:.1f} ms")
+              f"vs the partition gap area {gap_total / 1000.0:.1f} ms"
+              + (f"; {cover_un_area / 1000.0:.1f} ms not measured" if cover_un else ""))
+        if cover_un:
+            print(f"  {'not measured: no `gap` row':46} {cover_un:5} {'--':>9} {'':8} "
+                  f"{'':8} {'--':>9} {'':8} {'':7}  {cover_un_area / 1000.0:.1f} ms of "
+                  f"inter-graph arithmetic only; NOT a gap and never summed into a class")
 
     # ---- Table B: the tower residual -----------------------------------------
     print()
@@ -414,7 +471,7 @@ def main(argv):
               f"(dump indices {tower['splits'][:4]}..{tower['splits'][-1]})")
         print(f"  gross gap        {tower['gross'] / 1000.0:9.2f} ms  "
               f"{pct(tower['gross'], span):.2f} % of the pass  "
-              f"(CSV `graph` end[i-1] .. start[i], 16 tower gaps)")
+              f"(CSV `gap` rows, {len(tower['splits'])} tower gaps)")
         print(f"  - device inside  {tower['dev'] / 1000.0:9.2f} ms  "
               f"{pct(tower['dev'], span):.2f} %  (CSV `pass` spans overlapping the gaps; "
               f"the S20 bracket)")
@@ -533,13 +590,30 @@ def main(argv):
         print("  f1 split alignment    not measured: no dump with this GAUDI count")
     # f2 no orphan gaps
     if aligned:
-        if orphan <= 1e-6:
+        if cover_n == 0:
+            print("  f2 gap attribution    not measured: no `gap` row in the window to attribute")
+        elif orphan <= 1e-6:
             print(f"  f2 gap attribution    PASS: all {sum(d['n'] for d in gapcls.values())} "
-                  f"gaps map to >=1 named CPU split (0.0 us orphaned)")
+                  f"measured gaps map to >=1 named CPU split (0.0 us orphaned)")
         else:
             print(f"  f2 gap attribution    MISS: {orphan / 1000.0:.2f} ms of gaps map to no "
                   f"CPU split -- the dump order and the timeline disagree")
             ok = False
+    # cov gap coverage: every inter-graph interval must carry a `gap` row or be unmeasured
+    if cover_n + cover_un == 0:
+        print("  cov gap coverage      not measured: no inter-graph interval in the window")
+    elif cover_un == 0:
+        print(f"  cov gap coverage      PASS: {cover_n}/{cover_n + cover_un} inter-graph "
+              f"intervals carry a `gap` row; {len(wgaprows)} rows, "
+              f"{cover_rows_out / 1000.0:.2f} ms outside every slot")
+    elif cover_n == 0:
+        print(f"  cov gap coverage      not measured: 0/{cover_un} intervals carry a `gap` "
+              f"row -- this profile predates the gap instrument; {cover_un_area / 1000.0:.1f} "
+              f"ms of arithmetic gap is NOT a measurement, so no host gap class is reported")
+    else:
+        print(f"  cov gap coverage      MISS: {cover_un}/{cover_n + cover_un} inter-graph "
+              f"intervals have no `gap` row ({cover_un_area / 1000.0:.1f} ms unmeasured)")
+        ok = False
     # f3 partition closes
     part = gu + gap_total
     if abs(part - span) <= 0.005 * span:
@@ -594,6 +668,10 @@ def main(argv):
         print(json.dumps({"rev": rev, "graph_period": s, "passes": nwin,
                           "window_us": round(span, 1),
                           "gap_us": round(gap_total, 1),
+                          "gap_rows_in_window": len(wgaprows),
+                          "gap_intervals_covered": cover_n,
+                          "gap_intervals_unmeasured": cover_un,
+                          "gap_unmeasured_us": round(cover_un_area, 1),
                           "graph_union_us": round(gu, 1),
                           "pass_union_us": round(pu, 1),
                           "residual_us": round(resid, 1) if resid is not None else None,
