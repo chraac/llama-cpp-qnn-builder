@@ -37,6 +37,18 @@
 #                 is CPU-resident at -nkvo 1 -> one context ~50 of 126 pages
 #                 (agent-plans/llama.cpp/gaudi/h507-pp2048.md). Same refusal
 #                 rule; writes OUT/h507_pp2048.<rev>.log.
+#   run4096rev <slot>  h539's reversed pp4096 arm -- the one h530 could not
+#                 separate. A singleton cell has no -p list-order lever, so the
+#                 "reversed" arm is the second independent container pass (the
+#                 h447/h523 forward-vs-reversed condition: pp512 102.04 vs
+#                 104.03 t/s). SAME command and flags as run4096; writes
+#                 OUT/h539_pp4096_rev.<rev>.log (never overwrites h530's log).
+#   run8192 <slot>  h539's second extrapolation. -p 8192 -> n_ctx 8192, n_batch
+#                 clamped 2048, n_ubatch 512 -> SIXTEEN 512-token ubatches. The
+#                 scratch set is ubatch-keyed (the same 10 sizes incl. 2,228,224
+#                 B); the compute buffer is n_ubatch-keyed (495 MiB, flat in
+#                 n_ctx at n_ubatch 512); the KV is CPU-resident at -nkvo 1
+#                 (512.00 MiB at n_ctx 8192). Writes OUT/h539_pp8192.<rev>.log.
 #   run4096 <slot>  h530's cell: the same packet at -p 4096 (n_ctx 4096,
 #                 n_batch clamped to 2048, n_ubatch 512 -> EIGHT 512-token
 #                 ubatches). Card-free preflight says it FITS: the scratch set
@@ -50,7 +62,7 @@
 #                 and |c|/se. Missing fifth point -> four-point control only.
 #   publish       refit + the band test + the decision rule, one page.
 #
-# Usage: ./h497_probe.sh run 27B | run2048 27B | run4096 27B | refit [log] | publish
+# Usage: ./h497_probe.sh run 27B | run2048 27B | run4096 27B | run4096rev 27B | run8192 27B | refit [log] | publish
 # ENV:   H497_DEV (dev tree), H497_LOG (fifth-point log), H497_TIP (rev used in
 #        the default log name), RUN_LOG_PATH (container log root).
 set -u
@@ -259,6 +271,88 @@ run4096_arm() {
     return $rc
 }
 
+# ------------------------------------------------- h539 boundary arms ---
+# h539 -- the pp4096 reversed arm and the pp8192 cell. One 27B load each, one
+# container each (slot 2). A generic body prints the four packet confirms from
+# the run's OWN log: n_ctx, n_ubatch, the scratch set, and the device pool page
+# line (96768 MiB free = 126 x 768 MiB pages; the pool prints no per-run
+# accounting line, so the pages-used figure stays the h530/h507 derivation).
+pp_arm() { # $1 = p, $2 = log stem, $3 = label, $4 = slot
+    local P="$1" STEM="$2" LABEL="$3" slot="${4:-}" rc
+    if [ -z "$slot" ]; then
+        echo "refuse: no 27B slot named -- usage: $0 $LABEL <slot>" >&2
+        echo "        (one 27B load per container; a second lane must not share it)" >&2
+        exit 3
+    fi
+    [ -f /mnt/build_gaudi/build_rev.txt ] || { echo "not in the device container" >&2; exit 1; }
+    cd /mnt/build_gaudi || exit 1
+    REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
+    OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"; mkdir -p "$OUT"
+    local LOGX="$OUT/$STEM.$REV.log"
+    [ -f "$M27" ] || { echo "  !! model missing: $M27" >&2; exit 1; }
+
+    echo "=== $LABEL -- pp$P, one context, -r 2 (slot: $slot, rev $REV) ==="
+    echo "  log: $LOGX"
+    echo "  start $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+    GGML_GAUDI_BATCH_TRACE=1 ./llama-bench -m "$M27" -p "$P" -n 0 -ngl 99 -nkvo 1 \
+        -r 2 -lm dio -v > "$LOGX" 2>&1
+    rc=$?
+    echo "  end   $(date -u '+%Y-%m-%d %H:%M:%S') UTC  exit $rc"
+
+    attest "$LOGX" || exit 1
+    echo "  launcher attestations: $(grep -c 'hlthunk launcher: card' "$LOGX")"
+    echo "  context params (n_ctx $P / n_batch clamped 2048 / n_ubatch 512 = $(( P / 512 )) ubatches):"
+    grep -E 'llama_context: n_(batch|ubatch|ctx) ' "$LOGX" | sed 's/^/    /'
+    echo "  scratch allocations (bytes -> key; the ubatch-keyed set must equal h530's 10):"
+    sed -nE 's/^.*ggml-gaudi: scratch ([0-9]+) B -> key (0x[0-9a-f]+).*/    \1 B -> \2/p' "$LOGX" \
+        | sort | uniq -c
+    echo "  scratch alloc/map failures: $(grep -cE 'scratch: [0-9]+ B alloc/map failed' "$LOGX")"
+    echo "  device pool page line (96768 MiB free = 126 x 768 MiB pages):"
+    grep -m1 -E 'MiB free' "$LOGX" | sed 's/^/    /' || echo "    (no pool line)"
+    echo "  the ubatch-keyed scratch identity (2 x 544 x 512 x 4 = 2,228,224 B; n_tok = 512):"
+    grep -E 'ggml-gaudi: scratch 2228224 B -> key' "$LOGX" | sed 's/^/    /' || true
+    echo "  the single-2048-column-ubatch signature (2 x 544 x 2048 x 4) -- must be ABSENT:"
+    if grep -E 'ggml-gaudi: scratch 8912896 B -> key' "$LOGX"; then
+        echo "  !! 8,912,896 B present -- the run did NOT use 512-token ubatches" >&2
+    else
+        echo "    absent (OK)"
+    fi
+    echo "  allocation-path lines (compute buffer flat in n_ctx; KV on CPU at -nkvo 1):"
+    grep -E 'sched_reserve: +GAUDI0 compute buffer size|CPU KV buffer size|GAUDI Host compute buffer size' \
+        "$LOGX" | sed 's/^/    /'
+    echo "  refusal / failure lines:"
+    grep -nE 'scratch: [0-9]+ B alloc/map failed|op not supported|failed to compute graph|failed to decode prompt|llama_bench: error|MOCK' "$LOGX" \
+        | sed 's/^/  !! /' || true
+    echo "  llama-bench rows:"
+    grep -E '^\| (qwen|Qwen)' "$LOGX" | sed 's/^/    /'
+    echo "  build: $(grep -m1 '^build:' "$LOGX" || echo 'build: ?')"
+    return $rc
+}
+
+# h539 item 1 -- the reversed pp4096 arm. Same flags as h530's run4096; the
+# pass/container order is the leverage a singleton cell has (h447 forward
+# 102.04 vs reversed 104.03 t/s at pp512 is a between-pass spread, not a
+# within-run rep spread -- h530's two reps agreed to +/-0.14 t/s).
+run4096rev_arm() {
+    pp_arm 4096 h539_pp4096_rev "h539 reversed pp4096 (second-container pass)" "${1:-}" || return $?
+    echo "  predictions (PREDICTED, never measured):"
+    echo "    six-point   W(4096) = 46,515 ms = 88.06 t/s   (band +/-2.3 %: 45,445-47,585 ms / 86.08-90.13 t/s)"
+    echo "    seven-point W(4096) = 45,372 ms = 90.28 t/s   (NOT adopted; includes this point)"
+    echo "    h530 forward arm was 45,359.9 ms = 90.30 t/s on the same binary 879df48fc"
+}
+
+# h539 item 2 -- the pp8192 cell. The second extrapolation. Predictions are
+# recomputed from the published laws; the lane packet's 181,176 ms / 45.22 t/s
+# is arithmetically inconsistent with its own formula (see the log header) and
+# is NOT used.
+run8192_arm() {
+    pp_arm 8192 h539_pp8192 "h539 pp8192 (sixteen 512-token ubatches)" "${1:-}" || return $?
+    echo "  predictions (PREDICTED, never measured; recomputed from the published laws):"
+    echo "    six-point   W(8192) = 111,084 ms = 73.75 t/s   (band +/-2.3 %: 108,529-113,639 ms / 72.09-75.48 t/s)"
+    echo "    seven-point W(8192) = 104,640 ms = 78.29 t/s   (NOT adopted; gap 6.16 % in time)"
+    echo "    packet's 181,176 / 168,975 ms are wrong: W=180.713+9.08611n+0.000543446n^2 gives the above"
+}
+
 # ---------------------------------------------------------------- refit ---
 refit_arm() {
     local log="${1:-$LOG5}"
@@ -381,7 +475,9 @@ case "${1:-}" in
     run)      shift; run_arm "$@" ;;
     run2048)  shift; run2048_arm "$@" ;;
     run4096)  shift; run4096_arm "$@" ;;
+    run4096rev) shift; run4096rev_arm "$@" ;;
+    run8192)  shift; run8192_arm "$@" ;;
     refit)    shift; refit_arm "$@" ;;
     publish)  shift; publish_arm "$@" ;;
-    *) echo "usage: $0 run <slot> | run2048 <slot> | run4096 <slot> | refit [log] | publish [log]" >&2; exit 2 ;;
+    *) echo "usage: $0 run <slot> | run2048 <slot> | run4096 <slot> | run4096rev <slot> | run8192 <slot> | refit [log] | publish [log]" >&2; exit 2 ;;
 esac
