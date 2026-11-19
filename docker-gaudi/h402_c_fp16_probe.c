@@ -439,16 +439,20 @@ static double h556_dot_ref(uint32_t dimC)
 static void h556_numeric_check(const uint16_t *A, const uint16_t *B, const uint16_t *C,
                                uint32_t dimW, uint32_t dimC, uint32_t dimK)
 {
-    /* The operand layout is a property of the descriptor, not something to
-     * assume: transA is 1 in the header we emit, so try every combination and
-     * let the numbers name the one in force.  Axes: A as [n][k] or [k][n];
-     * B as [k][m] or [m][k]; C as [n][m] or [m][n]. */
+    /* The layout was open until §11.106 named it: with the generator's
+     * descriptor it is the plain A[n][k] B[k][m] C[n][m].  Checking one variant
+     * is 8x cheaper and, at 27B sizes, 36 GFLOP instead of 290.  Set
+     * GAUDI_RPY_NMSE_ALL=1 to re-sweep all eight when the convention is unknown. */
+    {
+        const char *all = getenv("GAUDI_RPY_NMSE_ALL");
+        const int sweep = (all != NULL && all[0] != 0 && all[0] != '0');
+        const int nva = sweep ? 2 : 1, nvb = sweep ? 2 : 1, nvc = sweep ? 2 : 1;
     double best_nmse = 1e300, best_max = 0.0, best_ref = 0.0;
     int best = -1;
     int va, vb, vc;
-    for (va = 0; va < 2; va++) {
-        for (vb = 0; vb < 2; vb++) {
-            for (vc = 0; vc < 2; vc++) {
+    for (va = 0; va < nva; va++) {
+        for (vb = 0; vb < nvb; vb++) {
+            for (vc = 0; vc < nvc; vc++) {
                 double se = 0.0, ref2 = 0.0, max_abs = 0.0, max_ref = 0.0;
                 uint32_t n, m, k;
                 for (n = 0; n < dimW; n++) {
@@ -482,6 +486,7 @@ static void h556_numeric_check(const uint16_t *A, const uint16_t *B, const uint1
            ((best / 2) % 2) ? " B[m][k]" : " B[k][m]",
            (best % 2) ? " C[m][n]" : " C[n][m]",
            best_nmse, best_max, best_ref, best_nmse < 1e-6 ? "MATCH" : "MISMATCH");
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -562,10 +567,14 @@ int main(void)
 #define A_OFF    0x00000ull
 #define B_OFF    0x1000000ull
 /* h556: the arena was 1 MiB, which capped B at 128 KiB and therefore capped the
- * output width.  Now 8 MiB so a full-K tile fits: A 512x2048 f16 (2 MiB),
- * B 2048x512 f16 (2 MiB), C 512x512 fp32 (1 MiB). */
-#define C_OFF    0x1800000ull
-#define OP_BYTES 0x2000000ull
+ * output width.  It is now 184 MiB so a 27B down_proj fits (A 512x13824 f16,
+ * B 13824x5120 f16, C 512x5120 fp32).  This needs a bigger scal pool than the
+ * shipped default -- run with SCAL_CFG_OVERRIDE_PATH pointing at a merge-patch
+ * that sets hbm_shared and host_shared to 256 MB (see mme-code-research.md
+ * §11.112); without it scal_allocate_buffer returns -5.  For a small shape drop
+ * these to A 16 / B 8 / C 8 MiB and the default config is enough. */
+#define C_OFF    0xA000000ull
+#define OP_BYTES 0xB800000ull
 #define C_CAP    ((OP_BYTES - C_OFF) / 4u)   /* fp32 elements of sentinel space */
 
 /* image offsets (h284 carrier) */
@@ -895,8 +904,14 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     scal_handle_t s = NULL;
-    int rc = scal_init(g_fd, ":/default.json", &s, NULL);
-    printf("[rpy] scal_init %d\n", rc);
+    /* h556: scal's pools come from this config; the shipped default caps
+     * hbm_shared at 128 MB (~32-64 MiB usable per allocation), which is below any
+     * real matmul's weight matrix.  GAUDI_RPY_SCAL_CFG points at a copy with a
+     * larger pool.  scal_init parses a plain filesystem path (scal_init.cpp:717). */
+    const char *scal_cfg = getenv("GAUDI_RPY_SCAL_CFG");
+    if (scal_cfg == NULL || scal_cfg[0] == 0) scal_cfg = ":/default.json";
+    int rc = scal_init(g_fd, scal_cfg, &s, NULL);
+    printf("[rpy] scal_init(%s) %d\n", scal_cfg, rc);
     if (rc) return 2;
 
     scal_pool_handle_t ph = NULL, pd = NULL;
