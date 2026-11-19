@@ -102,6 +102,7 @@ static void put_tensor(uint32_t *d, unsigned byte_off, const struct mme_tensor *
  *           spatialSizeMinus1B
  * Rounding rule for the AGU fractions: dimK/4 etc. are integer divisions, as
  * the C++ is (the proven shape has dimK = 256). */
+static uint32_t g_aport = 8u;      /* h556: A record stride in units of dimC */
 static uint32_t g_aspat_full = 0u;   /* h556: 0 = golden dimW/8-1, 1 = dimW-1 */
 
 /* h556: A-port base-offset multiplier, in units of dimC. 2 = the h289 golden. */
@@ -146,7 +147,9 @@ static void mme_build_mul_desc_shape(uint32_t *d, uint64_t a_va, uint64_t b_va,
     ta.roi[1]     = (int32_t)ta.valid[1];
     ta.roi[2]     = ta.roi[1];
     ta.roi[3]     = ta.roi[2];
-    ta.spatial[0] = 8u * dimC;          /* aPortsNr * dimC */
+    /* h556: the A record stride. 8 = the h289 golden (aPortsNr = 8); 1 = the
+     * vendor generator's value for a small GEMM, where the port factor collapses. */
+    ta.spatial[0] = g_aport * dimC;
     ta.spatial[1] = dimC * dimW;
     ta.spatial[2] = ta.spatial[1];
     ta.spatial[3] = ta.spatial[1];
@@ -478,12 +481,15 @@ static int h383_precard_gate(void)
          * the shape knobs say, so the A-offset multiplier is pinned here */
         const uint32_t saved = g_aoff_mult;
         const uint32_t savedSp = g_aspat_full;
+        const uint32_t savedAp = g_aport;
         g_aoff_mult = 2u;
         g_aspat_full = 0u;
+        g_aport = 8u;
         mme_build_mul_desc_shape(mine, GATE_A_VA, GATE_B_VA, GATE_C_VA, GATE_SOB,
                                  8u, 8u, 256u, 512u, 256u);
         g_aoff_mult = saved;
         g_aspat_full = savedSp;
+        g_aport = savedAp;
     }
 
     for (i = 0; i < H289_DESC_DW * 4u; i++) {
@@ -758,6 +764,13 @@ int main(int argc, char **argv)
         }
     }
     const uint32_t dimW = 32u;
+    {
+        const char *ap = getenv("GAUDI_RPY_APORT");
+        if (ap != NULL && ap[0] != 0) {
+            const long v = strtol(ap, NULL, 10);
+            if (v >= 1 && v <= 8) g_aport = (uint32_t)v;
+        }
+    }
     {
         const char *sp = getenv("GAUDI_RPY_ASPAT");
         if (sp != NULL && sp[0] != 0) {
