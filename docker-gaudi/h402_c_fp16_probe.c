@@ -362,10 +362,70 @@ static uint32_t rng32(void)
     g_rng ^= g_rng << 17;
     return (uint32_t)(g_rng >> 16);
 }
-static uint16_t rand_half(void)   /* uniform [-1, 1) */
-{
+static uint16_t rand_half(void)   /* uniform [-1, 1) */{
     const int32_t v = (int32_t)(rng32() >> 8) - (1 << 23);
     return float_to_half((float)((double)v / 8388608.0));
+}
+
+/* ------------------------------------------------------------------ */
+/* h556 -- numeric reference                                           */
+/* ------------------------------------------------------------------ */
+/* Until now C_VERDICT only asked "did every element get written".  That is the
+ * right question for a store test and the wrong one for a contraction test: an
+ * AGU that walks K wrongly still writes every element.  Compute the GEMM on the
+ * host from the same operands and report NMSE + worst absolute error.
+ *
+ *   A[n][k], k contiguous   B[k][m], m contiguous   C[n][m], m contiguous
+ *
+ * Accumulation is fp32 on the host; the MME accumulates in its ACC file, so a
+ * small difference is expected and only a large one is a failure.  NMSE is the
+ * discriminator: 1e-6 leaves ~3.3 decimal digits of agreement. */
+static void h556_numeric_check(const uint16_t *A, const uint16_t *B, const uint16_t *C,
+                               uint32_t dimW, uint32_t dimC, uint32_t dimK)
+{
+    /* The operand layout is a property of the descriptor, not something to
+     * assume: transA is 1 in the header we emit, so try every combination and
+     * let the numbers name the one in force.  Axes: A as [n][k] or [k][n];
+     * B as [k][m] or [m][k]; C as [n][m] or [m][n]. */
+    double best_nmse = 1e300, best_max = 0.0, best_ref = 0.0;
+    int best = -1;
+    int va, vb, vc;
+    for (va = 0; va < 2; va++) {
+        for (vb = 0; vb < 2; vb++) {
+            for (vc = 0; vc < 2; vc++) {
+                double se = 0.0, ref2 = 0.0, max_abs = 0.0, max_ref = 0.0;
+                uint32_t n, m, k;
+                for (n = 0; n < dimW; n++) {
+                    for (m = 0; m < dimK; m++) {
+                        double acc = 0.0;
+                        for (k = 0; k < dimC; k++) {
+                            const double a = (double)half_to_float(va ? A[k * dimW + n] : A[n * dimC + k]);
+                            const double b = (double)half_to_float(vb ? B[m * dimC + k] : B[k * dimK + m]);
+                            acc += a * b;
+                        }
+                        {
+                            const double got = (double)half_to_float(vc ? C[m * dimW + n] : C[n * dimK + m]);
+                            const double d = acc - got;
+                            const double ar = acc < 0.0 ? -acc : acc;
+                            se += d * d;
+                            ref2 += acc * acc;
+                            if ((d < 0.0 ? -d : d) > max_abs) max_abs = d < 0.0 ? -d : d;
+                            if (ar > max_ref) max_ref = ar;
+                        }
+                    }
+                }
+                {
+                    const double nmse = ref2 > 0.0 ? se / ref2 : se;
+                    if (nmse < best_nmse) { best_nmse = nmse; best_max = max_abs; best_ref = max_ref; best = va * 4 + vb * 2 + vc; }
+                }
+            }
+        }
+    }
+    printf("[rpy] C_NUMERIC best=%s%s%s nmse=%.3e max_abs=%.4g max_ref=%.4g (%s)\n",
+           (best / 4) ? "A[k][n]" : "A[n][k]",
+           ((best / 2) % 2) ? " B[m][k]" : " B[k][m]",
+           (best % 2) ? " C[m][n]" : " C[n][m]",
+           best_nmse, best_max, best_ref, best_nmse < 1e-6 ? "MATCH" : "MISMATCH");
 }
 
 /* ------------------------------------------------------------------ */
@@ -860,6 +920,32 @@ int main(int argc, char **argv)
         for (i = 0; i < a_el; i++) h16[A_OFF / 2u + i] = rand_half();
         for (i = 0; i < b_el; i++) h16[B_OFF / 2u + i] = rand_half();
         for (i = 0; i < (uint32_t)C_CAP; i++) h32[C_OFF / 4u + i] = SENT32;
+        /* h556: deterministic operand patterns, so the C grid itself names the
+         * output mapping.  "ones" -> every C element must equal dimC;
+         * "row" -> C row index; "col" -> C column index. */
+        {
+            const char *pat = getenv("GAUDI_RPY_PATTERN");
+            if (pat != NULL && pat[0] != '\0') {
+                unsigned n, k2, m;
+                for (n = 0; n < dimW; n++)
+                    for (k2 = 0; k2 < dimC; k2++) {
+                        float av = 0.0f;
+                        if (strcmp(pat, "ones") == 0) av = 1.0f;
+                        else if (strcmp(pat, "row") == 0) av = (k2 == 0) ? (float)n : 0.0f;
+                        else if (strcmp(pat, "col") == 0) av = (k2 == 0) ? 1.0f : 0.0f;
+                        h16[A_OFF / 2u + n * dimC + k2] = float_to_half(av);
+                    }
+                for (k2 = 0; k2 < dimC; k2++)
+                    for (m = 0; m < dimK; m++) {
+                        float bv = 0.0f;
+                        if (strcmp(pat, "ones") == 0) bv = 1.0f;
+                        else if (strcmp(pat, "row") == 0) bv = (k2 == 0) ? 1.0f : 0.0f;
+                        else if (strcmp(pat, "col") == 0) bv = (k2 == 0) ? (float)m : 0.0f;
+                        h16[B_OFF / 2u + k2 * dimK + m] = float_to_half(bv);
+                    }
+                printf("[rpy] PATTERN=%s (A/B overwritten after the random fill)\n", pat);
+            }
+        }
         printf("[rpy] A[0..7]:");
         for (i = 0; i < 8; i++) printf(" %g", half_to_float(h16[A_OFF / 2u + i]));
         printf(" | B[0..7]:");
@@ -963,6 +1049,22 @@ int main(int argc, char **argv)
             printf("[rpy] C_VERDICT=%s (stored %u/%u; tail %s)\n",
                    data_ok ? "PASS" : "FAIL", c_el - tile_sent, c_el,
                    tail_written == 0 ? "intact" : "BROKEN");
+            /* h556: the operands are still in the host staging buffer */
+            if (data_ok) {
+                const char *pat = getenv("GAUDI_RPY_PATTERN");
+                const uint16_t *A16 = (const uint16_t *)bix.host_address + (A_OFF / 2u);
+                const uint16_t *B16 = (const uint16_t *)bix.host_address + (B_OFF / 2u);
+                if (pat != NULL && pat[0] != '\0' && c_el <= 4096u) {
+                    uint32_t i;
+                    printf("[rpy] C_GRID (%u elements, row-major over the fcd=dimK):\n", c_el);
+                    for (i = 0; i < c_el; i++) {
+                        printf("%6.1f%s", (double)half_to_float(c16[i]),
+                               ((i % dimK) == dimK - 1u) ? "\n" : " ");
+                    }
+                } else {
+                    h556_numeric_check(A16, B16, c16, dimW, dimC, dimK);
+                }
+            }
         }
         printf("[rpy] TIMING submit_call=%.4f ms wait=%.4f ms total=%.4f ms (floor 0.0218 ms)\n",
                t_submit, t_wait, t_submit + t_wait);
