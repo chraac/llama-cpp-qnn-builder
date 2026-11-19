@@ -1,0 +1,402 @@
+diff --git a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+index 689b96d4b..78540bdb9 100644
+--- a/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
++++ b/ggml/src/ggml-gaudi/gaudi-launch-hlthunk.cpp
+@@ -486,6 +486,29 @@ class hlthunk_launcher final : public launcher {
+                           (unsigned long long) d.raw.cb_dev_va, d.raw.cb_bytes, ok ? "submitted" : "FAILED");
+             return ok ? 0 : -1;
+         }
++        // h558: the per-launch split (inert unless GGML_GAUDI_PREAMBLE is set).
++        // l_pre = entry -> partition plan; l_build = CB emission + build cache;
++        // l_copy = per-partition copy/patch + arena push; the tail RAII takes
++        // whatever is left after the last mark.
++        const bool h558_on   = ggml::gaudi::h558::on();
++        uint64_t   h558_t    = h558_on ? ggml::gaudi::h558::tsc() : 0;
++        auto       h558_mark = [&](int seg) {
++            if (!h558_on) {
++                return;
++            }
++            const uint64_t n = ggml::gaudi::h558::tsc();
++            ggml::gaudi::h558::add(seg, n - h558_t);
++            h558_t = n;
++        };
++        struct h558_tail {
++            const bool on;
++            uint64_t & last;
++            ~h558_tail() {
++                if (on) {
++                    ggml::gaudi::h558::add(ggml::gaudi::h558::l_tail, ggml::gaudi::h558::tsc() - last);
++                }
++            }
++        } h558_tl{ h558_on, h558_t };
+         const bool trace = env_on("GGML_GAUDI_Q8_TRACE");
+         if (trace) {
+             GGML_LOG_INFO("ggml-gaudi: launch trace: %s entry\n", d.kernel_name);
+@@ -680,6 +703,9 @@ class hlthunk_launcher final : public launcher {
+         }
+         // diagnostic: one op per pass (everything else about the chunk form,
+         // the publish and the group submit is unchanged)
++        // h558: l_setup ends here; the flush below is a pass boundary and, when
++        // it submits, its hlthunk_wait_for_cs is device time -- not host build.
++        h558_mark(ggml::gaudi::h558::l_setup);
+         if (batch_ && batch_flush_each_ && batch_ops_ > 0 && batch_flush() != 0) {
+             return -1;
+         }
+@@ -697,6 +723,7 @@ class hlthunk_launcher final : public launcher {
+         if (arena_full && !arena_reset()) {
+             return -1;
+         }
++        h558_mark(ggml::gaudi::h558::l_flush);
+         // A pass starts here: pick its image region. The chunks (and the dep
+         // index blocks) carry absolute VAs, so the region has to be known
+         // before the first byte of the pass is built, not at flush time.
+@@ -1177,6 +1204,7 @@ class hlthunk_launcher final : public launcher {
+             }
+ 
+             if (!part_list.empty()) {
++                h558_mark(ggml::gaudi::h558::l_pre);
+                 // One program for every partition of this launch. What the
+                 // partitions disagree on is the four words program_layout
+                 // names, plus the mailbox word (batch) and the publish address
+@@ -1339,6 +1367,7 @@ class hlthunk_launcher final : public launcher {
+                 }
+                 const uint32_t  cb_size    = hit != nullptr ? (uint32_t) hit->bytes.size()
+                                                             : (uint32_t) prog.bytes().size();
++                h558_mark(ggml::gaudi::h558::l_build);
+                 const uint32_t  slot_bytes = (uint32_t) ((cb_size + img_slot_ - 1) & ~(img_slot_ - 1u));
+                 const uint32_t  pub_off    = kernel_mail ? tpc::program_layout::tensor_off(n_tensors + 2) : 0;
+                 const uint8_t * tmpl       = hit != nullptr ? hit->bytes.data() : prog.bytes().data();
+@@ -1457,6 +1486,7 @@ class hlthunk_launcher final : public launcher {
+                     cur_qids.push_back(p.qid);
+                     built++;
+                 }
++                h558_mark(ggml::gaudi::h558::l_copy);
+             }
+         }
+         if (batch_) {
+diff --git a/ggml/src/ggml-gaudi/gaudi-ops.cpp b/ggml/src/ggml-gaudi/gaudi-ops.cpp
+index 17be3967b..5fc47b2c6 100644
+--- a/ggml/src/ggml-gaudi/gaudi-ops.cpp
++++ b/ggml/src/ggml-gaudi/gaudi-ops.cpp
+@@ -2352,6 +2352,157 @@ static const char * gemv_kernel_name(uint32_t rows) {
+     }
+ }
+ 
++// ---------------------------------------------------------------------------
++// h558: the decode preamble segment timer. Inert unless GGML_GAUDI_PREAMBLE is
++// set ("1"/"csv" -> stderr, any other value -> that file). rdtsc deltas around
++// the segments of ggml_gaudi_compute_forward and the launcher's per-launch
++// path; one bucket per op enum, emitted at process exit. Instrumentation only:
++// the timer build's own level is never a cell, only its deltas are.
++// ---------------------------------------------------------------------------
++namespace ggml::gaudi::h558 {
++
++#if defined(__x86_64__) || defined(__i386__)
++#define H558_TSCOUNT() ((uint64_t) __builtin_ia32_rdtsc())
++#else
++#define H558_TSCOUNT()                                                                 \
++    ((uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(                  \
++                    std::chrono::steady_clock::now().time_since_epoch())                \
++                    .count())
++#endif
++
++namespace {
++
++struct bucket {
++    uint64_t n      = 0;
++    uint64_t c[nseg] = {};
++};
++
++struct state {
++    bool                  on         = false;
++    FILE *                out        = nullptr;
++    double                cyc_per_us = 1.0;
++    uint64_t              t0         = 0;  // entry stamp of the current op
++    bucket *              cur        = nullptr;
++    std::map<int, bucket> by_op;
++};
++
++void emit();
++
++state & st() {
++    // Heap-allocated and never freed: the state's map must outlive the
++    // __cxa_atexit registration of this static (our atexit(emit) is registered
++    // during the initializer, so it runs AFTER the static's destructor would,
++    // and an emit over a destroyed map segfaults at exit -- measured h558).
++    static state * s = [] {
++        state * x = new state();
++        const char * v = getenv("GGML_GAUDI_PREAMBLE");
++        if (v == nullptr || v[0] == '\0') {
++            return x;
++        }
++        x->on = true;
++        if (strcmp(v, "csv") == 0 || strcmp(v, "1") == 0) {
++            x->out = stderr;
++        } else {
++            x->out = fopen(v, "w");
++            if (x->out == nullptr) {
++                x->out = stderr;
++            }
++        }
++        // The runtime clock is not guaranteed to be the TSC, so calibrate once
++        // over ~20 ms instead of reading /proc/cpuinfo.
++        {
++            using clock    = std::chrono::steady_clock;
++            const auto     t0 = clock::now();
++            const uint64_t c0 = H558_TSCOUNT();
++            while (clock::now() - t0 < std::chrono::milliseconds(20)) {
++            }
++            const uint64_t c1 = H558_TSCOUNT();
++            const double   us =
++                std::chrono::duration<double, std::micro>(clock::now() - t0).count();
++            x->cyc_per_us = us > 0.0 ? (double) (c1 - c0) / us : 1.0;
++        }
++        atexit(emit);
++        return x;
++    }();
++    return *s;
++}
++
++void emit() {
++    state & s = st();
++    if (!s.on || s.out == nullptr || s.by_op.empty()) {
++        return;
++    }
++    static const char * names[nseg] = { "probe", "gates", "optrace", "sig",     "mapchk", "dispatch",
++                                        "span",  "total", "l_setup", "l_flush", "l_pre",  "l_build",
++                                        "l_copy", "l_tail" };
++    FILE *              f           = s.out;
++    fprintf(f, "#h558 preamble segments, cyc/us %.3f\n", s.cyc_per_us);
++    fprintf(f, "seg,op,n");
++    for (int i = 0; i < nseg; i++) {
++        fprintf(f, ",%s_us", names[i]);
++    }
++    fprintf(f, "\n");
++    bucket all;
++    auto   row = [&](const char * op, const bucket & b) {
++        fprintf(f, "seg,%s,%llu", op, (unsigned long long) b.n);
++        const double inv = b.n != 0 ? 1.0 / (s.cyc_per_us * (double) b.n) : 0.0;
++        for (int i = 0; i < nseg; i++) {
++            fprintf(f, ",%.3f", (double) b.c[i] * inv);
++        }
++        fprintf(f, "\n");
++    };
++    for (const auto & [key, b] : s.by_op) {
++        all.n += b.n;
++        for (int i = 0; i < nseg; i++) {
++            all.c[i] += b.c[i];
++        }
++        row(ggml_op_name((enum ggml_op) key), b);
++    }
++    row("ALL", all);
++    fflush(f);
++}
++
++}  // namespace
++
++bool on() { return st().on; }
++
++uint64_t tsc() { return H558_TSCOUNT(); }
++
++void begin(int op_key) {
++    state & s = st();
++    if (!s.on) {
++        return;
++    }
++    s.cur = &s.by_op[op_key];
++    s.cur->n++;
++    s.t0 = H558_TSCOUNT();
++}
++
++void add(int seg, uint64_t cycles) {
++    state & s = st();
++    if (s.cur != nullptr && seg >= 0 && seg < nseg) {
++        s.cur->c[seg] += cycles;
++    }
++}
++
++void end(uint64_t span_start, uint64_t last) {
++    state & s = st();
++    if (s.cur == nullptr) {
++        return;
++    }
++    const uint64_t t = H558_TSCOUNT();
++    s.cur->c[total] += t - s.t0;
++    if (span_start != 0) {
++        s.cur->c[span] += t - span_start;
++    }
++    if (last != 0) {
++        s.cur->c[dispatch] += t - last;
++    }
++    s.cur = nullptr;
++}
++
++}  // namespace ggml::gaudi::h558
++
+ bool ggml_gaudi_compute_forward(ggml::gaudi::launcher & l, ggml_tensor * dst,
+                                 ggml::gaudi::gaudi_dispatch_state & state) {
+     // D17: the arena lives on the owning device object; a state without one is
+@@ -2360,9 +2511,39 @@ bool ggml_gaudi_compute_forward(ggml::gaudi::launcher & l, ggml_tensor * dst,
+     if (state.arena == nullptr) {
+         return false;
+     }
++    // h558: the preamble segment timer. `h558_mark` records the named segments;
++    // `h558_close` (declared after the prof_op span, so it is destroyed before
++    // it) stamps total/span/dispatch at every return without absorbing the
++    // profiler's own per-op emit cost.
++    const bool h558_on     = ggml::gaudi::h558::on();
++    uint64_t   h558_t      = 0;
++    uint64_t   h558_span_t = 0;
++    auto       h558_mark   = [&](int seg) {
++        if (!h558_on) {
++            return;
++        }
++        const uint64_t n = ggml::gaudi::h558::tsc();
++        ggml::gaudi::h558::add(seg, n - h558_t);
++        h558_t = n;
++    };
++    struct h558_close {
++        const bool on;
++        uint64_t & span;
++        uint64_t & last;
++        ~h558_close() {
++            if (on) {
++                ggml::gaudi::h558::end(span, last);
++            }
++        }
++    };
++    if (h558_on) {
++        ggml::gaudi::h558::begin((int) dst->op);
++        h558_t = ggml::gaudi::h558::tsc();
++    }
+     // h31 item 0: the extra-allocation probe (GGML_GAUDI_ALLOC_PROBE), fired by
+     // op name so the same build can price construct / first / matmul / norm.
+     l.probe_alloc(ggml_op_name(dst->op));
++    h558_mark(ggml::gaudi::h558::probe);
+     // D4: a held up-projection is released here unless this dispatch is the
+     // gate it pairs with. That keeps the hold window to exactly one node.
+     if (d4_state.armed && !d4_pairs(dst) && !gaudi_d4_flush(l)) {
+@@ -2394,6 +2575,7 @@ bool ggml_gaudi_compute_forward(ggml::gaudi::launcher & l, ggml_tensor * dst,
+         }
+         GDN_BLK_TRACE("SEEN %s %s\n", ggml_op_name(dst->op), gdn_name(dst));
+     }
++    h558_mark(ggml::gaudi::h558::gates);
+     if (op_trace_on()) {
+         const int fdt = l.device_fd();
+         fprintf(stderr, "[gaudi-op] %s %s dst %p va 0x%llx ne %lld %lld src0 0x%llx src1 0x%llx\n",
+@@ -2403,29 +2585,51 @@ bool ggml_gaudi_compute_forward(ggml::gaudi::launcher & l, ggml_tensor * dst,
+                 dst->src[0] != nullptr ? (unsigned long long) gaudi_tensor_addr(dst->src[0], fdt) : 0ull,
+                 dst->src[1] != nullptr ? (unsigned long long) gaudi_tensor_addr(dst->src[1], fdt) : 0ull);
+     }
++    h558_mark(ggml::gaudi::h558::optrace);
+     // profile: one row per op, so the summariser can rank ops by host enqueue
+     // cost and compare the total against the device time of the passes.
+     GGML_GAUDI_PROF_SPAN(prof_op, "op", ggml_op_name(dst->op), -1, -1, -1);
++    if (h558_on) {
++        h558_span_t = ggml::gaudi::h558::tsc();
++        h558_t      = h558_span_t;
++    }
++    h558_close h558_c{ h558_on, h558_span_t, h558_t };
++    // h558 ablation knobs: default ON, the literal "0" ablates. Read once (a
++    // process-lifetime env, like the other op-path knobs) and tested against
++    // "0", not env_on's presence rule. Both ablate host-only work whose value
++    // the shipped carrier never consumes: the map check is a validation (the
++    // launch re-derives every VA), and op_sig feeds only the perf logger.
++    static const bool h558_mapchk_on = [] {
++        const char * v = getenv("GGML_GAUDI_PREAMBLE_MAPCHK");
++        return !(v != nullptr && strcmp(v, "0") == 0);
++    }();
++    static const bool h558_opsig_on = [] {
++        const char * v = getenv("GGML_GAUDI_PREAMBLE_OPSIG");
++        return !(v != nullptr && strcmp(v, "0") == 0);
++    }();
+     // per-op table row (GGML_GAUDI_PERF_LOGGER): signature + FLOPs, and the
+     // pass accumulator's delta gives this op's device time on the per-op carrier
+-    char        op_sig[96];
+-    double      op_flops = 0.0;
+-    if (dst->op == GGML_OP_MUL_MAT) {
+-        // ggml: src0 = weights [k, m], dst = [m, n]
+-        const long long m = (long long) dst->ne[0];
+-        const long long n = (long long) dst->ne[1];
+-        const long long k = dst->src[0] != nullptr ? (long long) dst->src[0]->ne[0] : 0;
+-        snprintf(op_sig, sizeof(op_sig), "MUL_MAT(m=%lld,n=%lld,k=%lld)", m, n, k);
+-        op_flops = 2.0 * (double) m * (double) n * (double) k;
+-    } else {
+-        snprintf(op_sig, sizeof(op_sig), "%s(%lldx%lldx%lld)", ggml_op_name(dst->op),
+-                 (long long) dst->ne[0], (long long) dst->ne[1], (long long) dst->ne[2]);
++    if (h558_opsig_on) {
++        char   op_sig[96];
++        double op_flops = 0.0;
++        if (dst->op == GGML_OP_MUL_MAT) {
++            // ggml: src0 = weights [k, m], dst = [m, n]
++            const long long m = (long long) dst->ne[0];
++            const long long n = (long long) dst->ne[1];
++            const long long k = dst->src[0] != nullptr ? (long long) dst->src[0]->ne[0] : 0;
++            snprintf(op_sig, sizeof(op_sig), "MUL_MAT(m=%lld,n=%lld,k=%lld)", m, n, k);
++            op_flops = 2.0 * (double) m * (double) n * (double) k;
++        } else {
++            snprintf(op_sig, sizeof(op_sig), "%s(%lldx%lldx%lld)", ggml_op_name(dst->op),
++                     (long long) dst->ne[0], (long long) dst->ne[1], (long long) dst->ne[2]);
++        }
++        GGML_GAUDI_PROF_OP_STAT(op_stat, op_sig, op_flops);
+     }
+-    GGML_GAUDI_PROF_OP_STAT(op_stat, op_sig, op_flops);
++    h558_mark(ggml::gaudi::h558::sig);
+     // P1a: every host-resident operand must be mapped before any descriptor
+     // is built. A failed map yields address 0 and would fault the TPC, so
+     // refuse the launch instead of submitting it.
+-    {
++    if (h558_mapchk_on) {
+         const int fd = l.device_fd();
+         for (int i = 0; i < GGML_MAX_SRC; i++) {
+             if (dst->src[i] != nullptr && gaudi_tensor_addr(dst->src[i], fd) == 0) {
+@@ -2438,6 +2642,7 @@ bool ggml_gaudi_compute_forward(ggml::gaudi::launcher & l, ggml_tensor * dst,
+             return false;
+         }
+     }
++    h558_mark(ggml::gaudi::h558::mapchk);
+ 
+     switch (dst->op) {
+         case GGML_OP_ADD:
+diff --git a/ggml/src/ggml-gaudi/gaudi-prof.h b/ggml/src/ggml-gaudi/gaudi-prof.h
+index 1a977c497..7c0bc421b 100644
+--- a/ggml/src/ggml-gaudi/gaudi-prof.h
++++ b/ggml/src/ggml-gaudi/gaudi-prof.h
+@@ -303,3 +303,37 @@ class scoped_op_stat {
+ 
+ #endif  // GGML_GAUDI_PROFILING
+ 
++// h558: the decode preamble segment timer (GGML_GAUDI_PREAMBLE). Host-only
++// instrumentation: inert unless the knob is set, one bucket per op enum,
++// emitted at process exit. It wraps the segments of
++// ggml_gaudi_compute_forward and the launcher's per-launch path with rdtsc
++// pairs, so a segment list that sums to the op span names the lever. The timer
++// build's own level is never a cell; only same-binary deltas are.
++namespace ggml::gaudi::h558 {
++
++enum seg : int {
++    probe = 0,  // l.probe_alloc
++    gates,      // D4 / V+K / bias gates + the GDN held-read scan
++    optrace,    // GGML_GAUDI_OP_TRACE block
++    sig,        // op_sig snprintf + op_flops + the op-stat ctor
++    mapchk,     // the per-src gaudi_tensor_addr validation loop
++    dispatch,   // everything after the map check, incl. every l.launch()
++    span,       // prof_op span start -> return (the profile's "op" basis)
++    total,      // compute_forward entry -> return
++    l_setup,    // launcher: entry -> pass join (descriptor + dim0 parts + ensure_batch)
++    l_flush,    // launcher: the pass-cap / flush-each block (a device wait when hit)
++    l_pre,      // launcher: deps scan + dep index + partition plan
++    l_build,    // launcher: CB emission + build-cache lookup
++    l_copy,     // launcher: per-partition copy/patch + arena push
++    l_tail,     // launcher: post-chunk bookkeeping -> return
++    nseg
++};
++
++bool     on();
++uint64_t tsc();
++void     begin(int op_key);
++void     add(int seg, uint64_t cycles);
++void     end(uint64_t span_start, uint64_t last);
++
++}  // namespace ggml::gaudi::h558
++
