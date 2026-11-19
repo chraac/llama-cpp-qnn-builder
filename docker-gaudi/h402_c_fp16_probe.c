@@ -102,6 +102,11 @@ static void put_tensor(uint32_t *d, unsigned byte_off, const struct mme_tensor *
  *           spatialSizeMinus1B
  * Rounding rule for the AGU fractions: dimK/4 etc. are integer divisions, as
  * the C++ is (the proven shape has dimK = 256). */
+static uint32_t g_aspat_full = 0u;   /* h556: 0 = golden dimW/8-1, 1 = dimW-1 */
+
+/* h556: A-port base-offset multiplier, in units of dimC. 2 = the h289 golden. */
+static uint32_t g_aoff_mult = 2u;
+
 static void mme_build_mul_desc_shape(uint32_t *d, uint64_t a_va, uint64_t b_va,
                                      uint64_t c_va, uint32_t sob_addr,
                                      uint32_t dt_in, uint32_t dt_out,
@@ -196,11 +201,11 @@ static void mme_build_mul_desc_shape(uint32_t *d, uint64_t a_va, uint64_t b_va,
     put32_(d, 0x154u + (0u * 2u + 0u) * 20u, 0u);                    /* SB0 m: 0 */
     put32_(d, 0x154u + (0u * 2u + 0u) * 20u + 4u, 0u);
     put32_(d, 0x154u + (0u * 2u + 1u) * 20u, 0u);                    /* SB0 s: 2C */
-    put32_(d, 0x154u + (0u * 2u + 1u) * 20u + 4u, 2u * dimC);
+    put32_(d, 0x154u + (0u * 2u + 1u) * 20u + 4u, g_aoff_mult * dimC);
     put32_(d, 0x154u + (4u * 2u + 0u) * 20u, 0u);                    /* SB4 m: 4C */
-    put32_(d, 0x154u + (4u * 2u + 0u) * 20u + 4u, 4u * dimC);
+    put32_(d, 0x154u + (4u * 2u + 0u) * 20u + 4u, 2u * g_aoff_mult * dimC);
     put32_(d, 0x154u + (4u * 2u + 1u) * 20u, 0u);                    /* SB4 s: 6C */
-    put32_(d, 0x154u + (4u * 2u + 1u) * 20u + 4u, 6u * dimC);
+    put32_(d, 0x154u + (4u * 2u + 1u) * 20u + 4u, 3u * g_aoff_mult * dimC);
     put32_(d, 0x154u + (2u * 2u + 0u) * 20u, 0u);                    /* SB2 m: 0 */
     put32_(d, 0x154u + (2u * 2u + 0u) * 20u + 4u, 0u);
     put32_(d, 0x154u + (3u * 2u + 0u) * 20u, dimK / 4u);             /* SB3 m: K/4 */
@@ -210,7 +215,10 @@ static void mme_build_mul_desc_shape(uint32_t *d, uint64_t a_va, uint64_t b_va,
     put32_(d, 0x154u + (3u * 2u + 1u) * 20u, 3u * dimK / 4u);        /* SB3 s: 3K/4 */
     put32_(d, 0x154u + (3u * 2u + 1u) * 20u + 4u, 0u);
 
-    put32_(d, 0x21C, dimW / 8u - 1u);   /* spatialSizeMinus1A  (8 A ports) */
+    /* h556: A spatial extent. 0 = the h289 golden form (dimW/8 - 1), which the
+     * hardware walks as 4 records per 8 output rows (each twice, half of A
+     * skipped); 1 = dimW - 1, the vendor generator's value for a small GEMM. */
+    put32_(d, 0x21C, g_aspat_full ? (dimW - 1u) : (dimW / 8u - 1u));
     put32_(d, 0x220, dimC - 1u);        /* spatialSizeMinus1B */
 
     /* AGU output walk bases: same 20-B stride; m fractions of dimK */
@@ -465,8 +473,18 @@ static int h383_precard_gate(void)
     unsigned n, i, diffs = 0, first = 0;
 
     h289_build_mul_desc(ref, GATE_A_VA, GATE_B_VA, GATE_C_VA, GATE_SOB);
-    mme_build_mul_desc_shape(mine, GATE_A_VA, GATE_B_VA, GATE_C_VA, GATE_SOB,
-                             8u, 8u, 256u, 512u, 256u);
+    {
+        /* the gate is the md5 anchor: it must reproduce the h289 golden whatever
+         * the shape knobs say, so the A-offset multiplier is pinned here */
+        const uint32_t saved = g_aoff_mult;
+        const uint32_t savedSp = g_aspat_full;
+        g_aoff_mult = 2u;
+        g_aspat_full = 0u;
+        mme_build_mul_desc_shape(mine, GATE_A_VA, GATE_B_VA, GATE_C_VA, GATE_SOB,
+                                 8u, 8u, 256u, 512u, 256u);
+        g_aoff_mult = saved;
+        g_aspat_full = savedSp;
+    }
 
     for (i = 0; i < H289_DESC_DW * 4u; i++) {
         if (((const uint8_t *)mine)[i] != ((const uint8_t *)ref)[i]) {
@@ -740,6 +758,24 @@ int main(int argc, char **argv)
         }
     }
     const uint32_t dimW = 32u;
+    {
+        const char *sp = getenv("GAUDI_RPY_ASPAT");
+        if (sp != NULL && sp[0] != 0) {
+            g_aspat_full = (strtol(sp, NULL, 10) != 0) ? 1u : 0u;
+        }
+    }
+    {
+        const char *ao = getenv("GAUDI_RPY_AOFF");
+        if (ao != NULL && ao[0] != '\0') {
+            char *endp = NULL;
+            const long v = strtol(ao, &endp, 10);
+            if (endp == ao || *endp != '\0' || v < 1 || v > 8) {
+                printf("[rpy] STOP: GAUDI_RPY_AOFF=%s is not 1..8 (no submit made)\n", ao);
+                return 1;
+            }
+            g_aoff_mult = (uint32_t)v;
+        }
+    }
     /* h556: dimC is the contraction. It was pinned at 256 by the vendor's
      * createHardcodedDesc fixture, not by the hardware. The shipped generator
      * puts the whole K in spatialSizeMinus1B and tensorA.validElements[0] and
