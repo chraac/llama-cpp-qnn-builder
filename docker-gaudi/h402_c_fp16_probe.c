@@ -565,7 +565,7 @@ int main(void)
 
 /* operand layout inside one hbm_shared buffer (h289's offsets) */
 #define A_OFF    0x00000ull
-#define B_OFF    0x1000000ull
+#define B_OFF    0x1400000ull
 /* h556: the arena was 1 MiB, which capped B at 128 KiB and therefore capped the
  * output width.  It is now 184 MiB so a 27B down_proj fits (A 512x13824 f16,
  * B 13824x5120 f16, C 512x5120 fp32).  This needs a bigger scal pool than the
@@ -573,8 +573,8 @@ int main(void)
  * that sets hbm_shared and host_shared to 256 MB (see mme-code-research.md
  * §11.112); without it scal_allocate_buffer returns -5.  For a small shape drop
  * these to A 16 / B 8 / C 8 MiB and the default config is enough. */
-#define C_OFF    0xA000000ull
-#define OP_BYTES 0xB800000ull
+#define C_OFF    0xCC00000ull
+#define OP_BYTES 0xF000000ull
 #define C_CAP    ((OP_BYTES - C_OFF) / 4u)   /* fp32 elements of sentinel space */
 
 /* image offsets (h284 carrier) */
