@@ -26,6 +26,11 @@ GAUDI_CPY_C | copy_ab rung: synthetic conv-copy A/B channel count; ad-hoc card d
 GAUDI_CPY_ITERS | copy_ab rung: synthetic conv-copy A/B timed iterations; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_S | copy_ab rung: synthetic conv-copy A/B sequence count; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_SQZPRB | copy_ab rung: one packed-arm sentinel readback at C=16/S=1 (needs GAUDI_CPY_C/S, also card-only); ad-hoc, a second submit here wedges the card
+GAUDI_DQ_FMT | dequant_perf rung (h570): q4k|q8 pass format, model-free byte-rate probe; ad-hoc card diagnostic, set in-container
+GAUDI_DQ_K | dequant_perf rung (h570): contraction K (default 5120); ad-hoc card diagnostic
+GAUDI_DQ_N | dequant_perf rung (h570): rows N (default 17408); ad-hoc card diagnostic
+GAUDI_DQ_RUNS | dequant_perf rung (h570): timed launches (default 20); ad-hoc card diagnostic
+GAUDI_DQ_WARMUP | dequant_perf rung (h570): warmup launches (default 3); ad-hoc card diagnostic
 GAUDI_EML_DMA | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_EML_OFF | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_FCYCLE_ORDER | fence_cycle rung: fence wait/order form; ad-hoc cycle measurement
