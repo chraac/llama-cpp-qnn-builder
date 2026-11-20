@@ -65,6 +65,9 @@ services:
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
+      # h616 arm D: the production launch-program shape (production | production-fence).
+      # Unset/empty = today's program byte for byte; opt-in only.
+      GGML_GAUDI_MME_SHAPE: ${GGML_GAUDI_MME_SHAPE:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
@@ -365,6 +368,9 @@ services:
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
+      # h616 arm D: the production launch-program shape (production | production-fence).
+      # Unset/empty = today's program byte for byte; opt-in only.
+      GGML_GAUDI_MME_SHAPE: ${GGML_GAUDI_MME_SHAPE:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
