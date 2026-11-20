@@ -64,8 +64,6 @@ GAUDI_H470_GATE_ONLY | h470 sob probe driver gate selector (h470_probe.sh); ad-h
 GAUDI_H470_IMG | h470 sob probe driver anchored-image path (h470_probe.sh); host-side path, set in-container, not a routine forwarded knob
 GAUDI_H475_DIR | h475 N-sweep probe directory selector (h475_probe.sh:190); host-side path, not a forwarded knob
 GAUDI_H475_IMG | h475 N-sweep anchored-image override (h475_probe.sh:195); host-side path, not a forwarded knob
-GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
-GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MX_K | spmu mx stimulus shape; ad-hoc ablation
 GAUDI_MX_N | spmu mx stimulus shape; ad-hoc ablation
 GAUDI_MX_NOSCHECK | spmu mx spot-check skip; ad-hoc ablation
@@ -141,3 +139,9 @@ GAUDI_SW_K | sram_cb shape; ad-hoc
 # a compose `${...:-}` row would set it EMPTY when unset on the host, and the
 # ops loader (gaudi-kernel-loader.cpp upload()) resolves "" to "/<name>.o".
 GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob; exported in-container by the probe scripts (empty would resolve to "/<name>.o" in the loader)
+GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
+GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
+GAUDI_MMEMAT_ARM | mme_mulmat rung (h597): map|num|eng0 arm selector for the MME seam's first GEMM; ad-hoc card diagnostic, set in-container
+GAUDI_MMEMAT_K | mme_mulmat rung (h597): contraction of the seam's GEMM; ad-hoc card diagnostic, set in-container
+GAUDI_MMEMAT_M | mme_mulmat rung (h597): activation rows (tokens) of the seam's GEMM; ad-hoc card diagnostic, set in-container
+GAUDI_MMEMAT_N | mme_mulmat rung (h597): output rows (weight rows) of the seam's GEMM; ad-hoc card diagnostic, set in-container

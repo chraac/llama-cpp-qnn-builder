@@ -58,6 +58,10 @@ services:
       # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
       # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
       GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
+      # h596/h597: the MME fp16 MUL_MAT claim seam and its both-engines
+      # control. Unset/empty = OFF, so the shipped path is byte-identical.
+      GGML_GAUDI_MME_MUL_MAT: ${GGML_GAUDI_MME_MUL_MAT:-}
+      GGML_GAUDI_MME_ENG1: ${GGML_GAUDI_MME_ENG1:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
@@ -351,6 +355,10 @@ services:
       # h292: the raw-CB dispatch seam (opt-in; unset/empty = OFF). Without
       # this line --env GGML_GAUDI_RAW_DISPATCH=1 is silently dropped.
       GGML_GAUDI_RAW_DISPATCH: ${GGML_GAUDI_RAW_DISPATCH:-}
+      # h596/h597: the MME fp16 MUL_MAT claim seam and its both-engines
+      # control. Unset/empty = OFF, so the shipped path is byte-identical.
+      GGML_GAUDI_MME_MUL_MAT: ${GGML_GAUDI_MME_MUL_MAT:-}
+      GGML_GAUDI_MME_ENG1: ${GGML_GAUDI_MME_ENG1:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
