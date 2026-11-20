@@ -76,12 +76,13 @@ need_edit() { # $1 arm, $2 exact change
 # ---- ARM B: submit path stream-31 -> sched-arc (one variable) --------------
 # Writable register that must move: MME_CMD 0xB004. PREDICTED H: 0x0000 ->
 # 0x03FF then 0x83FF, engine-0 half of C fills; F: 0x0000, C still sentinel.
-# DEV EDIT needed: gaudi_dispatch_ecb_raw (gaudi-scal-stream.cpp:660) always
-# calls dispatch_ecb_stream. Add a GAUDI_SUBMIT=sched branch that calls
-# gaudi_sched_arc_dispatch_ecb(fd, raw.cb_dev_va, raw.cb_bytes, raw.qid) --
-# the h274-h276 CP-reaching path -- for the MME qid.
+# DEV EDIT needed: gaudi_dispatch_ecb_raw (gaudi-scal-stream.cpp) always
+# calls dispatch_ecb_stream. Add a GGML_GAUDI_MME_TRANSPORT=sched branch that
+# calls gaudi_sched_arc_dispatch_ecb(fd, raw.cb_dev_va, raw.cb_bytes, raw.qid)
+# -- the h274-h276 CP-reaching path -- for the MME qid. (Shipped in
+# 9105fd170; arm B ran at 6f0ba199a and is NEGATIVE: CMD stays 0.)
 arm_sched() {
-    need_edit B "gaudi_dispatch_ecb_raw: honour GAUDI_SUBMIT=sched (call gaudi_sched_arc_dispatch_ecb)"
+    need_edit B "gaudi_dispatch_ecb_raw: honour GGML_GAUDI_MME_TRANSPORT=sched (call gaudi_sched_arc_dispatch_ecb)"
     return 3
 }
 
