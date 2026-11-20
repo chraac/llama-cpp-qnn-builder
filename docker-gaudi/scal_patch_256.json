@@ -1,0 +1,12 @@
+{
+  "gaudi2": {
+    "memory": {
+      "control_cores_memory_pools": [
+        { "name": "global_hbm",  "size": 0,    "type": "HBM",  "region_base": 0 },
+        { "name": "host_shared", "size": 256,  "type": "HOST", "region_base": 9, "fill_region": true },
+        { "name": "hbm_shared",  "size": 256,  "type": "HBM",  "region_base": 5 },
+        { "name": "hbm_binary",  "size": 32,   "type": "HBM",  "region_base": 0 }
+      ]
+    }
+  }
+}
