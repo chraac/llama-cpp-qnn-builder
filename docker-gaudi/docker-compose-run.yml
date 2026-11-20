@@ -125,6 +125,8 @@ services:
       GGML_GAUDI_KERNEL_CACHE: ${GGML_GAUDI_KERNEL_CACHE:-}
       GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
+      # h579: the l_pre internal split timer (inert unless set).
+      GGML_GAUDI_LPRE_SPLIT: ${GGML_GAUDI_LPRE_SPLIT:-}
       # h231: card-experiment / diagnostic seams. Every env knob the backend
       # reads is either forwarded here or classified in
       # kernels/elf_manifest.cmake (ENV_UNFORWARDED_OK). Empty is the shipped
@@ -649,6 +651,8 @@ services:
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
       # S4/S5: per-launch cost-centre report (build / staging DMA / compute CS)
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
+      # h579: the l_pre internal split timer (inert unless set).
+      GGML_GAUDI_LPRE_SPLIT: ${GGML_GAUDI_LPRE_SPLIT:-}
       # M1 precondition probe: PDMA (LIN_DMA) device-to-device streaming bandwidth.
       # QIDS/ENGINES/STREAMS are the explicit-stream escape (the G3-only mask is
       # not usable on G2); DST=sram and CB=dram are the M2 transport arms.
