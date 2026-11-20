@@ -79,6 +79,17 @@ case "${1:-}" in
     map)  arm_mulmat map  ;;
     num)  arm_mulmat num  ;;
     eng0) arm_mulmat eng0 GGML_GAUDI_MME_ENG1=0 ;;
+    # h626 arm S: the SAME CB and program, registered on an *instantiated* scal
+    # stream instead of CCB_DEFAULT_STREAM_ID=31. One variable; stream 31 stays
+    # the default, so `map` above is this arm's control.
+    stream) arm_mulmat "s${2:-2}" GGML_GAUDI_MME_STREAM="${2:-2}" ;;
+    # h626 arm F: load the scheduler FW in this process first (GAUDI_MMEMAT_SCAL),
+    # so the CB has a consumer at all. Optional second arg = the scal stream id.
+    # Steps 0x0f = halt + SM + sched + sched-hb only: the scheduler is what stages
+    # a CCB, and the later steps (nop/engine/activate) are what OOM-killed the
+    # first attempt in this container.
+    scal)   arm_mulmat scal GAUDI_MMEMAT_SCAL=1 GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_K=16 GAUDI_FW_STEPS=0x0f ;;
+    scalstream) arm_mulmat "scal_s${2:-2}" GAUDI_MMEMAT_SCAL=1 GGML_GAUDI_MME_STREAM="${2:-2}" ;;
     gate) arm_gate ;;
     # slot 2: the attribution arm. The map submit (now with the MME_CTRL/CMD
     # witness printed after the wait) plus the standing MUL_MAT regression.
