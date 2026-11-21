@@ -29,6 +29,8 @@ OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$OUT" || exit 1
 PATCH="/mnt/build_gaudi/scal_patch_256.json"
 [ -f "$PATCH" ] || { echo "h679: $PATCH missing (stage docker-gaudi/scal_patch_256.json)" >&2; exit 1; }
+IMG="/mnt/build_gaudi/h383_base.bin"
+[ -f "$IMG" ] || { echo "h679: $IMG missing (the h340 carrier image) -- the static descriptors would stay pristine" >&2; exit 1; }
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err'
 
@@ -37,17 +39,27 @@ run_shape() { # <M> <N> <K>
     local log="$OUT/h679_n${N}k${K}.${REV}.log"
     : > "$log"
     echo "===== h679 shape M=$M N=$N K=$K rev=$REV =====" | tee -a "$log"
-    # GAUDI_H649_OPS=global is NOT optional: the recorded PASS (h650) ran the
-    # operands in scal's global_hbm, while the default is hbm_shared. The first
-    # h679 run omitted it and priced a different carrier (hbm_shared, C never
-    # fetched). One variable stays the shape.
+    # THE RECORDED CARRIER ENV, verbatim from h650_probe.sh. Every knob matters:
+    # GAUDI_MCARR_IMAGE seeds the recipe image and patches the static descriptors
+    # (without it they stay pristine: MME_CMD 0, desc0 0, exactly the first two
+    # h679 attempts); OPONE/RINGPLACE/FWPRINT are the carrier's recorded modes;
+    # H649_OPS=global is the pool the recorded PASS used. One variable stays the
+    # shape.
     env SCAL_CFG_OVERRIDE_PATH="$PATCH" \
+        GAUDI_MCARR_IMAGE="$IMG" \
+        GAUDI_MCARR_OPONE=1 \
+        GAUDI_MCARR_RINGPLACE=1 \
+        GAUDI_MCARR_FWPRINT=0 \
         GAUDI_H649_OPS=global \
         GAUDI_H650_SHAPE=ffn \
         GAUDI_MMEMAT_M="$M" GAUDI_MMEMAT_N="$N" GAUDI_MMEMAT_K="$K" \
         ./gaudi-bringup mme_scal_carrier 2>&1 | tee -a "$log"
     local rc=${PIPESTATUS[0]}
     echo "  shape N=$N K=$K rc=$rc" | tee -a "$log"
+    if ! grep -q 'image seeded from CARRIER' "$log"; then
+        echo "  !! the carrier image was NOT seeded -- descriptors pristine; no verdict" >&2
+        return 5
+    fi
     if grep -Eq "$FAULT_RE" "$log"; then
         echo "  !! FAULT signature in $log -- the lane ends here (no retry)" >&2
         return 3
