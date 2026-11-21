@@ -76,6 +76,25 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
+    # h627.26: adopt9 with the ARC0 DCCM block read at init removed. With
+    # scal_destroy, the pdma_rx stream and the settle window all excluded, the
+    # only device access this rung makes that the fixture never makes is
+    # mme_print_fw_state (a host->device read of the FW's DCCM block, §11.130's
+    # native suspect: PCIE_ADDR_DEC_ERR is an INBOUND decode error).
+    adopt14) run_arm adopt14 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_FWPRINT=0                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.25: adopt9 + the probe's one-second settle before teardown. The fixture
+    # sleeps 1 s between its verdict and scal_destroy; this rung tears down the
+    # instant the last completion lands. The reset survives scal_destroy being
+    # skipped, the pdma_rx stream never being registered, and a failed verdict,
+    # so the only remaining difference at the end of a run is this window.
+    adopt13) run_arm adopt13 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_SETTLE_MS=1000                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.24: adopt9 with the pdma_rx stream never registered. The fixture
+    # control leaves the card clean, so the one device-facing thing this rung
+    # does that the fixture never does is register a SECOND scal stream (its own
+    # 64 KiB CCB in the scheduler's DCCM). GAUDI_MCARR_NORX=1 skips it and falls
+    # back to the block read; the verdict for 512x256x256 is already known, so
+    # the only question this arm asks is whether the teardown fault survives.
+    adopt12) run_arm adopt12 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_NORX=1                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.23: adopt9 with scal_destroy SKIPPED. adopt9 passes (NMSE 4.28e-08,
     # A round-trips) and then the card resets -- once per run, ~2 min apart,
     # journalctl -k: PCIE_ADDR_DEC_ERR / "No error cause for H/W event 412". The
