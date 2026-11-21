@@ -155,3 +155,5 @@ GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs 
 GAUDI_MCARR_* | class: the mme_scal_carrier carrier-port arms (h627: CARVE, REPS, READBACK, RINGPLACE, FORM_A, ...) -- every carrier isolation knob; ad-hoc card diagnostic, set in-container
 GAUDI_H628_* | class: the mme_scal_hlthunk_probe rung (h628 item 0: ALLOC, BYTES, ORDER, SETTLE_MS, NODESTROY) -- the alloc-compatibility isolation matrix; ad-hoc card diagnostic, set in-container
 GAUDI_H637_* | class: the h637_scal_arena rung (h637: ARM, SETTLE_MS, TIMEOUT_US) -- the scal-pool ceiling ladder and the PDMA/EDMA fill-rate cells; ad-hoc, model-free card diagnostic, set in-container
+GAUDI_H648_* | class: the mme_scal_carrier h648 arm (OPS=hlthunk: A/B/C from the backend's hlthunk operand class, under a fixed global_hbm pool); ad-hoc, model-free card diagnostic, set in-container
+GAUDI_H649_* | class: the mme_scal_carrier h649 arm (OPS=global: A/B/C from scal's own global_hbm pool, region 0, the 48 GiB vendor operand pool); ad-hoc, model-free card diagnostic, set in-container

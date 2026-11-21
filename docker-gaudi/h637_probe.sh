@@ -27,7 +27,7 @@
 #             proven 619.7 GB/s into hlthunk DRAM — a NOT-scal-pool dest).
 #   all       ceiling -> poolcfg -> fill -> engine (the safe set; edma excluded).
 #
-# Usage: ./h637_probe.sh ceiling | poolcfg | fill | edma | engine | all
+# Usage: ./h637_probe.sh ceiling | poolcfg | fill | edma | engine | rawedma | all
 set -u
 
 [ -d /mnt/build_gaudi ] || { echo "h637: not in the device container (/mnt/build_gaudi)" >&2; exit 1; }
@@ -110,6 +110,43 @@ do_engine() {
     return "$rc"
 }
 
+# h647: the ONE arm the h637 rung never ran -- raw QMAN EDMA (4 channels,
+# qids 8/12/48/52) with the scal pool's DEVICE VA as source and destination.
+# The dev-VA form first; if it faults, STOP (a fault closes the lane). If it
+# simply never credits (a clean wait=-1, no fault), run the ONE fallback: the
+# 32-bit core VA (GAUDI_H637_DSTFORM=core). No further sweep.
+do_rawedma() {
+    local log="$OUT/h637_rawedma.$REV.log"
+    echo "--- gaudi-bringup h637_scal_arena arm=rawedma form=dev (pool DEVICE VA) ---"
+    env GAUDI_H637_ARM=rawedma SCAL_CFG_OVERRIDE_PATH="$PATCH256" GAUDI_H637_TIMEOUT_US=5000000 \
+        ./gaudi-bringup h637_scal_arena >"$log" 2>&1
+    local rc=$?
+    echo "  rc=$rc log=$log"
+    grep -E '^\[H637' "$log" | sed 's/^/  /'
+    if grep -Eq "$FAULT_RE" "$log"; then
+        echo "  !! FAULT in $log (dev-VA form) -- STOP, no fallback" >&2
+        grep -Em3 "$FAULT_RE" "$log" | sed 's/^/    /' >&2
+        exit 2
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "  dev-VA form PASSED -- the fallback is not needed"
+        return 0
+    fi
+    echo "--- fallback (ONLY one): destination = the buffer's core VA ---"
+    local log2="$OUT/h637_rawedma_core.$REV.log"
+    env GAUDI_H637_ARM=rawedma GAUDI_H637_DSTFORM=core SCAL_CFG_OVERRIDE_PATH="$PATCH256" \
+        GAUDI_H637_TIMEOUT_US=5000000 ./gaudi-bringup h637_scal_arena >"$log2" 2>&1
+    local rc2=$?
+    echo "  rc=$rc2 log=$log2"
+    grep -E '^\[H637' "$log2" | sed 's/^/  /'
+    if grep -Eq "$FAULT_RE" "$log2"; then
+        echo "  !! FAULT in $log2 (core-VA fallback) -- STOP" >&2
+        grep -Em3 "$FAULT_RE" "$log2" | sed 's/^/    /' >&2
+        return 2
+    fi
+    return "$rc2"
+}
+
 seq_arm() { # $1 = function; stop on a fault (rc 2)
     "$1"; local r=$?
     if [ "$r" -eq 2 ]; then
@@ -124,6 +161,7 @@ case "${1:-all}" in
     fill)    do_fill; exit $? ;;
     edma)    do_edma; exit $? ;;
     engine)  do_engine; exit $? ;;
+    rawedma) do_rawedma; exit $? ;;
     all)
         seq_arm do_ceiling
         seq_arm do_poolcfg
@@ -131,5 +169,5 @@ case "${1:-all}" in
         seq_arm do_engine
         echo "h637 all (safe set) done -- run 'edma' deliberately, it is the risky arm"
         exit 0 ;;
-    *) echo "usage: $0 ceiling | poolcfg | fill | edma | engine | all" >&2; exit 2 ;;
+    *) echo "usage: $0 ceiling | poolcfg | fill | edma | engine | rawedma | all" >&2; exit 2 ;;
 esac
