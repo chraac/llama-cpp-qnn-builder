@@ -76,8 +76,18 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
+    # h627.17: adopt6 REPAIRED. adopt6's ring-place path rewound nothing: it
+    # placed the fixture's 88-B programme at 216..304 and then submitted 384 B,
+    # so its last 80 B were untouched ring (zeros = opcode 0) and its PI was 80
+    # larger than the fixture's. That arm was therefore not the fixture's
+    # submission and its result does not close ring-place packing. This arm is
+    # adopt6 with `np`/`off` fixed: 304-B PI, programme at 216, 8-B straddle NOP
+    # at 248 -- byte-for-byte the probe's own 304-B programme region, which the
+    # §11.106 dump proved equals our E1 programme.
+    adopt7) run_arm adopt7 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.16: adopt3 + the fixture's ring-place packing (launch appended at the
     # running offset, padding only where a packet straddles a 256-B window).
+    # MIS-BUILT -- see adopt7: it submitted 384 B, not the fixture's 304 B.
     adopt6) run_arm adopt6 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.16: adopt3 + NO DCCM block read (the runtime never maps a DCCM block
     # outside init; our mme_print_fw_state does).
