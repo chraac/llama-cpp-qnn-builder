@@ -34,6 +34,11 @@ This script ties that registry to the two facts it can drift from:
   D. when the band instrument exists, `tools/band.sh` and `tools/band_bar.def`
      exist together and every bar row is `NAME | numeric value | reason`.
      Absent (h461 not run yet) is not an error; half-present is.
+  E. (h701) every round-probe driver that INVOKES the `mme_scal_carrier` rung
+     also calls `carrier_assert` (from `tools/carrier_env.sh`) before printing
+     a verdict. Without it a pristine image / wrong operand pool is
+     indistinguishable from a non-retire. A new skipping probe FAILS; the two
+     drivers h692 excluded by name (`h627`, `h648`) are legacy WARNs.
 
 A lexical GAUDI_* hit is not a read (h231's caveat): only `getenv`/`env_*`
 call sites count, and the constructible `GAUDI_SPMU_EV%u` family is expanded
@@ -44,8 +49,9 @@ Exit: 0 = agree, 1 = drift, 2 = the checker could not run.
 
 `--selftest` proves the check is live: it runs this same CLI against a
 throwaway copy of the inputs, where a PLANTED bogus probe read, a planted stale
-card-only row, a planted round-driver knob nothing forwards, and a band script
-without its bar file must each produce exit 1. The build gate
+card-only row, a planted round-driver knob nothing forwards, a band script
+without its bar file, and (h701) a carrier probe that runs `mme_scal_carrier`
+without `carrier_assert` must each produce exit 1. The build gate
 (docker-gaudi/check_gates.sh) runs it, so a checker that has gone vacuous —
 e.g. one whose read regex stopped matching — fails the build instead of
 reporting OK forever.
@@ -95,13 +101,15 @@ BODY_RE = re.compile(
 KNOB_RE = re.compile(
     r"^\s*PROBE_KNOB\(\s*([A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*\)")
 
-# Round probe drivers (h463; widened h483 to h450-h489). The four-digit
-# h4[5-8]N form excludes the old two-digit h45/h46 session scripts and reaches
-# this round's h470/h475/h477/h478 drivers, whose knobs the dev probe never
-# reads. The band tool is added when h461 lands. BAND_* is included because the
-# band instrument's path knobs are read from the environment the same way (and
-# were silently dropped before h463's rows).
-BUILDER_PROBE_GLOBS = ("h4[5-8][0-9]_probe.sh",)
+# Round probe drivers (h463; widened h483 to h450-h489; h701 to h600-h699). The
+# four-digit h4[5-8]N / h6NN forms exclude the old two-digit h45/h46/h60/h65/h66
+# session scripts and reach the round's h4xx and h6xx drivers, whose knobs the
+# dev probe never reads. h701 added the h6xx glob so the carrier probes (and the
+# carrier-assertion rule below, fact E) are scanned instead of audited by hand.
+# The band tool is added when h461 lands. BAND_* is included because the band
+# instrument's path knobs are read from the environment the same way (and were
+# silently dropped before h463's rows).
+BUILDER_PROBE_GLOBS = ("h4[5-8][0-9]_probe.sh", "h6[0-9][0-9]_probe.sh")
 BUILDER_BAND_SCRIPT = os.path.join("tools", "band.sh")
 BUILDER_BAND_DEF = os.path.join("tools", "band_bar.def")
 # Probe-driver namespace. BAND_* is deliberately NOT here: it is the band
@@ -111,6 +119,31 @@ BUILDER_BAND_DEF = os.path.join("tools", "band_bar.def")
 ROUND_KNOB_RE = re.compile(
     r"\b(GGML_GAUDI_[A-Z0-9_]+|GAUDI_[A-Z0-9_]+)\b")
 BAND_KNOB_RE = re.compile(r"\b(BAND_[A-Z0-9_]+)\b")
+
+# E. Carrier-assertion rule (h701). A probe that INVOKES the `mme_scal_carrier`
+# rung must call `carrier_assert` (from tools/carrier_env.sh) before its verdict:
+# without it a pristine image / a wrong operand pool is indistinguishable from a
+# non-retire (h679's MME_CMD 0x0). Probes here predate carrier_env.sh and are
+# excluded by NAME with a reason (h692 Outcome) -- they are reported as legacy
+# WARNs, never silently passed. Any OTHER probe that runs the carrier without
+# asserting is a hard FAIL, which is what makes the guard non-vacuous.
+CARRIER_RUNG = "mme_scal_carrier"
+CARRIER_ASSERT = "carrier_assert"
+LEGACY_CARRIER_PROBES = {
+    "h627_probe.sh": "the carrier *development* ladder: no single recorded env "
+                     "(its price*/m* arms never seed) -- h692 excluded by name",
+    "h648_probe.sh": "a different pool/op experiment (GAUDI_H648_OPS=hlthunk, "
+                     "no image by design) -- h692 excluded by name",
+}
+
+# Round-driver tokens that name a knob only inside a diagnostic string (a
+# `need_edit` note), not an env read; the dev probe does not read them, so they
+# are neither forwarded nor classifiable. Legacy -> WARN, never FAIL. (h692's
+# manual sweep named this one; the wider h6xx glob surfaced it, h701.)
+LEGACY_ROUND_READS = {
+    "GGML_GAUDI_MME_SSC": "h606_probe.sh line 96 names it in a `need_edit` "
+                          "note; gaudi-bringup.cpp never reads it (h692 sweep)",
+}
 
 
 class CheckError(Exception):
@@ -335,15 +368,13 @@ def selftest(dev, bld):
                 dst = os.path.join(tdev if side == "dev" else tbld, rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(os.path.join(src[side], rel), dst)
-            # h483: the round drivers name card-only knobs (GAUDI_RPY_*,
-            # GAUDI_H47*_*) the dev probe never reads. Copy them so the BASELINE
-            # copy can resolve those classifications; otherwise every
-            # driver-only card-only row would look stale and the baseline would
-            # fail. Plant 3 still overwrites h455_probe.sh below.
-            pat = BUILDER_PROBE_GLOBS[0]
-            for p in glob.glob(os.path.join(bld, "docker-gaudi", pat)):
-                dst = os.path.join(tbld, "docker-gaudi", os.path.basename(p))
-                shutil.copyfile(p, dst)
+            # h701: copy EVERY glob (h4xx and h6xx) so the baseline can resolve
+            # the h6xx carrier probes' classifications; plant 3 then overwrites
+            # h455_probe.sh and plant 5 adds a skipping carrier probe below.
+            for pat in BUILDER_PROBE_GLOBS:
+                for p in glob.glob(os.path.join(bld, "docker-gaudi", pat)):
+                    dst = os.path.join(tbld, "docker-gaudi", os.path.basename(p))
+                    shutil.copyfile(p, dst)
         except OSError as e:
             print("probe_registry_check --selftest: setup: %s" % e)
             return 2
@@ -415,6 +446,23 @@ def selftest(dev, bld):
         else:
             print("  OK      band script without its bar file exits 1")
         os.remove(band)
+
+        # plant 5 (h701): a probe that runs the carrier and prints a verdict
+        # without carrier_assert -- the by-construction dimension fact E pins.
+        # A passing plant means the guard pins nothing.
+        carrier_plant = os.path.join(tbld, "docker-gaudi",
+                                     "h699_probe.sh")
+        with open(carrier_plant, "w", encoding="utf-8") as f:
+            f.write('#!/bin/bash\n./gaudi-bringup mme_scal_carrier\n'
+                    'echo "carrier verdict"\n')
+        code, out = run()
+        if code != 1 or "h699_probe.sh" not in out \
+                or "carrier_assert" not in out:
+            failures.append("carrier probe without carrier_assert: exit %d "
+                            "(expected 1 naming h699_probe.sh)" % code)
+        else:
+            print("  OK      carrier probe without carrier_assert exits 1")
+        os.remove(carrier_plant)
 
         code, out = run()
         if code != 0:
@@ -564,6 +612,12 @@ def main(argv):
             continue
         if classified(n):
             continue
+        # A shell token that names a knob only inside a diagnostic note, and is
+        # not a real dev read, is legacy noise from the wider h6xx glob: WARN.
+        if n in LEGACY_ROUND_READS and n not in reads:
+            warns.append("legacy round-probe token %s is not an env read (%s)"
+                         % (n, LEGACY_ROUND_READS[n]))
+            continue
         errors.append("probe-read knob %s is neither forwarded by a run "
                       "service nor listed in probe_registry_card_only.def" % n)
     for n in sorted(set(card_only) - all_reads):
@@ -573,6 +627,25 @@ def main(argv):
         if not any(n.startswith(prefix) for n in all_reads):
             errors.append("card-only class %s* matches no knob the probe reads "
                           "(stale class)" % prefix)
+
+    # E. A probe that runs the carrier must assert its recorded env by
+    # construction. Strip comment lines (a probe may DESCRIBE the rung without
+    # running it) and require carrier_assert in the code before any verdict.
+    # The named legacy drivers are WARNs; a new skipping probe is a hard FAIL.
+    for p in round_files:
+        base = os.path.basename(p)
+        code = "\n".join(ln for ln in read(p).splitlines()
+                         if not ln.lstrip().startswith("#"))
+        if CARRIER_RUNG not in code or CARRIER_ASSERT in code:
+            continue
+        if base in LEGACY_CARRIER_PROBES:
+            warns.append("legacy carrier probe %s runs %s without %s (%s)"
+                         % (base, CARRIER_RUNG, CARRIER_ASSERT,
+                            LEGACY_CARRIER_PROBES[base]))
+        else:
+            errors.append("carrier probe %s runs %s but never calls %s (the "
+                          "recorded env is unproven; source tools/carrier_env.sh)"
+                          % (base, CARRIER_RUNG, CARRIER_ASSERT))
 
     # D. the split-1 attribute is actually declared on the q8 probe knob
     if not any(k["name"] == "GAUDI_SPMU_Q8_KERNEL" and "PB_SPLIT1" in k["flags"]
