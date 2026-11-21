@@ -76,12 +76,76 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
-    # 16x5120x16: A 512 B, B/C 160 KiB -- two PDMA chunks, the same code path.
+    # h627.16: adopt3 + the fixture's ring-place packing (launch appended at the
+    # running offset, padding only where a packet straddles a 256-B window).
+    adopt6) run_arm adopt6 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.16: adopt3 + NO DCCM block read (the runtime never maps a DCCM block
+    # outside init; our mme_print_fw_state does).
+    adopt5) run_arm adopt5 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_FWPRINT=0                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.15: adopt3 + no CCB zeroing (the probes never wipe their ring).
+    adopt4) run_arm adopt4 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_NOMEMSET=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.14: adopt2 + the fixture's single operands transfer (3 PDMA chunks,
+    # 8-B ring pad) -- the last structural difference from the probe that retires.
+    adopt3) run_arm adopt3 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.13: the clean adoption -- carrier image (lists included), the fixture's
+    # CB, and the E1 launch (TWO recipe bases + release barrier), which the dump
+    # proved is byte-identical to the fixture's own launch. No CARVE (that arm
+    # published operands over its own image) and no FORM_A (one base resolves the
+    # carrier's sched_dma index 2 to 0).
+    adopt2) run_arm adopt2 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.11 STEP 2: adoption + the probes' operand carve (A +0x2000, B +0x42000,
+    # C +0x62000 in ONE buffer, one 0x82000+ transfer) -- the last difference
+    # between our rung and the fixture that retires.
+    carve) run_arm carve GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                        GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                        GAUDI_MCARR_FORM_A=1 GAUDI_MCARR_CARVE=1                        GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.11 STEP 1 of the adoption ladder: the probe's own device-facing state
+    # driven by our rung -- carrier image (lists included), fixture CB, form A.
+    # Only the two CBs are written by us.
+    adopt) run_arm adopt GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                        GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                        GAUDI_MCARR_FORM_A=1                        GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.10: FORM A -- the launch the probes actually emit (one recipe base,
+    # no release-only barrier, 60 B). Same proven CB, same image, same shape.
+    forma) run_arm forma GAUDI_MCARR_FORM_A=1                        GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                        GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.9: THE ONE-SUBMIT ARM. The fixture that retires submits its PDMA
+    # chunks and its launch in ONE scal_stream_submit (304 B, pi=304); this rung
+    # submits each chunk separately plus a sixth launch submit. Same CB (proven),
+    # same image, same shape -- only the submission shape changes.
+    onesub) run_arm onesub GAUDI_MCARR_ONE_SUBMIT=1                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.8: THE DECISIVE ARM. The h495 E1 control RETIRED on this card at
+    # 00:59 (wait rc=0, MME_CMD 0x83ff, C exact) -- so the card is fine and the
+    # fixture's own CB is captured. This arm puts that proven descriptor on OUR
+    # carrier: GAUDI_MCARR_GOLDEN_CB loads it and binds our four operand VAs.
+    # Shape = the fixture's own geometry (M=512 N=256 K=256: A 0x40000, B 0x20000,
+    # C 0x40000, C1 = C+0x200), so the descriptor's shape fields are consistent
+    # with the buffers. One variable: the CB.
+    goldfix) run_arm goldfix GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                               GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.7: the CB is a PINNED h556 golden descriptor (182 dwords, engine 0's
+    # in both chunks) instead of the generator's output, bound exactly as the
+    # generated one is. One variable: the CB contents (mme-code-research 11.133).
+    # Shape = the golden's own: M=32 N=32 K=64.
+    gold)  run_arm gold GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/desc_m32n32k64.txt \
+                       GAUDI_MMEMAT_M=32 GAUDI_MMEMAT_N=32 GAUDI_MMEMAT_K=64 ;;
+    # h627.6: the first arm at a shape inside the probe's own validated domain
+    # (dimW/dimK >= 32, multiples of 32 -> M=32 N=64 K=32). Every failing run so
+    # far used M=16 / K=16, which that gate refuses (mme-code-research 11.132).
+    m32)   run_arm m32 GAUDI_MMEMAT_M=32 GAUDI_MMEMAT_N=64 GAUDI_MMEMAT_K=32 ;;
+    # h627.5: run 7's exact sequence (tiny, no read-back) with scal_destroy
+    # SKIPPED. One variable: whether the fault is scal's own teardown unmapping
+    # the whole host_shared pool while an operation is still in flight
+    # (mme-code-research 11.131).
+    nodst) run_arm nodst GAUDI_MCARR_NODESTROY=1 GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_N=64 GAUDI_MMEMAT_K=16 ;;
+    # h627.4: the same tiny arm as run 7 (no read-back) with the ARC0 DCCM block
+    # read removed. One variable: the host→device PCIe access in
+    # mme_print_fw_state, the only thing this rung does that raw_mme's proven
+    # path never does before its dispatch (mme-code-research 11.130).
+    nofw)  run_arm nofw GAUDI_MCARR_FWPRINT=0 GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_N=64 GAUDI_MMEMAT_K=16 ;;
+    tiny)  run_arm tiny GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_N=64 GAUDI_MMEMAT_K=16 ;;
+    # h627.1 S2: B = 16 KiB, one step up.
+    s512)  run_arm s512 GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_N=512 GAUDI_MMEMAT_K=16 ;;
+    # 16x5120x16: A 512 B, B/C 160 KiB -- the size that faulted four times.
     small) run_arm small GAUDI_MMEMAT_M=16 GAUDI_MMEMAT_N=5120 GAUDI_MMEMAT_K=16 ;;
     # the h597 default: 512x5120x5120 = 63 MiB of operands, 8 PDMA chunks.
     num)   run_arm num ;;
     run)   run_arm num ;;
-    *)     echo "usage: $0 small | num | run" >&2; exit 2 ;;
+    *)     echo "usage: $0 tiny | s512 | small | num | run" >&2; exit 2 ;;
 esac
 
 echo "h627 arm ${1:-run} DONE (rev $REV)"

@@ -1942,6 +1942,17 @@ int main(int argc, char **argv)
            CB_AOFF);
     fflush(stdout);
 
+    /* h627: dump the WHOLE submitted command buffer -- the three PDMA chunk
+     * pairs (6 x 36 B = 216 B) followed by the launch and its release-only
+     * barrier.  `P` is the command-buffer host address; `off` is its length. */
+    if (getenv("GAUDI_RPY_DUMP") != NULL) {
+        unsigned di;
+        printf("[rpy] program hex (%u B):", off);
+        for (di = 0; di < off; di++) printf(" %02x", P[di]);
+        printf("\n");
+    }
+    fflush(stdout);
+
     double form_a_wall_ms = -1.0;
     int form_a_wait = -99;
     /* h495 arm A: the native wait.  The vendor contract is one completion-group

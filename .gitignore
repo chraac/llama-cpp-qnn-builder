@@ -15,3 +15,4 @@ build_h*/*
 tmp_h*/*
 tmp_probe/*
 build_check/*
+*.obj
