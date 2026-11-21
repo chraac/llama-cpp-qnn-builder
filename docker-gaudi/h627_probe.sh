@@ -76,6 +76,19 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
+    # h627.28: PRICING at a shape where one GEMM is not launch overhead --
+    # 512x5120x5120 is 26.8 GFLOP, the `num` arm's shape and the one h565 will
+    # price. Same carrier, same everything.
+    price4) run_arm price4 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_REPS=4                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=5120 GAUDI_MMEMAT_K=5120 ;;
+    price8) run_arm price8 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_REPS=8                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=5120 GAUDI_MMEMAT_K=5120 ;;
+    price2) run_arm price2 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_REPS=2                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=5120 GAUDI_MMEMAT_K=5120 ;;
+    price)  run_arm price GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=5120 GAUDI_MMEMAT_K=5120 ;;
+    # h627.27: REPEAT LAUNCH -- four dispatches on one alloc unit, one submit.
+    # The backend needs a stream that runs many GEMMs, not one per process. The
+    # fixture's shape: rep 0 carries the alloc unit and the release barrier, reps
+    # 1..3 carry neither (56 B each), and the completion delta is N
+    # (h495_sob_probe.c:1567 with_alloc = r == 0; :1963 wait_delta = g_reps).
+    adopt15) run_arm adopt15 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_REPS=4                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.26: adopt9 with the ARC0 DCCM block read at init removed. With
     # scal_destroy, the pdma_rx stream and the settle window all excluded, the
     # only device access this rung makes that the fixture never makes is

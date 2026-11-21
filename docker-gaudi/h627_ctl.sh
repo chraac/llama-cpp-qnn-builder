@@ -47,8 +47,8 @@ fi
 md5sum h495_sob_probe.c
 ls -l --time-style=+%Y-%m-%dT%H:%M:%S h495_sob_probe h495_sob_probe.c
 
-echo "--- the E1 arm: ARM=B REPS=1 TILES=2 ENG2=1 SSC=1 ---"
-GAUDI_RPY_DUMP=1 GAUDI_RPY_ARM=B GAUDI_RPY_REPS=1 GAUDI_RPY_TILES=2 GAUDI_RPY_ENG2=1 GAUDI_RPY_SSC=1 \
+echo "--- the E1 arm: ARM=B REPS=${GAUDI_CTL_REPS:-1} TILES=2 ENG2=1 SSC=1 ---"
+GAUDI_RPY_DUMP=1 GAUDI_RPY_ARM=B GAUDI_RPY_REPS=${GAUDI_CTL_REPS:-1} GAUDI_RPY_TILES=2 GAUDI_RPY_ENG2=1 GAUDI_RPY_SSC=1 \
     timeout 180 ./h495_sob_probe 0000:01:00.0 /mnt/build_gaudi/h383_base.bin >"$LOG" 2>&1
 rc=$?
 echo "  rc=$rc log=$LOG"
