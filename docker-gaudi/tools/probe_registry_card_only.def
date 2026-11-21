@@ -1,7 +1,8 @@
 # probe_registry_card_only.def -- h247: the probe-read knobs that a routine
 # card run does not need forwarded.
 #
-# Format:  NAME | reason
+# Format:  NAME | reason        one exact knob
+#          PREFIX* | reason     a declared class: every knob starting PREFIX
 #
 # `docker-gaudi/tools/probe_registry_check.py` fails when a knob read by
 # ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp is neither a `${VAR:-}` row in
@@ -11,6 +12,15 @@
 # temporary compose row, the h242_queue.sh form) and is not part of the
 # routine forwarding surface. A forwarded knob must NOT be listed here (the
 # check fails on that contradiction, and on a stale entry nothing reads).
+#
+# A `PREFIX*` class is the mechanical half (h641): the rung families that grow
+# a knob per arm are declared once, so the next arm's knob is absorbed without
+# another hand row. A class is valid only while a read it matches exists (a
+# class matching nothing is stale), and it never licenses a forwarded knob. A
+# knob outside every class still has to be forwarded or listed. The classes:
+#   GAUDI_MMEMAT_*  the mme_mulmat / mme_scal_carrier rungs (h597 / h627)
+#   GAUDI_MCARR_*   the mme_scal_carrier carrier-port arms (h627)
+#   GAUDI_H628_*    the mme_scal_hlthunk_probe rung (h628)
 
 GAUDI_BMON_BWWIN | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
 GAUDI_BMON_CFG_BASE | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
@@ -141,7 +151,6 @@ GAUDI_SW_K | sram_cb shape; ad-hoc
 GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob; exported in-container by the probe scripts (empty would resolve to "/<name>.o" in the loader)
 GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
-GAUDI_MMEMAT_ARM | mme_mulmat rung (h597): map|num|eng0 arm selector for the MME seam's first GEMM; ad-hoc card diagnostic, set in-container
-GAUDI_MMEMAT_K | mme_mulmat rung (h597): contraction of the seam's GEMM; ad-hoc card diagnostic, set in-container
-GAUDI_MMEMAT_M | mme_mulmat rung (h597): activation rows (tokens) of the seam's GEMM; ad-hoc card diagnostic, set in-container
-GAUDI_MMEMAT_N | mme_mulmat rung (h597): output rows (weight rows) of the seam's GEMM; ad-hoc card diagnostic, set in-container
+GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs -- ARM/M/N/K/SCAL and every later arm knob; ad-hoc MME card diagnostics, set in-container
+GAUDI_MCARR_* | class: the mme_scal_carrier carrier-port arms (h627: CARVE, REPS, READBACK, RINGPLACE, FORM_A, ...) -- every carrier isolation knob; ad-hoc card diagnostic, set in-container
+GAUDI_H628_* | class: the mme_scal_hlthunk_probe rung (h628 item 0: ALLOC, BYTES, ORDER, SETTLE_MS, NODESTROY) -- the alloc-compatibility isolation matrix; ad-hoc card diagnostic, set in-container

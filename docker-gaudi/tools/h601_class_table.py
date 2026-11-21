@@ -29,6 +29,14 @@ THE WINDOW AND THE REPS
   window is first GAUDI graph start .. last GAUDI graph end of the measured
   pass; the per-cell window_ms is the median of its five rep windows.
 
+THE FLAT TEST (a threshold, not a measurement)
+  A row is "flat@X" when its `spread` (the three cell medians' max-min over
+  their median) is <= X %.  X is 2.80 %, the prefill rep-window bracket derived
+  at h631 from these cells at rev 5c8d35c45: 4,807.23/4,676.49-1 over the 15
+  rep-windows.  It replaces the never-derived 4.6 % (h445's 5.17 ms/token
+  decode profiler-print share).  Changing it re-labels rows; it does not move a
+  single millisecond.  Re-derive with --flat-pct / H601_FLAT_PCT.
+
 THE CLASSES (what forms each row)
   Every value is NET host milliseconds from prefill_classes.py:
   net = gross - device_inside - copy.
@@ -121,6 +129,20 @@ REPORT_ROWS = [
 ]
 
 ANCHOR_MS = 4796.0   # the h601 report's anchor for the % deltas
+
+# THE FLAT TEST -- a THRESHOLD, and the measurements it judges are unchanged.
+#   A row is marked "flat@X" when its `spread` (max-min of the three cell
+#   medians / their median) is <= X %.  The bar is the prefill rep-window
+#   bracket derived at h631 from the h601 cells at rev 5c8d35c45:
+#       4,807.23 / 4,676.49 - 1 = 2.796 %  ->  2.80 %
+#   over the 15 rep-windows (5 reps x 3 cells).
+#   It replaces 4.6 %, whose only derivation was h445:163 -- "Profiler print
+#   cost 5.17 ms/token (4.6 %)" -- a DECODE instrument share, not a prefill
+#   window tolerance.  Re-derive without editing: --flat-pct / H601_FLAT_PCT.
+#   Changing this constant moves the threshold, never the numbers in the table.
+FLAT_PCT = 2.80
+FLAT_PCT_REV = "5c8d35c45"
+FLAT_PCT_DERIV = "4807.23/4676.49-1 over the 15 rep-windows"
 
 
 def log_for(csv_path, log_dir):
@@ -244,6 +266,12 @@ def main(argv):
     ap.add_argument("--log-dir", default=None,
                     help="where the split-dump logs live (default: beside the CSVs)")
     ap.add_argument("--json", action="store_true", help="dump the raw per-rep rows")
+    ap.add_argument("--flat-pct", type=float,
+                    default=float(os.environ.get("H601_FLAT_PCT", FLAT_PCT)),
+                    help="the flat-test threshold in percent (default 2.80 = h631's "
+                         "%s: %s). Override to re-derive without an edit; it "
+                         "moves the bar, not the table."
+                         % (FLAT_PCT_REV, FLAT_PCT_DERIV))
     args = ap.parse_args(argv[1:])
 
     parsed = [run_cell(c, args) for c in args.cells]
@@ -281,14 +309,19 @@ def main(argv):
 
     names = [k for k in cells[0][0] if not k.startswith("__")]
     order = sorted(names, key=lambda n: -summarize(cells, n)[1])
+    flat = args.flat_pct
+    print(f"flat test: spread <= {flat:.2f}%  (THRESHOLD h631 {FLAT_PCT_REV} "
+          f"{FLAT_PCT_DERIV}; the measurements are unchanged"
+          + ("" if abs(flat - FLAT_PCT) < 1e-9 else
+             f"; overridden from {FLAT_PCT:.2f}%") + ")")
     print(f"{'class':46} {'c1':>8} {'c2':>8} {'c3':>8} {'med':>8} "
           f"{'%win':>6} {'spread':>7} {'max/min':>7}  verdict")
     for n in order:
         per, med, spread, ratio, bands = summarize(cells, n)
         winmed = win[1]
         verdict = "QUOTABLE@10" if spread <= 10.0 else "RANGE"
-        if spread <= 4.6:
-            verdict += " (flat@4.6)"
+        if spread <= flat:
+            verdict += f" (flat@{flat:.2f})"
         print(f"{n:46} {per[0]:8.1f} {per[1]:8.1f} {per[2]:8.1f} {med:8.1f} "
               f"{pct_of(med, winmed):6.2f} {spread:6.2f}% {ratio:6.2f}%  {verdict}")
         print(f"{'':46} rep bands: " + " ".join("[%.1f..%.1f]" % b for b in bands))

@@ -12,6 +12,19 @@ This script ties that registry to the two facts it can drift from:
      `${VAR:-}` row in BOTH run services of `docker-compose-run.yml`
      (`gaudi-run` and `gaudi-device`), or is listed in
      `tools/probe_registry_card_only.def` with a reason.
+
+     That file has two row forms:
+        NAME | reason                    one knob, exact
+        PREFIX* | reason                 a declared class: every knob whose
+                                         name starts with PREFIX is card-only.
+     A class is allowed only when its prefix matches a knob the probe or a
+     round driver actually reads (a class nothing reads is stale), and it never
+     licenses a knob a run service forwards (forwarded + classified is still a
+     contradiction). This
+     is the mechanical half: `GAUDI_MCARR_*` / `GAUDI_MMEMAT_*` / `GAUDI_H628_*`
+     grew 21 ad-hoc knobs across three rungs, and a class absorbs the next one
+     without another hand row. A knob OUTSIDE every class still fails -- the
+     class mechanism narrows, never silences, the check.
   C. every `GGML_GAUDI_*` / `GAUDI_*` (and the band instrument's `BAND_*`) name
      a ROUND probe driver names (`docker-gaudi/h4[5-6][0-9]_probe.sh`, and
      `docker-gaudi/tools/band.sh` once h461 lands) obeys the same
@@ -199,7 +212,13 @@ def parse_compose(path):
 
 
 def parse_card_only(path):
-    out = {}
+    """-> ({exact name: reason}, [(prefix, reason)]) from the two row forms.
+
+    A name ending in `*` declares a prefix class (`GAUDI_MCARR_*` matches every
+    name starting `GAUDI_MCARR_`). Everything else is an exact row. Both forms
+    keep the `NAME | reason` shape so the file stays one parseable table.
+    """
+    exact, classes = {}, []
     for ln in read(path).splitlines():
         ln = ln.strip()
         if not ln or ln.startswith("#"):
@@ -208,8 +227,14 @@ def parse_card_only(path):
         name, reason = name.strip(), reason.strip()
         if not sep or not reason:
             raise CheckError("card-only: row %r is not 'NAME | reason'" % ln)
-        out[name] = reason
-    return out
+        if name.endswith("*"):
+            prefix = name[:-1]
+            if not prefix:
+                raise CheckError("card-only: row %r has an empty prefix" % ln)
+            classes.append((prefix, reason))
+        else:
+            exact[name] = reason
+    return exact, classes
 
 
 def builder_probe_files(bld):
@@ -438,7 +463,7 @@ def main(argv):
         manifest = parse_manifest(manifest_path)
         reads = probe_reads(probe_path)
         services = parse_compose(compose_path)
-        card_only = parse_card_only(card_path)
+        card_only, card_classes = parse_card_only(card_path)
         round_files = builder_probe_files(bld)
         round_reads = set()
         for p in round_files:
@@ -469,6 +494,15 @@ def main(argv):
             errors.append(str(e))
 
     all_reads = reads | round_reads
+
+    def class_of(n):
+        for prefix, _reason in card_classes:
+            if n.startswith(prefix):
+                return prefix
+        return None
+
+    def classified(n):
+        return n in card_only or class_of(n) is not None
 
     # registry self-checks
     for b in bodies:
@@ -522,16 +556,23 @@ def main(argv):
                         + (" ..." if len(dev_only) > 6 else "")))
     for n in sorted(all_reads):
         if n in fwd_any:
-            if n in card_only:
-                errors.append("%s is forwarded by a run service but also "
-                              "listed card-only (stale classification)" % n)
+            if classified(n):
+                via = ("listed card-only" if n in card_only
+                       else "matched by the card-only class %s*" % class_of(n))
+                errors.append("%s is forwarded by a run service but also %s "
+                              "(stale classification)" % (n, via))
             continue
-        if n in card_only:
+        if classified(n):
             continue
         errors.append("probe-read knob %s is neither forwarded by a run "
                       "service nor listed in probe_registry_card_only.def" % n)
     for n in sorted(set(card_only) - all_reads):
         errors.append("card-only entry %s is never read by the probe (stale)" % n)
+    # A class that matches no read names a reader that does not exist: stale.
+    for prefix, _reason in card_classes:
+        if not any(n.startswith(prefix) for n in all_reads):
+            errors.append("card-only class %s* matches no knob the probe reads "
+                          "(stale class)" % prefix)
 
     # D. the split-1 attribute is actually declared on the q8 probe knob
     if not any(k["name"] == "GAUDI_SPMU_Q8_KERNEL" and "PB_SPLIT1" in k["flags"]
@@ -563,8 +604,11 @@ def main(argv):
           % len(bodies))
     print("  OK      probe reads forwarded by a run service    %d forwarded "
           "(%d in both)" % (len(all_reads & fwd_any), len(all_reads & both)))
-    print("  OK      probe reads classified card-only          %d classified"
-          % len(all_reads & set(card_only)))
+    print("  OK      probe reads classified card-only          %d classified "
+          "(%d exact, %d by %d class prefix(es))"
+          % (len([n for n in all_reads if classified(n)]), len(all_reads & set(card_only)),
+             len([n for n in all_reads if n not in card_only and class_of(n)]),
+             len(card_classes)))
     for w in warns:
         print("  WARN    %s" % w)
     if errors:
