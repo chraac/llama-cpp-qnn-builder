@@ -68,6 +68,9 @@ services:
       # h616 arm D: the production launch-program shape (production | production-fence).
       # Unset/empty = today's program byte for byte; opt-in only.
       GGML_GAUDI_MME_SHAPE: ${GGML_GAUDI_MME_SHAPE:-}
+      # h627: the scal-ring stream id the MME CB carrier writes to (opt-in;
+      # absent/empty keeps the default stream, the program byte for byte).
+      GGML_GAUDI_MME_STREAM: ${GGML_GAUDI_MME_STREAM:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
@@ -371,6 +374,9 @@ services:
       # h616 arm D: the production launch-program shape (production | production-fence).
       # Unset/empty = today's program byte for byte; opt-in only.
       GGML_GAUDI_MME_SHAPE: ${GGML_GAUDI_MME_SHAPE:-}
+      # h627: the scal-ring stream id the MME CB carrier writes to (opt-in;
+      # absent/empty keeps the default stream, the program byte for byte).
+      GGML_GAUDI_MME_STREAM: ${GGML_GAUDI_MME_STREAM:-}
       # h299: the packed conv-state copy seam (opt-in; unset/empty = OFF, the
       # shipped current-form descriptor). Without this line --env
       # GGML_GAUDI_CPY_PACKED=1 is silently dropped.
