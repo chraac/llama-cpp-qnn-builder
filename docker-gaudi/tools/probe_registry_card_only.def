@@ -151,6 +151,12 @@ GAUDI_SW_K | sram_cb shape; ad-hoc
 # a compose `${...:-}` row would set it EMPTY when unset on the host, and the
 # ops loader (gaudi-kernel-loader.cpp upload()) resolves "" to "/<name>.o".
 GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob; exported in-container by the probe scripts (empty would resolve to "/<name>.o" in the loader)
+# h702: the launcher READS these, but the bringup test SETS them (setenv) to
+# drive the h667 word-wait A/B -- a test-controlled contract, never set from
+# the host, so it is card/probe-only, not forwarded. A `setenv` still counts as
+# the probe touching the knob (probe_registry_check's staleness rule).
+GGML_GAUDI_BATCH_WAIT | launcher reads it (completion wait mode); the bringup test SETS it (h667 arms: ""=legacy CS, "words"=published-word wait) -- test-controlled, not a host-forwarded knob
+GGML_GAUDI_BATCH_WAIT_TRACE | launcher reads it (per-word trace); the bringup test SETS it ("1") for the h667 word trace -- test-controlled, not a host-forwarded knob
 GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs -- ARM/M/N/K/SCAL and every later arm knob; ad-hoc MME card diagnostics, set in-container

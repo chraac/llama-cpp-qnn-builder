@@ -245,6 +245,11 @@ services:
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
       GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
       GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
+      # h702: h700's per-fd scal operand shim (OFF when unset/empty/exactly
+      # "0"; ON for any other non-empty value, h192 rms_strided pattern -- not
+      # env_on). The seam it gates is opt-in and byte-for-byte the old path
+      # when empty, so forwarding it here is behaviour-neutral while unset.
+      GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
@@ -314,6 +319,11 @@ services:
       # test-backend-ops subcommand: test (default) | perf (notes §27.6)
       TEST_MODE: ${TEST_MODE:-}
       GGML_GAUDI_LAUNCH: ${GGML_GAUDI_LAUNCH:-}
+      # h702: h700's per-fd scal operand shim (OFF when unset/empty/exactly
+      # "0"; ON for any other non-empty value, h192 rms_strided pattern -- not
+      # env_on). The seam it gates is opt-in and byte-for-byte the old path
+      # when empty, so forwarding it here is behaviour-neutral while unset.
+      GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}

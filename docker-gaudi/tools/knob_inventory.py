@@ -5,7 +5,9 @@ The backend has accumulated env knobs faster than the compose forwarding
 surface has tracked them. This tool reads FOUR sources and joins them:
 
   A. the backend's read sites -- every env READ helper call with a GAUDI
-     literal, in `ggml/src/ggml-gaudi` (`.cpp/.h/.hpp/.cc`). It distinguishes
+     literal, in `ggml/src/ggml-gaudi` (`.cpp/.h/.hpp/.cc`), EXCLUDING the
+     vendored `vendor/` MME tree (its reads are the vendor's, not our
+     forwarding surface -- h702). It distinguishes
      the shipped runtime (non-test sources) from the probe/test-only surface
      (`tests/`, `test_stubs/`). It ALSO records the writers (`setenv` /
      `unsetenv` / the test `env` RAII-guard) and the broad `GGML_GAUDI_*`
@@ -139,7 +141,12 @@ def scan_backend(dev):
     runtime, test, writer = {}, {}, {}
     ident = set()
     for dirpath, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in (".git", "build")]
+        # `vendor/` is the vendored MME (Intel Synapse) tree. Its only env
+        # read is the vendor's GAUDI_DEBUG_SKIP_LINEAR_RANGES
+        # (mme/mme/src/gaudi/mme_agu_stat.cpp); the manifest records it as NOT
+        # a seam (h629). It is the vendor's knob, not ours: excluded so it is
+        # never reported MISSING and is never forwarded (h702).
+        dirs[:] = [d for d in dirs if d not in (".git", "build", "vendor")]
         for fn in files:
             if not fn.endswith(SRC_EXT):
                 continue

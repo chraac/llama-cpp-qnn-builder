@@ -11,7 +11,10 @@ This script ties that registry to the two facts it can drift from:
   B. every env knob `tests/gaudi-bringup.cpp` actually READS is carried by a
      `${VAR:-}` row in BOTH run services of `docker-compose-run.yml`
      (`gaudi-run` and `gaudi-device`), or is listed in
-     `tools/probe_registry_card_only.def` with a reason.
+     `tools/probe_registry_card_only.def` with a reason. A card-only row is
+     stale unless the probe READS or SETS (`setenv`) the knob, or a round
+     driver names it -- h702: the h667 rung setenv's GGML_GAUDI_BATCH_WAIT /
+     _TRACE (the launcher reads them), so a write still counts as touching.
 
      That file has two row forms:
         NAME | reason                    one knob, exact
@@ -216,6 +219,22 @@ def probe_reads(path):
     if not names:
         raise CheckError("probe: no env read call sites found in %s" % path)
     return names
+
+
+WRITE_CALL_RE = re.compile(
+    r"\bsetenv\s*\(\s*\"([A-Z][A-Z0-9_]+)\"")
+
+
+def probe_writes(path):
+    """Names the probe SETS (`setenv`), comment-stripped.
+
+    h702: a card-only knob the probe itself *writes* (e.g. the h667 rung
+    setenv's GGML_GAUDI_BATCH_WAIT to drive the launcher's wait mode) is still
+    a knob the probe TOUCHES -- it is not stale. This narrows the staleness
+    rule only; the forward/read rule below stays read-only (a write is not a
+    read a run service must forward).
+    """
+    return set(WRITE_CALL_RE.findall(strip_comments_c(read(path))))
 
 
 def parse_compose(path):
@@ -510,6 +529,7 @@ def main(argv):
         bodies, knobs = parse_registry(reg_path)
         manifest = parse_manifest(manifest_path)
         reads = probe_reads(probe_path)
+        written = probe_writes(probe_path)
         services = parse_compose(compose_path)
         card_only, card_classes = parse_card_only(card_path)
         round_files = builder_probe_files(bld)
@@ -620,8 +640,15 @@ def main(argv):
             continue
         errors.append("probe-read knob %s is neither forwarded by a run "
                       "service nor listed in probe_registry_card_only.def" % n)
-    for n in sorted(set(card_only) - all_reads):
-        errors.append("card-only entry %s is never read by the probe (stale)" % n)
+    # A card-only row must be a knob the probe READS or SETS, or a round driver
+    # names -- else it classifies nothing that exists (stale). h702 widened this
+    # from read-only to read-or-set: the h667 rung setenv's GGML_GAUDI_BATCH_WAIT
+    # and _TRACE to drive the launcher, so the probe touches them (they are not
+    # read, so a write is invisible to `all_reads`).
+    touched = all_reads | written
+    for n in sorted(set(card_only) - touched):
+        errors.append("card-only entry %s is never read or set by the probe "
+                      "(stale)" % n)
     # A class that matches no read names a reader that does not exist: stale.
     for prefix, _reason in card_classes:
         if not any(n.startswith(prefix) for n in all_reads):

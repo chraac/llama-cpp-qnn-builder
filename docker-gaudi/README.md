@@ -85,6 +85,45 @@ bash docker-gaudi/docker_compose_run_test.sh -b GAUDI0 -o ADD
 | `GGML_GAUDI_LIBRARY` | *(unset)* | override path/name for the real hlthunk library |
 | `GGML_GAUDI_LAUNCH` | *(unset)* | launcher selection (H1: `mock` only) |
 
+### Runtime knob inventory (h702)
+
+The table above is the **build/compile** surface. The **runtime** env knobs the
+backend reads are classified mechanically by
+`tools/knob_inventory.py`, which joins four sources: the dev `getenv`/`env_*`
+read sites (excluding the vendored MME `vendor/` tree, whose knobs are not
+ours), the builder drivers/tools, `docker-compose-run.yml` (both run services),
+and the two allowlists (`tools/probe_registry_card_only.def` and the dev
+`kernels/elf_manifest.cmake` `ENV_UNFORWARDED_OK`). Regenerate the summary with:
+
+```bash
+python -I docker-gaudi/tools/knob_inventory.py --dev ../llama.cpp --check
+python -I docker-gaudi/tools/knob_inventory.py --dev ../llama.cpp --csv   # full table
+```
+
+Inventory at h702 (dev `8c571db11`, builder `2bc67f98`): **576 knobs**.
+
+| Class | Count | Meaning |
+|---|---|---|
+| shipped | 4 | read by the runtime, forwarded by BOTH services, default ON |
+| opt-in | 149 | read by the runtime, forwarded by BOTH services, default OFF (empty = source default) |
+| probe-only | 423 | read only by the tests/probe or a builder driver, or set in-container (card-only); 20 are forwarded by both, 137 device-only legacy, 266 not forwarded |
+| dead | 0 | forwarded by compose, read by nothing |
+| missing | 0 | runtime read, forwarded by neither service, not card-only |
+
+The four **shipped** knobs are `GGML_GAUDI_Q4_K`, `GGML_GAUDI_Q5_K`,
+`GGML_GAUDI_Q6_K`, `GGML_GAUDI_IQ4_XS` (all default ON, A/B'd by the literal
+`0`). `--check` enforces three drift directions and exits 1 on any: a runtime
+read forwarded by neither service (MISSING), a compose row with no reader
+(DEAD), and a runtime read forwarded by only one of the two services (ONESVC —
+`--env` silently drops it on the other). `--selftest` plants one defect of each
+kind and proves each exits 1.
+
+Recently resolved: `GGML_GAUDI_SCAL_OPERANDS` (h700's operand shim) is now
+forwarded by both services as opt-in; `GGML_GAUDI_BATCH_WAIT` /
+`GGML_GAUDI_BATCH_WAIT_TRACE` are card-only (the launcher reads them, the
+bringup test `setenv`s them for the h667 arms); `GAUDI_DEBUG_SKIP_LINEAR_RANGES`
+is a vendored-MME knob and is out of scope (not forwarded).
+
 ## Version pins
 
 | Component | Pin | Notes |
