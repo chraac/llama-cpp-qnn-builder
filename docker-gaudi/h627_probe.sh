@@ -76,6 +76,14 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
+    # h627.18: adopt7 + the static descriptors the probe actually publishes.
+    # The carrier file is pristine: size=128 / offset=0x20 in chunk 0, chunk 1
+    # all zeros. The probe patches chunk 0 to 768/0x820 and mirrors it into
+    # chunk 1 (cpu 1, 0x820+0x400) before publishing. adopt..adopt7 published the
+    # pristine values, i.e. told the engine to execute 128 B at recipe+0x20 --
+    # which is what the KMD named as "CP error due to undefined OPCODE, qid 16"
+    # on adopt7. This arm is otherwise adopt7, byte for byte.
+    adopt8) run_arm adopt8 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_GOLDEN_CB=/mnt/build_gaudi/fixture_desc.txt                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.17: adopt6 REPAIRED. adopt6's ring-place path rewound nothing: it
     # placed the fixture's 88-B programme at 216..304 and then submitted 384 B,
     # so its last 80 B were untouched ring (zeros = opcode 0) and its PI was 80
