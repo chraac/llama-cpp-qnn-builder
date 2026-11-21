@@ -76,6 +76,20 @@ run_arm() { # $1 = name, rest = env assignments
 }
 
 case "${1:-run}" in
+    # h627.23: adopt9 with scal_destroy SKIPPED. adopt9 passes (NMSE 4.28e-08,
+    # A round-trips) and then the card resets -- once per run, ~2 min apart,
+    # journalctl -k: PCIE_ADDR_DEC_ERR / "No error cause for H/W event 412". The
+    # suspect is scal's teardown, which halts the cores and releases the whole
+    # host_shared pool with no stream quiesce (§11.131). One variable.
+    adopt11) run_arm adopt11 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1 GAUDI_MCARR_NODESTROY=1                          GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
+    # h627.19 repeat + a second geometry: does the pass belong to the shape?
+    adopt10) run_arm adopt10 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                          GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                          GAUDI_MMEMAT_M=256 GAUDI_MMEMAT_N=128 GAUDI_MMEMAT_K=512 ;;
+    # h627.19: adopt8 with the GENERATOR's own CB instead of the hand-built
+    # fixture descriptor. adopt8 retired (MME_CMD 0x83ff, C 100% stored) but at
+    # NMSE 1.05 -- the h289 fixture convention, exactly as 11.106 recorded. This
+    # arm keeps every delivery byte identical and swaps only whose 182 dwords
+    # ride in the CB: plan_fp16_abt_pair's, both engines.
+    adopt9) run_arm adopt9 GAUDI_MCARR_IMAGE=/mnt/build_gaudi/h383_base.bin                         GAUDI_MCARR_OPONE=1 GAUDI_MCARR_RINGPLACE=1                         GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 ;;
     # h627.18: adopt7 + the static descriptors the probe actually publishes.
     # The carrier file is pristine: size=128 / offset=0x20 in chunk 0, chunk 1
     # all zeros. The probe patches chunk 0 to 768/0x820 and mirrors it into
