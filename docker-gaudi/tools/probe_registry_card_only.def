@@ -21,6 +21,7 @@
 #   GAUDI_MMEMAT_*  the mme_mulmat / mme_scal_carrier rungs (h597 / h627)
 #   GAUDI_MCARR_*   the mme_scal_carrier carrier-port arms (h627)
 #   GAUDI_H628_*    the mme_scal_hlthunk_probe rung (h628)
+#   GAUDI_H656_*    the h656_arm0 rung (h656: the scal_init survival control)
 
 GAUDI_BMON_BWWIN | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
 GAUDI_BMON_CFG_BASE | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
@@ -161,3 +162,4 @@ GAUDI_H650_* | class: the mme_scal_carrier h650 arm (SHAPE=ffn: the real 27B ffn
 GAUDI_H651_* | class: the h637_scal_arena h651 arm (TIMEOUT_US: the clean PDMA d2d fill into a scal `global_hbm` buffer via its device VA -- 4/64/1024 MiB-of-traffic plus the same-session hbm_shared control, one submit per cell, byte-verified); ad-hoc, model-free card diagnostic, set in-container
 GAUDI_H653_* | class: the h637_scal_arena h653 arm (ENGINES, REPS, TIMEOUT_US: the EDMA engine-group fill through scal's scheduler -- a static ECB list of DMA descriptor register programs on EDMA_COMPUTE_GROUP, ALLOC_BARRIER_V2 + DISPATCH_BARRIER, one completion credit, wr_comp witness + 4 KiB byte-verify); ad-hoc, model-free card diagnostic, set in-container
 GAUDI_H654_* | class: the h637_scal_arena h654 arm (ENGINES, REPS, CELL, TIMEOUT_US: the EDMA engine-group fill in the vendor's FULL shape -- the static register program PLUS the dynamic edma_wd_ctxt_t carried by SCHED_DMA + WD_FENCE_AND_EXE, the proven E1 launch with recipe base 2 = dynamic, one completion credit, wr_comp witness + 4 KiB byte-verify); ad-hoc, model-free card diagnostic, set in-container
+GAUDI_H656_* | class: the h656_arm0 rung (ARM, CFG, QID, N, TPC_TEXT, SLEEP, SETTLE_MS: the scal_init survival control -- host-map copy round-trip, mapped-CB completion DB, legacy submit_at TPC launch, all SRAM/host-resident); ad-hoc, model-free card diagnostic, set in-container
