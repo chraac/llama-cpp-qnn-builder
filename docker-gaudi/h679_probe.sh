@@ -37,7 +37,12 @@ run_shape() { # <M> <N> <K>
     local log="$OUT/h679_n${N}k${K}.${REV}.log"
     : > "$log"
     echo "===== h679 shape M=$M N=$N K=$K rev=$REV =====" | tee -a "$log"
+    # GAUDI_H649_OPS=global is NOT optional: the recorded PASS (h650) ran the
+    # operands in scal's global_hbm, while the default is hbm_shared. The first
+    # h679 run omitted it and priced a different carrier (hbm_shared, C never
+    # fetched). One variable stays the shape.
     env SCAL_CFG_OVERRIDE_PATH="$PATCH" \
+        GAUDI_H649_OPS=global \
         GAUDI_H650_SHAPE=ffn \
         GAUDI_MMEMAT_M="$M" GAUDI_MMEMAT_N="$N" GAUDI_MMEMAT_K="$K" \
         ./gaudi-bringup mme_scal_carrier 2>&1 | tee -a "$log"
@@ -56,10 +61,14 @@ run_shape() { # <M> <N> <K>
 }
 
 echo "h679 rev=$REV out=$OUT"
+# The control FIRST: the recorded-PASS shape on the same binary/carrier. If it
+# does not pass, no shape claim is admissible.
+run_shape 512 27648 5120; r0=$?
+[ "$r0" -ge 3 ] && exit "$r0"
 run_shape 512 17408 5120; r1=$?
 [ "$r1" -ge 3 ] && exit "$r1"
 run_shape 512 5120 17408; r2=$?
 [ "$r2" -ge 3 ] && exit "$r2"
-echo "h679 done: n17408k5120=$r1 n5120k17408=$r2 (rung rc: 0 PASS, 1 not-pass)"
+echo "h679 done: control=$r0 n17408k5120=$r1 n5120k17408=$r2 (rung rc: 0 PASS, 1 not-pass)"
 grep -hE '^\[MCARR (PASS|FAIL|NMSE)' "$OUT"/h679_*.${REV}.log 2>/dev/null | sed 's/^/  /'
 exit 0
