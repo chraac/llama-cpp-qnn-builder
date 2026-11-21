@@ -27,13 +27,19 @@ set -u
 
 [ -d /mnt/build_gaudi ] || { echo "h650: not in the device container (/mnt/build_gaudi)" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1
+# the shared recorded-carrier env block + its assertion (staged flat beside the
+# probe: run_device.sh ships build_gaudi/ only)
+CARRIER_ENV_SH="${CARRIER_ENV_SH:-/mnt/build_gaudi/carrier_env.sh}"
+[ -f "$CARRIER_ENV_SH" ] || { echo "h650: $CARRIER_ENV_SH missing (stage docker-gaudi/tools/carrier_env.sh beside the probe)" >&2; exit 1; }
+# shellcheck source=docker-gaudi/tools/carrier_env.sh
+. "$CARRIER_ENV_SH"
 REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$OUT" || exit 1
 echo "h650 rev=$REV out=$OUT"
 
-PATCH="/mnt/build_gaudi/scal_patch_256.json"
-IMG="/mnt/build_gaudi/h383_base.bin"
+PATCH="$CARRIER_PATCH"
+IMG="$CARRIER_IMAGE"
 [ -f "$PATCH" ] || { echo "h650: $PATCH missing (stage docker-gaudi/scal_patch_256.json)" >&2; exit 1; }
 [ -f "$IMG" ]   || { echo "h650: $IMG missing (the h340 carrier image)" >&2; exit 1; }
 
@@ -41,19 +47,12 @@ IMG="/mnt/build_gaudi/h383_base.bin"
 # descriptor-plan refusal is NOT a fault and must not match. Same set as h649.
 FAULT_RE='tpc_hbw_rresp_err|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|not completed'
 
-# the proven carrier env (identical to h649's global arm), plus the h650 shape.
-BASE_ENV=( SCAL_CFG_OVERRIDE_PATH="$PATCH"
-           GAUDI_MCARR_IMAGE="$IMG"
-           GAUDI_MCARR_OPONE=1
-           GAUDI_MCARR_RINGPLACE=1
-           GAUDI_MCARR_FWPRINT=0
-           GAUDI_H649_OPS=global
-           GAUDI_H650_SHAPE=ffn
-           GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=27648 GAUDI_MMEMAT_K=5120 )
-
+# the proven carrier env is the shared block; the h650 shape is the one addition.
 LOG="$OUT/h650_ffn.$REV.log"
 echo "--- gaudi-bringup mme_scal_carrier [ffn global] ---"
-( cd /tmp && env "${BASE_ENV[@]}" /mnt/build_gaudi/gaudi-bringup mme_scal_carrier ) >"$LOG" 2>&1
+( cd /tmp && env "${CARRIER_ENV[@]}" GAUDI_H650_SHAPE=ffn \
+      GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=27648 GAUDI_MMEMAT_K=5120 \
+      /mnt/build_gaudi/gaudi-bringup mme_scal_carrier ) >"$LOG" 2>&1
 RC=$?
 echo "  rc=$RC log=$LOG"
 
@@ -67,6 +66,10 @@ if grep -Eq "$FAULT_RE" "$LOG"; then
     grep -Em3 "$FAULT_RE" "$LOG" | sed 's/^/    /' >&2
     exit 2
 fi
+
+# apparatus assertion BEFORE the verdict: the seeded image, the recorded pool
+# (global_hbm), the retire witness (MME_CMD 0x83ff).
+carrier_assert "$LOG" || exit $?
 
 # ---- verdict: the numbers the brief gates on --------------------------------
 init=$(grep -m1 '^\[MCARR\] scal_init rc=' "$LOG" | sed 's/.*rc=\(-*[0-9]*\).*/\1/')

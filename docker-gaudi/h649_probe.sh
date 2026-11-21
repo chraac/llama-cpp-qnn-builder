@@ -31,13 +31,20 @@ set -u
 
 [ -d /mnt/build_gaudi ] || { echo "h649: not in the device container (/mnt/build_gaudi)" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1
+# the shared recorded-carrier env block + its assertion (staged flat beside the
+# probe); the control arm runs CARRIER_ENV_BASE (the five knobs, hbm_shared) and
+# the global arm appends GAUDI_H649_OPS=global -- exactly the six-knob block.
+CARRIER_ENV_SH="${CARRIER_ENV_SH:-/mnt/build_gaudi/carrier_env.sh}"
+[ -f "$CARRIER_ENV_SH" ] || { echo "h649: $CARRIER_ENV_SH missing (stage docker-gaudi/tools/carrier_env.sh beside the probe)" >&2; exit 1; }
+# shellcheck source=docker-gaudi/tools/carrier_env.sh
+. "$CARRIER_ENV_SH"
 REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$OUT" || exit 1
 echo "h649 rev=$REV out=$OUT"
 
-PATCH="/mnt/build_gaudi/scal_patch_256.json"
-IMG="/mnt/build_gaudi/h383_base.bin"
+PATCH="$CARRIER_PATCH"
+IMG="$CARRIER_IMAGE"
 [ -f "$PATCH" ] || { echo "h649: $PATCH missing (stage docker-gaudi/scal_patch_256.json)" >&2; exit 1; }
 [ -f "$IMG" ]   || { echo "h649: $IMG missing (the h340 carrier image)" >&2; exit 1; }
 
@@ -45,20 +52,15 @@ IMG="/mnt/build_gaudi/h383_base.bin"
 # a fault and must not match. Same set as h637/h648.
 FAULT_RE='tpc_hbw_rresp_err|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|not completed'
 
-# the proven carrier env, identical for both arms; the ONLY difference is the
-# operand-source knob appended by the caller.
-BASE_ENV=( SCAL_CFG_OVERRIDE_PATH="$PATCH"
-           GAUDI_MCARR_IMAGE="$IMG"
-           GAUDI_MCARR_OPONE=1
-           GAUDI_MCARR_RINGPLACE=1
-           GAUDI_MCARR_FWPRINT=0
-           GAUDI_MMEMAT_M=512 GAUDI_MMEMAT_N=256 GAUDI_MMEMAT_K=256 )
+# the proven carrier env is the shared block; the ONLY difference between the
+# two arms is the operand-source knob the caller appends (control: none,
+# global: GAUDI_H649_OPS=global), so the control runs CARRIER_ENV_BASE.
 
 run_arm() { # $1 = tag, rest = the arm-only env assignments
     local tag="$1"; shift
     local log="$OUT/h649_${tag}.$REV.log"
     echo "--- gaudi-bringup mme_scal_carrier [${tag}] ${*:+($*)} ---"
-    ( cd /tmp && env "${BASE_ENV[@]}" "$@" /mnt/build_gaudi/gaudi-bringup mme_scal_carrier ) >"$log" 2>&1
+    ( cd /tmp && env "${CARRIER_ENV_BASE[@]}" "$@" /mnt/build_gaudi/gaudi-bringup mme_scal_carrier ) >"$log" 2>&1
     local rc=$?
     echo "  rc=$rc log=$log"
 
@@ -80,6 +82,13 @@ verdict() { # $1 = tag, $2 = expect_global (1 = require the h649 operands line)
     local tag="$1" want_global="$2"
     local log="$OUT/h649_${tag}.$REV.log"
     local init nmse cmd art vline pass=1
+    # apparatus assertion BEFORE the verdict: the seeded image, the arm's pool
+    # (control hbm_shared / global global_hbm), the retire witness MME_CMD 0x83ff.
+    if [ "$want_global" = "1" ]; then
+        CARRIER_EXPECT_POOL=global_hbm carrier_assert "$log" || return 5
+    else
+        CARRIER_EXPECT_POOL=hbm_shared carrier_assert "$log" || return 5
+    fi
     init=$(grep -m1 '^\[MCARR\] scal_init rc=' "$log" | sed 's/.*rc=\(-*[0-9]*\).*/\1/')
     nmse=$(grep -m1 '^\[MCARR\] NMSE' "$log" | sed 's/.*NMSE \([^ ]*\).*/\1/')
     cmd=$(grep -m1 'witness after:' "$log" | sed 's/.*MME_CMD=\(0x[0-9a-fA-F]*\).*/\1/')

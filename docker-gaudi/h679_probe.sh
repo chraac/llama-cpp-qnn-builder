@@ -24,12 +24,19 @@ set -u
 [ -d /mnt/build_gaudi ] || { echo "h679: not in the device container" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1
 [ -x ./gaudi-bringup ] || { echo "h679: ./gaudi-bringup missing" >&2; exit 1; }
+# the shared recorded-carrier env block + its assertion. Staged flat beside this
+# probe (docker-gaudi/tools/carrier_env.sh is NOT shipped by run_device.sh):
+#   cp docker-gaudi/tools/carrier_env.sh build_gaudi/
+CARRIER_ENV_SH="${CARRIER_ENV_SH:-/mnt/build_gaudi/carrier_env.sh}"
+[ -f "$CARRIER_ENV_SH" ] || { echo "h679: $CARRIER_ENV_SH missing (stage docker-gaudi/tools/carrier_env.sh beside the probe)" >&2; exit 1; }
+# shellcheck source=docker-gaudi/tools/carrier_env.sh
+. "$CARRIER_ENV_SH"
 REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$OUT" || exit 1
-PATCH="/mnt/build_gaudi/scal_patch_256.json"
+PATCH="$CARRIER_PATCH"
 [ -f "$PATCH" ] || { echo "h679: $PATCH missing (stage docker-gaudi/scal_patch_256.json)" >&2; exit 1; }
-IMG="/mnt/build_gaudi/h383_base.bin"
+IMG="$CARRIER_IMAGE"
 [ -f "$IMG" ] || { echo "h679: $IMG missing (the h340 carrier image) -- the static descriptors would stay pristine" >&2; exit 1; }
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err'
@@ -39,27 +46,15 @@ run_shape() { # <M> <N> <K>
     local log="$OUT/h679_n${N}k${K}.${REV}.log"
     : > "$log"
     echo "===== h679 shape M=$M N=$N K=$K rev=$REV =====" | tee -a "$log"
-    # THE RECORDED CARRIER ENV, verbatim from h650_probe.sh. Every knob matters:
-    # GAUDI_MCARR_IMAGE seeds the recipe image and patches the static descriptors
-    # (without it they stay pristine: MME_CMD 0, desc0 0, exactly the first two
-    # h679 attempts); OPONE/RINGPLACE/FWPRINT are the carrier's recorded modes;
-    # H649_OPS=global is the pool the recorded PASS used. One variable stays the
-    # shape.
-    env SCAL_CFG_OVERRIDE_PATH="$PATCH" \
-        GAUDI_MCARR_IMAGE="$IMG" \
-        GAUDI_MCARR_OPONE=1 \
-        GAUDI_MCARR_RINGPLACE=1 \
-        GAUDI_MCARR_FWPRINT=0 \
-        GAUDI_H649_OPS=global \
+    # THE RECORDED CARRIER ENV is one named block in carrier_env.sh (the six
+    # h650 knobs: the image seed, the two modes, FWPRINT, the global pool, the
+    # pool config). The shape is the ONE arm variable.
+    env "${CARRIER_ENV[@]}" \
         GAUDI_H650_SHAPE=ffn \
         GAUDI_MMEMAT_M="$M" GAUDI_MMEMAT_N="$N" GAUDI_MMEMAT_K="$K" \
         ./gaudi-bringup mme_scal_carrier 2>&1 | tee -a "$log"
     local rc=${PIPESTATUS[0]}
     echo "  shape N=$N K=$K rc=$rc" | tee -a "$log"
-    if ! grep -q 'image seeded from CARRIER' "$log"; then
-        echo "  !! the carrier image was NOT seeded -- descriptors pristine; no verdict" >&2
-        return 5
-    fi
     if grep -Eq "$FAULT_RE" "$log"; then
         echo "  !! FAULT signature in $log -- the lane ends here (no retry)" >&2
         return 3
@@ -68,6 +63,9 @@ run_shape() { # <M> <N> <K>
         echo "  !! MOCK launcher -- nothing ran" >&2
         return 4
     fi
+    # apparatus assertion BEFORE the verdict: the seeded line, the recorded pool,
+    # the retire witness (MME_CMD 0x83ff). A miss is "no verdict", never a result.
+    carrier_assert "$log" || return $?
     grep -E '^\[MCARR (PASS|FAIL|NMSE|C |h650 SUMMARY)' "$log" | sed 's/^/  /' | tee -a "$log"
     return 0
 }
