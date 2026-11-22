@@ -266,6 +266,12 @@ services:
       # scal_init has run. Behaviour-neutral while unset (the OFF path is the
       # untouched legacy CS).
       GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
+      # h756: the launch-path completion port (staging_upload_at + the batch
+      # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
+      # other non-empty value (not env_on). Moves ONLY the completion onto an
+      # in-band signal word polled over scal's PDMA; the OFF path is the
+      # byte-for-byte legacy CS. Needs SCAL_OPERANDS + SCAL_COPY on.
+      GGML_GAUDI_STAGING_CG: ${GGML_GAUDI_STAGING_CG:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
@@ -353,6 +359,12 @@ services:
       # scal_init has run. Behaviour-neutral while unset (the OFF path is the
       # untouched legacy CS).
       GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
+      # h756: the launch-path completion port (staging_upload_at + the batch
+      # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
+      # other non-empty value (not env_on). Moves ONLY the completion onto an
+      # in-band signal word polled over scal's PDMA; the OFF path is the
+      # byte-for-byte legacy CS. Needs SCAL_OPERANDS + SCAL_COPY on.
+      GGML_GAUDI_STAGING_CG: ${GGML_GAUDI_STAGING_CG:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
