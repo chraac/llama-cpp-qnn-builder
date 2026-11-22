@@ -65,7 +65,10 @@ run_sob() {
     sob32="$(num_after 'sob32' "$out")"
     sob_bf="$(num_after 'sob_before' "$out")"
     sob_sw="$(num_after 'sob_now' "$out")"
-    firstso="$(num_after 'first_available_sync_object' "$out")"
+    # the build prints `first_available_sob=%u`; older drafts called it
+    # first_available_sync_object — accept either rather than report (absent).
+    firstso="$(num_after 'first_available_sob' "$out")"
+    [ -n "$firstso" ] || firstso="$(num_after 'first_available_sync_object' "$out")"
     # fallback: a RETIRED line prints `sob %u->%u`; take the pair as before/now
     if [ -z "$sob_bf" ] || [ -z "$sob_sw" ]; then
         local pair; pair="$(printf '%s\n' "$out" | grep -m1 -oE 'sob [0-9]+->[0-9]+' 2>/dev/null)"

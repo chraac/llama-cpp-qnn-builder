@@ -55,11 +55,15 @@ run_nine() {
               "$BIN" test -o ADD -p '' -b GAUDI0 2>&1); rc=$?
     printf '%s\n' "$out" >>"$log"
 
-    local nshapes nstage ebusy stall wd2h raw_rx init ninth
+    local nshapes nstage ebusy stall wd2h raw_rx init ninth nword
     nshapes=$(printf '%s\n' "$out" | grep -cE '^[[:space:]]*ADD\(')
     nstage=$(printf '%s\n' "$out" | grep -cE 'arena staging')
     ebusy=$(printf '%s\n' "$out" | grep -c 'EBUSY')
     stall=$(printf '%s\n' "$out" | grep -Ec "$STALL_RE")
+    # the POSITIVE marker: one line per completed staged shape (h782's host-page
+    # witness prints it on every success). Without it, "ok" would be the mere
+    # absence of failure markers -- the vacuity the driver was warned about.
+    nword=$(printf '%s\n' "$out" | grep -c 'gaudi-h756-word] completion word')
     wd2h=$(printf '%s\n' "$out" | grep -E '(witness|staging|word).*pdma_rx0|pdma_rx0.*(witness|staging|word)' \
               | grep -v 'scal-copy: ready' | wc -l | tr -d ' ')
     raw_rx=$(printf '%s\n' "$out" | grep -c 'pdma_rx0')
@@ -71,6 +75,8 @@ run_nine() {
 
     if [ "$stall" -gt 0 ] || [ "$ebusy" -gt 0 ] || [ "$rc" -ne 0 ]; then
         ninth=stalled
+    elif [ "$nword" -lt 9 ]; then
+        ninth="(absent: $nword completion words < 9 -- the shapes did not each complete)"
     elif [ "$nstage" -ge 9 ] || [ "$nshapes" -ge 9 ]; then
         ninth=ok
     elif [ "$nshapes" -gt 0 ] || [ "$nstage" -gt 0 ]; then
@@ -83,7 +89,7 @@ run_nine() {
     echo "RESULT nine rc=$rc rev=$REV"
     echo "  attest: $(printf '%s\n' "$out" | grep -m1 "$ATTR" || echo '(none)')"
     printf '%s\n' "$out" | grep -q 'MOCK' && echo "  !! MOCK -- nothing computed" >&2
-    echo "  shapes(ADD cases)=$nshapes stages(arena staging)=$nstage stall_markers=$stall"
+    echo "  shapes(ADD cases)=$nshapes stages(arena staging)=$nstage words(completion)=$nword stall_markers=$stall"
     echo "NINTH $ninth"
     echo "EBUSY $ebusy"
     echo "WITNESS_D2H $wd2h   (raw pdma_rx0 lines=$raw_rx; must be 0 witness d2h)"
