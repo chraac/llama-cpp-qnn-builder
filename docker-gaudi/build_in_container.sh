@@ -303,6 +303,12 @@ if [ -f ./bin/gaudi-bringup ]; then
     rsync -avc ./bin/gaudi-bringup "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/gaudi-bringup" 2>/dev/null || true
 fi
+# h741: the shipped-MUL_MAT proof driver (GGML_GAUDI_TESTS=on). Staged only
+# when the target was built, so a default build is unchanged.
+if [ -f ./bin/test-gaudi-mulmat-shipped ]; then
+    rsync -avc ./bin/test-gaudi-mulmat-shipped "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-mulmat-shipped" 2>/dev/null || true
+fi
 # bind mounts (Docker Desktop/Windows) can drop the executable bit — force it back
 chmod +x "$OUTPUT_DIR/llama-cli" "$OUTPUT_DIR/test-backend-ops" 2>/dev/null || true
 # shared ggml/llama libs (versioned files + symlinks; -L dereferences so no
