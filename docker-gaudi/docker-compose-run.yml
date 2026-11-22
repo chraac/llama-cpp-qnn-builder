@@ -77,6 +77,10 @@ services:
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
+      # h766: the claim's completion object. Unset/empty/"0" = the descriptor
+      # SOB poll, byte-identical; ON = scal's compute completion group. Also
+      # forwarded so --env reaches the container (an unlisted knob is dropped).
+      GGML_GAUDI_MME_CG: ${GGML_GAUDI_MME_CG:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
@@ -439,6 +443,10 @@ services:
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
+      # h766: the claim's completion object. Unset/empty/"0" = the descriptor
+      # SOB poll, byte-identical; ON = scal's compute completion group. Also
+      # forwarded so --env reaches the container (an unlisted knob is dropped).
+      GGML_GAUDI_MME_CG: ${GGML_GAUDI_MME_CG:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
