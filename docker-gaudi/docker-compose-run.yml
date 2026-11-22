@@ -15,6 +15,12 @@ services:
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_HOST_BUFT: ${GGML_GAUDI_HOST_BUFT:-}
+      # h747: opt-in device-resident BF16 weights (design (a)). OFF when
+      # unset/empty/"0"; ON otherwise. Places BF16 MUL_MAT weights in the Gaudi
+      # device buft at load (needs -lm none) and h2d-copies them once. Read by
+      # ggml-gaudi.cpp (not the bringup probe), so it is forwarded here, not
+      # classified card-only in tools/probe_registry_card_only.def.
+      GGML_GAUDI_WEIGHT_ON_DEVICE: ${GGML_GAUDI_WEIGHT_ON_DEVICE:-}
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
@@ -340,6 +346,12 @@ services:
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
       # P1a: claim host bufts for GAUDI ops (host memory mapped into the MMU)
       GGML_GAUDI_HOST_BUFT: ${GGML_GAUDI_HOST_BUFT:-}
+      # h747: opt-in device-resident BF16 weights (design (a)). OFF when
+      # unset/empty/"0"; ON otherwise. Places BF16 MUL_MAT weights in the Gaudi
+      # device buft at load (needs -lm none) and h2d-copies them once. Read by
+      # ggml-gaudi.cpp (not the bringup probe), so it is forwarded here, not
+      # classified card-only in tools/probe_registry_card_only.def.
+      GGML_GAUDI_WEIGHT_ON_DEVICE: ${GGML_GAUDI_WEIGHT_ON_DEVICE:-}
       # debug: comma list of op names whose claim is disabled (bisect)
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       # debug: print why a ROPE node is not claimed
