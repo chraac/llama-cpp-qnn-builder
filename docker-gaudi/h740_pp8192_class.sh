@@ -17,10 +17,13 @@ M27="${M27:-models/Qwen3.8-27B-q4.gguf}"
 [ -f "$M27" ] || { echo "h740: model missing: $M27" >&2; exit 1; }
 FAULT_RE='tpc_hbw_rresp_err|Going to reset|reset device|AXI HBW|RAZWI|ARC_AXI|qm_sw_err|PCIE_ADDR_DEC_ERR'
 
-run_bench() { # $1=log  $2=p  $3=reps  $4=profile_csv(optional)
-    local log="$1" p="$2" reps="$3" prof="${4:-}"
+run_bench() { # $1=log  $2=p  $3=reps  $4=profile_csv(optional)  $5=sched_dump(0/1)
+    local log="$1" p="$2" reps="$3" prof="${4:-}" sched="${5:-0}"
     local -a e=(GGML_GAUDI_BATCH_TRACE=1)
     [ -n "$prof" ] && e+=(GGML_GAUDI_PROFILE="$prof")
+    # h751: the class-table tool pairs each CSV with a split dump of the same
+    # stem; GGML_SCHED_DEBUG=2 writes it into the same log.
+    [ "$sched" = 1 ] && e+=(GGML_SCHED_DEBUG=2)
     env "${e[@]}" ./llama-bench -m "$M27" -p "$p" -n 0 -ngl 99 -nkvo 1 \
         -r "$reps" -lm dio -v >"$log" 2>&1
     local rc=$?
@@ -45,7 +48,9 @@ case "${1:-}" in
         ;;
     prof512)
         c="${2:?usage: h740_pp8192_class.sh prof512 <cell>}"
-        run_bench "$OUT/h740_prof512.${REV}.log" 512 5 "$OUT/h740_prof512.${REV}.cell${c}.csv"
+        # h751: per-cell LOG (the tool pairs csv<->log by stem), -r 6 for the
+        # tool's 5+1 pass groups, and the split dump in that same log.
+        run_bench "$OUT/h740_prof512.${REV}.cell${c}.log" 512 6             "$OUT/h740_prof512.${REV}.cell${c}.csv" 1
         # a cell's CSV is the datum; name it by cell so the tool sees the triple
         if [ -f "$OUT/h740_prof512.${REV}.cell${c}.csv" ]; then
             echo "  csv: $OUT/h740_prof512.${REV}.cell${c}.csv ($(wc -l < "$OUT/h740_prof512.${REV}.cell${c}.csv") rows)"
