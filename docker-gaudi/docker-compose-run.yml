@@ -93,6 +93,10 @@ services:
       GAUDI_H781_CB: ${GAUDI_H781_CB:-}
       GAUDI_H781_A: ${GAUDI_H781_A:-}
       GAUDI_H781_OPS: ${GAUDI_H781_OPS:-}
+      # h788 A4: WHERE the engine fetches the ECB lists — `region` (the carrier,
+      # device HBM) or `host` (the host_shared aperture, the claim's class). One
+      # value change per arm; unset = region.
+      GAUDI_H781_LISTS: ${GAUDI_H781_LISTS:-}
       # h781: A0's first control if the pre-launch SOB read wedges the arm, and
       # a teardown settle. Both are read by the rung; forwarded so --env works.
       GAUDI_H781_NOSOB: ${GAUDI_H781_NOSOB:-}
@@ -475,6 +479,10 @@ services:
       GAUDI_H781_CB: ${GAUDI_H781_CB:-}
       GAUDI_H781_A: ${GAUDI_H781_A:-}
       GAUDI_H781_OPS: ${GAUDI_H781_OPS:-}
+      # h788 A4: WHERE the engine fetches the ECB lists — `region` (the carrier,
+      # device HBM) or `host` (the host_shared aperture, the claim's class). One
+      # value change per arm; unset = region.
+      GAUDI_H781_LISTS: ${GAUDI_H781_LISTS:-}
       # h781: A0's first control if the pre-launch SOB read wedges the arm, and
       # a teardown settle. Both are read by the rung; forwarded so --env works.
       GAUDI_H781_NOSOB: ${GAUDI_H781_NOSOB:-}
