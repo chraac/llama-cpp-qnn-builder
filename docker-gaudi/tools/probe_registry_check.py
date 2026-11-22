@@ -104,15 +104,20 @@ BODY_RE = re.compile(
 KNOB_RE = re.compile(
     r"^\s*PROBE_KNOB\(\s*([A-Z0-9_]+)\s*,\s*([A-Za-z0-9_|]+)\s*\)")
 
-# Round probe drivers (h463; widened h483 to h450-h489; h701 to h600-h699). The
-# four-digit h4[5-8]N / h6NN forms exclude the old two-digit h45/h46/h60/h65/h66
-# session scripts and reach the round's h4xx and h6xx drivers, whose knobs the
-# dev probe never reads. h701 added the h6xx glob so the carrier probes (and the
-# carrier-assertion rule below, fact E) are scanned instead of audited by hand.
-# The band tool is added when h461 lands. BAND_* is included because the band
-# instrument's path knobs are read from the environment the same way (and were
-# silently dropped before h463's rows).
-BUILDER_PROBE_GLOBS = ("h4[5-8][0-9]_probe.sh", "h6[0-9][0-9]_probe.sh")
+# Round probe drivers (h463; widened h483 to h450-h489; h701 to h600-h699;
+# h795 to h700-h899). The four-digit h4[5-8]N / h6NN / h7NN / h8NN forms exclude
+# the old two-digit h45/h46/h60/h65/h66/h70/h71 session scripts and reach the
+# round's h4xx, h6xx, h7xx and h8xx drivers, whose knobs the dev probe never
+# reads. h701 added the h6xx glob so the carrier probes (and the
+# carrier-assertion rule below, fact E) are scanned instead of audited by hand;
+# h795 added h7xx/h8xx for the same reason -- the h772/h780/h781/h782/h788
+# drivers were never scanned, so a one-service knob or a carrier probe without
+# carrier_assert would have shipped unexamined. The band tool is added when
+# h461 lands. BAND_* is included because the band instrument's path knobs are
+# read from the environment the same way (and were silently dropped before
+# h463's rows).
+BUILDER_PROBE_GLOBS = ("h4[5-8][0-9]_probe.sh", "h6[0-9][0-9]_probe.sh",
+                       "h7[0-9][0-9]_probe.sh", "h8[0-9][0-9]_probe.sh")
 BUILDER_BAND_SCRIPT = os.path.join("tools", "band.sh")
 BUILDER_BAND_DEF = os.path.join("tools", "band_bar.def")
 # Probe-driver namespace. BAND_* is deliberately NOT here: it is the band
@@ -137,6 +142,10 @@ LEGACY_CARRIER_PROBES = {
                      "(its price*/m* arms never seed) -- h692 excluded by name",
     "h648_probe.sh": "a different pool/op experiment (GAUDI_H648_OPS=hlthunk, "
                      "no image by design) -- h692 excluded by name",
+    "h749_probe.sh": "bf16 on the carrier (h749): one dtype variable, its env "
+                     "set inline and recorded in its own header; it predates "
+                     "carrier_assert and its result is superseded by h627/h781 "
+                     "-- excluded by name",
 }
 
 # Round-driver tokens that name a knob only inside a diagnostic string (a
@@ -311,6 +320,11 @@ def shell_knobs(path):
             if not ln.lstrip().startswith("#")]
     text = "\n".join(keep)
     names = set(ROUND_KNOB_RE.findall(text))
+    # h795: a TRAILING shell comment can hold a bare prefix (h781_probe.sh:61
+    # ends `arm_env() { # ... GAUDI_H781_* triple`). A bare prefix is never a
+    # knob; drop any name whose last segment is empty rather than teach the
+    # scanner to parse shell quoting.
+    names = {n for n in names if not n.endswith("_")}
     if os.path.basename(path) == os.path.basename(BUILDER_BAND_SCRIPT):
         names |= set(BAND_KNOB_RE.findall(text))
     return names
