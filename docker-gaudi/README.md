@@ -100,7 +100,7 @@ python -I docker-gaudi/tools/knob_inventory.py --dev ../llama.cpp --check
 python -I docker-gaudi/tools/knob_inventory.py --dev ../llama.cpp --csv   # full table
 ```
 
-Inventory at h702 (dev `8c571db11`, builder `2bc67f98`): **576 knobs**.
+Inventory at h723 (dev `920bb5c65`, builder `9f158b39`): **576 knobs**.
 
 | Class | Count | Meaning |
 |---|---|---|
