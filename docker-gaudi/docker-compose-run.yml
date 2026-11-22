@@ -21,6 +21,11 @@ services:
       # ggml-gaudi.cpp (not the bringup probe), so it is forwarded here, not
       # classified card-only in tools/probe_registry_card_only.def.
       GGML_GAUDI_WEIGHT_ON_DEVICE: ${GGML_GAUDI_WEIGHT_ON_DEVICE:-}
+      # h758: the DEVICE buft's per-allocation ceiling (MiB, default 12288).
+      # Finite -> ggml's alloc_buffer_n planner splits a big weight context into
+      # tensor-aligned real buffers wrapped in a multi_buffer. Read by
+      # ggml-gaudi.cpp, so forwarded (not card-only in the registry .def).
+      GGML_GAUDI_DEVICE_MAX_ALLOC_MB: ${GGML_GAUDI_DEVICE_MAX_ALLOC_MB:-}
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
@@ -376,6 +381,11 @@ services:
       # ggml-gaudi.cpp (not the bringup probe), so it is forwarded here, not
       # classified card-only in tools/probe_registry_card_only.def.
       GGML_GAUDI_WEIGHT_ON_DEVICE: ${GGML_GAUDI_WEIGHT_ON_DEVICE:-}
+      # h758: the DEVICE buft's per-allocation ceiling (MiB, default 12288).
+      # Finite -> ggml's alloc_buffer_n planner splits a big weight context into
+      # tensor-aligned real buffers wrapped in a multi_buffer. Read by
+      # ggml-gaudi.cpp, so forwarded (not card-only in the registry .def).
+      GGML_GAUDI_DEVICE_MAX_ALLOC_MB: ${GGML_GAUDI_DEVICE_MAX_ALLOC_MB:-}
       # debug: comma list of op names whose claim is disabled (bisect)
       GGML_GAUDI_CLAIM_OFF: ${GGML_GAUDI_CLAIM_OFF:-}
       # debug: print why a ROPE node is not claimed
