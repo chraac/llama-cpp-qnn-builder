@@ -314,6 +314,13 @@ services:
                                      # (observed 2026-10-24; older docs say accelControlDcp0)
     cap_add:
       - sys_nice
+      # h739: hlthunk long-term write-pins host memory (FOLL_WRITE|FOLL_LONGTERM)
+      # and those pins are charged to RLIMIT_MEMLOCK unless CAP_IPC_LOCK is held.
+      # The default container has memlock 8 MiB (measured 2026-11-22), so any
+      # host-resident operand > 8 MiB fails to map -- the 27B's 510 MiB weight
+      # buffer is the first casualty. Without this, every host-operand path is
+      # broken for a reason that looks like an alignment/page-type failure.
+      - IPC_LOCK
     environment:
       EXEC_MOUNT_POINT: /mnt/build_gaudi
       LD_LIBRARY_PATH: /mnt/build_gaudi:/usr/local/lib
