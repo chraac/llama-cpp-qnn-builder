@@ -37,8 +37,14 @@ mkdir -p "$OUT" || exit 1
 echo "h738 rev=$REV out=$OUT"
 
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI'
-OPS='MUL_MAT'
-PARAMS='type_a=q4_0,type_b=f32,m=2880,n=32,k=2880'   # small Q4_0 weight x f32
+OPS="${H738_OPS:-MUL_MAT}"
+PARAMS="${H738_PARAMS-type_a=q4_0,type_b=f32,m=2880,n=32,k=2880}"  # H738_PARAMS= (empty) is honoured   # small Q4_0 weight x f32
+# Arm overrides (h738 diagnosis, b146c834d): the Q4_0 arm aborts at the repack
+# read-back copy (copy_d2h) BEFORE any dispatch, so it reaches only `operands`.
+# A non-quantized op dispatches despite the failing set_tensor copies and so
+# reaches elf/lut/mailbox/one:
+#   H738_OPS=ADD H738_PARAMS='' ./h738_smoke.sh on
+# (scratch and repack stay unreachable until the h2d/d2h copy path retires).
 SITES='operands scratch repack elf lut mailbox one'
 
 check_sites() { # $1=log  $2=require(1 seam-ON)/forbid(0 seam-OFF)
@@ -61,6 +67,10 @@ check_sites() { # $1=log  $2=require(1 seam-ON)/forbid(0 seam-OFF)
     return $bad
 }
 
+ARM="${1:-both}"   # on | off | both. One arm per container: a seam-ON process
+                   # exits with the device in scal debug mode and the NEXT open
+                   # in the same container can fail (fd=-1 -> MOCK).
+
 run_arm() { # $1=name  $2=seam value  $3=require(1/0)
     local name="$1" seam="$2" require="$3"
     local log="$OUT/h738_${name}.${REV}.log"
@@ -82,10 +92,16 @@ run_arm() { # $1=name  $2=seam value  $3=require(1/0)
     return 0
 }
 
-run_arm on  1 1; rc_on=$?
-[ "$rc_on" -eq 2 ] && { echo "h738: seam-ON fault/mock -- stop"; exit 2; }
-run_arm off 0 0; rc_off=$?
-[ "$rc_off" -eq 2 ] && { echo "h738: seam-OFF fault/mock -- stop"; exit 2; }
+rc_on=0; rc_off=0
+# The control FIRST: a seam-ON process can wedge the device for the next open.
+if [ "$ARM" = both ] || [ "$ARM" = off ]; then
+    run_arm off 0 0; rc_off=$?
+    [ "$rc_off" -eq 2 ] && { echo "h738: seam-OFF fault/mock -- stop"; exit 2; }
+fi
+if [ "$ARM" = both ] || [ "$ARM" = on ]; then
+    run_arm on  1 1; rc_on=$?
+    [ "$rc_on" -eq 2 ] && { echo "h738: seam-ON fault/mock -- stop"; exit 2; }
+fi
 
 # The named artifact: one transcript with both arms (each arm keeps its own
 # log too, for attestation).
@@ -96,7 +112,16 @@ COMBINED="$OUT/h738_smoke.${REV}.log"
 } >"$COMBINED"
 echo "combined log: $COMBINED"
 
-echo "== h738 verdict: seam-ON=$rc_on seam-OFF=$rc_off (0=ok) =="
+echo "== h738 verdict (arm=$ARM): seam-ON=$rc_on seam-OFF=$rc_off (0=ok) =="
+if [ "$ARM" != both ]; then
+    if [ "$ARM" = off ] && [ "$rc_off" -eq 0 ]; then
+        echo "h738: arm $ARM OK in isolation (the other arm needs its own container)"
+        exit 0
+    fi
+    [ "$rc_on" -eq 0 ] && [ "$rc_off" -eq 0 ] && exit 0
+    echo "h738: arm $ARM did NOT pass -- see the named site"
+    exit 1
+fi
 if [ "$rc_on" -eq 0 ] && [ "$rc_off" -eq 0 ]; then
     echo "h738: MOVED -- all five site groups allocated from scal pools, OFF control inert"
     exit 0
