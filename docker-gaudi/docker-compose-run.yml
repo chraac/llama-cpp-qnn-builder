@@ -81,6 +81,11 @@ services:
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
       GGML_GAUDI_MME_CG: ${GGML_GAUDI_MME_CG:-}
+      # h772: the claim's launch transport. Unset/empty/"0" = our registered ccb
+      # ring, byte-identical; ON = the SAME program on scal's compute0 stream via
+      # scal_stream_submit (the h627 carrier route). NOT GGML_GAUDI_MME_STREAM,
+      # which is the integer ccb-ring stream-id selector.
+      GGML_GAUDI_MME_STREAM_SUBMIT: ${GGML_GAUDI_MME_STREAM_SUBMIT:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
@@ -447,6 +452,11 @@ services:
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
       GGML_GAUDI_MME_CG: ${GGML_GAUDI_MME_CG:-}
+      # h772: the claim's launch transport. Unset/empty/"0" = our registered ccb
+      # ring, byte-identical; ON = the SAME program on scal's compute0 stream via
+      # scal_stream_submit (the h627 carrier route). NOT GGML_GAUDI_MME_STREAM,
+      # which is the integer ccb-ring stream-id selector.
+      GGML_GAUDI_MME_STREAM_SUBMIT: ${GGML_GAUDI_MME_STREAM_SUBMIT:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
