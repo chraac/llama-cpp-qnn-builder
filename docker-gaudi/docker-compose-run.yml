@@ -86,6 +86,13 @@ services:
       # scal_stream_submit (the h627 carrier route). NOT GGML_GAUDI_MME_STREAM,
       # which is the integer ccb-ring stream-id selector.
       GGML_GAUDI_MME_STREAM_SUBMIT: ${GGML_GAUDI_MME_STREAM_SUBMIT:-}
+      # h781: the carrier-parity rung's three single-variable knobs (the sibling
+      # rung `mme_claim_parity`). One value change per arm; unset = the carrier's
+      # value. Forwarded so --env reaches the container (an unlisted knob is
+      # dropped).
+      GAUDI_H781_CB: ${GAUDI_H781_CB:-}
+      GAUDI_H781_A: ${GAUDI_H781_A:-}
+      GAUDI_H781_OPS: ${GAUDI_H781_OPS:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
@@ -457,6 +464,13 @@ services:
       # scal_stream_submit (the h627 carrier route). NOT GGML_GAUDI_MME_STREAM,
       # which is the integer ccb-ring stream-id selector.
       GGML_GAUDI_MME_STREAM_SUBMIT: ${GGML_GAUDI_MME_STREAM_SUBMIT:-}
+      # h781: the carrier-parity rung's three single-variable knobs (the sibling
+      # rung `mme_claim_parity`). One value change per arm; unset = the carrier's
+      # value. Forwarded so --env reaches the container (an unlisted knob is
+      # dropped).
+      GAUDI_H781_CB: ${GAUDI_H781_CB:-}
+      GAUDI_H781_A: ${GAUDI_H781_A:-}
+      GAUDI_H781_OPS: ${GAUDI_H781_OPS:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}

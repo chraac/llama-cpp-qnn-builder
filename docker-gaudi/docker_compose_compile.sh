@@ -187,13 +187,20 @@ set +e
 popd
 
 if [ $_run_backend_tests -eq 1 ]; then
-    bash "$_script_dir/docker_compose_run_test.sh" -b CPU
+    # h785: the test run's status is the script's status — a red gaudi suite
+    # must fail the build instead of printing "All succeeded" over it. The
+    # in-container loop already exits 1 on a red gtest and run_test.sh already
+    # propagates it; this outer wrapper used to throw that status away.
+    bash "$_script_dir/docker_compose_run_test.sh" -b CPU || exit 1
 fi
 
 _run_test_end=$(date +%s)
 
 _total_build_time=$((($_build_end - $_start_time)))
-_total_test_time=$((($_run_test_end - $_build_end)))
 echo "Total build time: $(($_total_build_time / 60)) min $(($_total_build_time % 60)) sec"
-echo "Total test time: $(($_total_test_time / 60)) min $(($_total_test_time % 60)) sec"
+# a test that did not run has no test time
+if [ $_run_backend_tests -eq 1 ]; then
+    _total_test_time=$((($_run_test_end - $_build_end)))
+    echo "Total test time: $(($_total_test_time / 60)) min $(($_total_test_time % 60)) sec"
+fi
 echo "All succeeded, build: ${_build_type}, gaudi: $_enable_ggml_gaudi, revision: $_repo_git_hash"
