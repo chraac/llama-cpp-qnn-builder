@@ -260,6 +260,12 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
+      # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
+      # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
+      # scal_init has run. Behaviour-neutral while unset (the OFF path is the
+      # untouched legacy CS).
+      GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
@@ -341,6 +347,12 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
+      # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
+      # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
+      # scal_init has run. Behaviour-neutral while unset (the OFF path is the
+      # untouched legacy CS).
+      GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
