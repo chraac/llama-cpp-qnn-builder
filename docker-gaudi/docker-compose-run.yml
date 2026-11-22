@@ -62,6 +62,10 @@ services:
       # control. Unset/empty = OFF, so the shipped path is byte-identical.
       GGML_GAUDI_MME_MUL_MAT: ${GGML_GAUDI_MME_MUL_MAT:-}
       GGML_GAUDI_MME_ENG1: ${GGML_GAUDI_MME_ENG1:-}
+      # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
+      # default, descriptor + program bytes unchanged); the literal "bf16"
+      # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
+      GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
@@ -378,6 +382,10 @@ services:
       # control. Unset/empty = OFF, so the shipped path is byte-identical.
       GGML_GAUDI_MME_MUL_MAT: ${GGML_GAUDI_MME_MUL_MAT:-}
       GGML_GAUDI_MME_ENG1: ${GGML_GAUDI_MME_ENG1:-}
+      # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
+      # default, descriptor + program bytes unchanged); the literal "bf16"
+      # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
+      GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
       # h607 arm B: the delivery transport (sched = gaudi_sched_arc_dispatch_ecb).
       # Unset/empty keeps the scal-ring path; opt-in only.
       GGML_GAUDI_MME_TRANSPORT: ${GGML_GAUDI_MME_TRANSPORT:-}
