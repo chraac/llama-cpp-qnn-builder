@@ -270,6 +270,7 @@ services:
       GGML_GAUDI_BATCH_SYNC: ${GGML_GAUDI_BATCH_SYNC:-}
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
+      GGML_GAUDI_BATCH_WAIT: ${GGML_GAUDI_BATCH_WAIT:-}
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
       GGML_GAUDI_CS_TIMEOUT_US: ${GGML_GAUDI_CS_TIMEOUT_US:-}
       # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
@@ -698,6 +699,9 @@ services:
       GGML_GAUDI_CS_TIMEOUT_S: ${GGML_GAUDI_CS_TIMEOUT_S:-}
       # ... which is why the batch pass wait has its own budget (default 60 s)
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
+      # wait the pass on the published words (=words) instead of the CS: the
+      # words are the only completion a scal_init pass witnesses (h667)
+      GGML_GAUDI_BATCH_WAIT: ${GGML_GAUDI_BATCH_WAIT:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
       # S13-B: durable, content-addressed CB arena (default on); =0 restores

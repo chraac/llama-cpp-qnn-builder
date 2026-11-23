@@ -155,7 +155,6 @@ GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob
 # drive the h667 word-wait A/B -- a test-controlled contract, never set from
 # the host, so it is card/probe-only, not forwarded. A `setenv` still counts as
 # the probe touching the knob (probe_registry_check's staleness rule).
-GGML_GAUDI_BATCH_WAIT | launcher reads it (completion wait mode); the bringup test SETS it (h667 arms: ""=legacy CS, "words"=published-word wait) -- test-controlled, not a host-forwarded knob
 GGML_GAUDI_BATCH_WAIT_TRACE | launcher reads it (per-word trace); the bringup test SETS it ("1") for the h667 word trace -- test-controlled, not a host-forwarded knob
 GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
