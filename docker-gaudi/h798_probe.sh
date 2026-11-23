@@ -35,7 +35,7 @@ FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW
 CLAIM_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
             GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=words )
 
-arm_env() { # $1=d|h -> echoes the one GAUDI_LIST_AREA value (empty assignment for d)
+arm_env() { # $1=d|h -> echoes the one GGML_GAUDI_LIST_AREA value (empty assignment for d)
     case "$1" in
         d) echo "GGML_GAUDI_LIST_AREA=" ;;
         h) echo "GGML_GAUDI_LIST_AREA=host_shared" ;;
