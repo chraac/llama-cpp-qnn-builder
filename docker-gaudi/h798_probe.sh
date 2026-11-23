@@ -35,24 +35,26 @@ FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW
 CLAIM_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
             GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=words )
 
-arm_env() { # $1=d|h|c -> echoes the one knob (empty assignment for d)
+arm_env() { # $1=d|h|c|e -> echoes the knobs (empty assignment for d)
     case "$1" in
         d) echo "GGML_GAUDI_LIST_AREA=" ;;                          # control: list+ring on host map (0xa0..)
         h) echo "GGML_GAUDI_LIST_AREA=host_shared" ;;               # h798: list only -> region 9 (ring still 0xa0)
         c) echo "GGML_GAUDI_CCB_AREA=host_shared" ;;                # h799: ring+list -> region 9
+        e) echo "GGML_GAUDI_CCB_AREA=host_shared GGML_GAUDI_MME_SHAPE=e1" ;;  # h799: ring+list r9 AND carrier's exact 80-B E1 program
+        t) echo "GGML_GAUDI_MME_STREAM_SUBMIT=1 GGML_GAUDI_MME_CG=1 GGML_GAUDI_MME_SHAPE=e1" ;;  # transport: identical e1 program on compute0's scal stream
         *)  return 1 ;;
     esac
 }
 
 run_arm() {
     local arm="$1" log="$OUT/h798_${1}.${REV}.log"
-    local knob; knob="$(arm_env "$arm")" || { echo "usage: $0 d|h|c" >&2; exit 1; }
+    local knob; knob="$(arm_env "$arm")" || { echo "usage: $0 d|h|c|e" >&2; exit 1; }
     {
         echo "=== h798 $arm @ rev=$REV $(date -u +%FT%TZ) ==="
         echo "binary: $BIN (claim: MME_MUL_MAT=1 SCAL_OPERANDS=1 SCAL_COPY=1 STAGING_CG=1 BATCH_WAIT=words)"
         echo "arm knob: ${knob:-GGML_GAUDI_LIST_AREA=}"
     } >"$log" 2>&1
-    local out rc; out=$(env "${CLAIM_ENV[@]}" "$knob" "$BIN" 2>&1); rc=$?
+    local out rc; out=$(env "${CLAIM_ENV[@]}" $knob "$BIN" 2>&1); rc=$?
     printf '%s\n' "$out" >>"$log"
 
     local ecb_line sob_line stall_line credit_line acq
@@ -87,6 +89,6 @@ run_arm() {
 }
 
 case "${1:-}" in
-    d|h|c) run_arm "$1"; exit $? ;;
+    d|h|c|e|t) run_arm "$1"; exit $? ;;
     *) echo "usage: $0 d|h|c" >&2; exit 1;;
 esac
