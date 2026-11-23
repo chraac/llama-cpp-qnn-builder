@@ -91,13 +91,19 @@ fi
 AXES=$(grep -cE '^\[MULMAT (AXIS_N|AXIS_K)\] PASS\(0/0\)' "$LOG" 2>/dev/null || true)
 STILL=$(grep -cE 'still in use.*\[[0-9]+ active CS\]' "$KLOG" 2>/dev/null || true)
 RESET=$(grep -c 'Going to reset device' "$KLOG" 2>/dev/null || true)
-LIVE=$(grep -E '^\[h838-livecs\]' "$LOG" 2>/dev/null | grep -cE '[1-9][0-9]* LIVE' || true)
+ENGAGED=$(grep -cE 'mme-mulmat seam ENGAGED' "$LOG" 2>/dev/null || true)
+RETIRED=$(grep -cE 'mme-mulmat seam RETIRED' "$LOG" 2>/dev/null || true)
+# h854 fix: the binary prints [cs-live], not [h838-livecs]. The acceptance reads the
+# LAST session-dtor line (the close-time set), not a whole-log count.
+LIVE_ANY=$(grep -E '^\[cs-live\]' "$LOG" 2>/dev/null | grep -cE '[1-9][0-9]* LIVE' || true)
+LIVE_CLOSE=$(grep -E '^\[cs-live\] fd [0-9]+ session-dtor:' "$LOG" 2>/dev/null | tail -1 | sed -nE 's/.* ([0-9]+) recorded, ([0-9]+) LIVE.*/\2/p')
+[ -n "$LIVE_CLOSE" ] || LIVE_CLOSE=-1
 
 {
     echo "---- h842 byte page (rev=$REV mode=$MODE) ----"
-    echo "run: rc=$rc wall=$((t1-t0))s axes_PASS0_0=$AXES kernel_still_in_use=$STILL kernel_reset=$RESET livecs_LIVE=$LIVE"
+    echo "run: rc=$rc wall=$((t1-t0))s axes_PASS0_0=$AXES kernel_still_in_use=$STILL kernel_reset=$RESET livecs_any=$LIVE_ANY livecs_close=$LIVE_CLOSE engaged=$ENGAGED retired=$RETIRED"
     echo "CS seq / qids (backend, GGML_GAUDI_CS_TRACE):"
-    grep -E '^\[h838-livecs\]   seq ' "$LOG" 2>/dev/null | tail -8 | sed 's/^/    /'
+    grep -E '^\[cs-live\]   seq ' "$LOG" 2>/dev/null | tail -8 | sed 's/^/    /'
     echo "CB address / qid (backend, GGML_GAUDI_CS_TRACE):"
     grep -E '^\[cs-trace\] submit' "$LOG" 2>/dev/null | tail -8 | sed 's/^/    /'
     echo "KMD active-CS witness (journalctl -k):"
@@ -111,13 +117,17 @@ LIVE=$(grep -E '^\[h838-livecs\]' "$LOG" 2>/dev/null | grep -cE '[1-9][0-9]* LIV
 
 verdict=FAIL
 if [ "$MODE" = wall ]; then
-    # reproduction: the completed pass AND the phantom BOTH present.
-    if [ "$rc" -eq 0 ] && [ "$AXES" -ge 2 ] && [ "$STILL" -ge 1 ] && [ "$RESET" -ge 1 ]; then
+    # reproduction: the completed pass AND the phantom BOTH present, and the MME
+    # actually ran (a TPC/CPU fallback also prints PASS(0/0)).
+    if [ "$rc" -eq 0 ] && [ "$AXES" -ge 2 ] && [ "$STILL" -ge 1 ] && [ "$RESET" -ge 1 ] \
+       && [ "$ENGAGED" -ge 1 ] && [ "$RETIRED" -ge 1 ]; then
         verdict=PASS
     fi
 else
-    # acceptance: the completed pass, NO phantom, NO reset (this is the fix).
-    if [ "$rc" -eq 0 ] && [ "$AXES" -ge 2 ] && [ "$STILL" -eq 0 ] && [ "$RESET" -eq 0 ] && [ "$LIVE" -eq 0 ]; then
+    # acceptance: the completed pass, the MME actually ran, NO phantom, NO reset.
+    # LIVE_CLOSE is the LAST session-dtor LIVE count (0 = clean), -1 = no dtor line.
+    if [ "$rc" -eq 0 ] && [ "$AXES" -ge 2 ] && [ "$STILL" -eq 0 ] && [ "$RESET" -eq 0 ] \
+       && [ "$LIVE_CLOSE" = "0" ] && [ "$ENGAGED" -ge 1 ] && [ "$RETIRED" -ge 1 ]; then
         verdict=PASS
     fi
 fi
