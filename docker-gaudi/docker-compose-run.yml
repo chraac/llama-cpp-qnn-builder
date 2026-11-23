@@ -272,6 +272,11 @@ services:
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
       GGML_GAUDI_CS_TIMEOUT_US: ${GGML_GAUDI_CS_TIMEOUT_US:-}
+      # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
+      # the driver's 30 s default). Passed via hlthunk_command_submission_timeout
+      # so a batch pass on the scal-owned engine CQ survives its host reference.
+      # This is NOT a wait budget (those are _CS_TIMEOUT_US/_BATCH_TIMEOUT_US).
+      GGML_GAUDI_CS_TIMEOUT_S: ${GGML_GAUDI_CS_TIMEOUT_S:-}
       GGML_GAUDI_CS_TRACE: ${GGML_GAUDI_CS_TRACE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
       GGML_GAUDI_DUMP_GEMV: ${GGML_GAUDI_DUMP_GEMV:-}
@@ -686,6 +691,11 @@ services:
       # CS wait timeout (default 5 s). A max-size batch pass can legitimately
       # run longer than that; expiring it used to reset the card (h11 item 0).
       GGML_GAUDI_CS_TIMEOUT_US: ${GGML_GAUDI_CS_TIMEOUT_US:-}
+      # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
+      # the driver's 30 s default). Passed via hlthunk_command_submission_timeout
+      # so a batch pass on the scal-owned engine CQ survives its host reference.
+      # This is NOT a wait budget (those are _CS_TIMEOUT_US/_BATCH_TIMEOUT_US).
+      GGML_GAUDI_CS_TIMEOUT_S: ${GGML_GAUDI_CS_TIMEOUT_S:-}
       # ... which is why the batch pass wait has its own budget (default 60 s)
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
