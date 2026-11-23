@@ -51,6 +51,7 @@ run_nine() {
     } >"$log" 2>&1
     local out rc
     out=$(env GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_STAGING_CG=1 \
+              GGML_GAUDI_STAGING_QID="${GGML_GAUDI_STAGING_QID:-}" \
               GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_BATCH=1 \
               "$BIN" test -o ADD -p '' -b GAUDI0 2>&1); rc=$?
     printf '%s\n' "$out" >>"$log"
