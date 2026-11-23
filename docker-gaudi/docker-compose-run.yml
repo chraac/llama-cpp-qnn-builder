@@ -328,6 +328,11 @@ services:
       # a timeout does NOT fail the upload. OFF (unset/empty/exactly "0") adds
       # no ioctl and no print -- byte-identical.
       GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
+      # h855: after scal_init, restore the QMAN completion-routing registers the
+      # KMD set and scal's resetQMANs overwrote (cq_cfg0[*]/arc_cq_cfg0/
+      # cp_ext_switch + the CP_MSG_BASE0/1 bases) as a WReg32 CB on each qid at
+      # its first submit. OFF (unset/empty/exactly "0") = byte-identical.
+      GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
       # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
       # submit's CS flags so the KMD watchdog logs the timeout without resetting.
       # OFF (unset/empty/exactly "0") = byte-identical submit.
@@ -448,6 +453,9 @@ services:
       # h848: with STAGING_CG on, ALSO wait the copy CS and print its driver
       # status; a timeout does NOT fail the upload. OFF is byte-identical.
       GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
+      # h855: restore the scal-overwritten QMAN completion-routing registers as a
+      # WReg32 CB per qid; OFF (unset/empty/exactly "0") = byte-identical.
+      GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
       # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
       # submit; OFF (unset/empty/exactly "0") = byte-identical submit.
       GGML_GAUDI_GROUP_SKIP_RESET: ${GGML_GAUDI_GROUP_SKIP_RESET:-}
