@@ -267,6 +267,8 @@ services:
       GGML_GAUDI_BATCH_PUB: ${GGML_GAUDI_BATCH_PUB:-}
       GGML_GAUDI_BATCH_PUB_CHUNK: ${GGML_GAUDI_BATCH_PUB_CHUNK:-}
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}
+      # h850: per-pass mailbox word ring under IMG_ARENA (default off)
+      GGML_GAUDI_BATCH_RING_WORDS: ${GGML_GAUDI_BATCH_RING_WORDS:-}
       GGML_GAUDI_BATCH_SYNC: ${GGML_GAUDI_BATCH_SYNC:-}
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
@@ -716,6 +718,8 @@ services:
       GGML_GAUDI_BATCH_TRACE: ${GGML_GAUDI_BATCH_TRACE:-}
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_RING: ${GGML_GAUDI_BATCH_RING:-}
+      # h850: per-pass mailbox word ring under IMG_ARENA (default off)
+      GGML_GAUDI_BATCH_RING_WORDS: ${GGML_GAUDI_BATCH_RING_WORDS:-}
       # pass chunk cap (default 256; the driver rejects > 512)
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
       # CS wait timeout (default 5 s). A max-size batch pass can legitimately
