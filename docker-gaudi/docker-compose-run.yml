@@ -328,6 +328,14 @@ services:
       # a timeout does NOT fail the upload. OFF (unset/empty/exactly "0") adds
       # no ioctl and no print -- byte-identical.
       GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
+      # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
+      # submit's CS flags so the KMD watchdog logs the timeout without resetting.
+      # OFF (unset/empty/exactly "0") = byte-identical submit.
+      GGML_GAUDI_GROUP_SKIP_RESET: ${GGML_GAUDI_GROUP_SKIP_RESET:-}
+      # h856: h840's scoped claim drain. MISSING here was the x853 failure -- the
+      # probe set it in-container, so a compose-launched run silently reverted to
+      # the full drain. Forwarded (env-unset = OFF, the shipped default).
+      GGML_GAUDI_CLAIM_SCOPED_DRAIN: ${GGML_GAUDI_CLAIM_SCOPED_DRAIN:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
@@ -440,6 +448,11 @@ services:
       # h848: with STAGING_CG on, ALSO wait the copy CS and print its driver
       # status; a timeout does NOT fail the upload. OFF is byte-identical.
       GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
+      # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
+      # submit; OFF (unset/empty/exactly "0") = byte-identical submit.
+      GGML_GAUDI_GROUP_SKIP_RESET: ${GGML_GAUDI_GROUP_SKIP_RESET:-}
+      # h856: h840's scoped claim drain (env-unset = OFF, the shipped default).
+      GGML_GAUDI_CLAIM_SCOPED_DRAIN: ${GGML_GAUDI_CLAIM_SCOPED_DRAIN:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
