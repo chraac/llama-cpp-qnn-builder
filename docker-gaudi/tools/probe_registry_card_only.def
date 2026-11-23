@@ -35,6 +35,7 @@ GAUDI_BMON_RUNS | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-o
 GAUDI_BMON_WIN | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
 GAUDI_BMON_WINCAP | bmon_probe: HL_DEBUG_OP_BMON window/register selection; read-only register diagnostic, run ad hoc (no counter readback on 1.24.x)
 GAUDI_CHAIN_ARM | mme_chain rung (h572): control/stale arm selector for the TPC-fill -> MME two-CS visibility control; ad-hoc card diagnostic, set in-container
+GGML_GAUDI_CLAIM_SCOPED_DRAIN | h840 mid-graph drain arm: 1 = the MME claim's drain_claim_cast() waits only its own cast op's published words (flush + scoped word wait); 0/default = the shipped full synchronize(); ad-hoc card diagnostic, set in the in-container probe command line
 GAUDI_CPY_C | copy_ab rung: synthetic conv-copy A/B channel count; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_ITERS | copy_ab rung: synthetic conv-copy A/B timed iterations; ad-hoc card diagnostic, set in-container
 GAUDI_CPY_S | copy_ab rung: synthetic conv-copy A/B sequence count; ad-hoc card diagnostic, set in-container
