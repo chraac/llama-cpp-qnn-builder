@@ -323,6 +323,11 @@ services:
       # in-band signal word polled over scal's PDMA; the OFF path is the
       # byte-for-byte legacy CS. Needs SCAL_OPERANDS + SCAL_COPY on.
       GGML_GAUDI_STAGING_CG: ${GGML_GAUDI_STAGING_CG:-}
+      # h848: with STAGING_CG on, ALSO wait the copy CS (the submit seq) and
+      # print `[gaudi-h848-copycs] copycs seq=.. status=..`. A measurement knob;
+      # a timeout does NOT fail the upload. OFF (unset/empty/exactly "0") adds
+      # no ioctl and no print -- byte-identical.
+      GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
       GGML_GAUDI_LUT_PARTIAL: ${GGML_GAUDI_LUT_PARTIAL:-}
       GGML_GAUDI_LUT_REPLICATE: ${GGML_GAUDI_LUT_REPLICATE:-}
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
@@ -432,6 +437,9 @@ services:
       # in-band signal word polled over scal's PDMA; the OFF path is the
       # byte-for-byte legacy CS. Needs SCAL_OPERANDS + SCAL_COPY on.
       GGML_GAUDI_STAGING_CG: ${GGML_GAUDI_STAGING_CG:-}
+      # h848: with STAGING_CG on, ALSO wait the copy CS and print its driver
+      # status; a timeout does NOT fail the upload. OFF is byte-identical.
+      GGML_GAUDI_STAGING_CG_WAIT: ${GGML_GAUDI_STAGING_CG_WAIT:-}
       GGML_GAUDI_FAKE: ${GGML_GAUDI_FAKE:-}
       GGML_GAUDI_STUB_COMPUTE: ${GGML_GAUDI_STUB_COMPUTE:-}
       GGML_GAUDI_DUMP_DESC: ${GGML_GAUDI_DUMP_DESC:-}
