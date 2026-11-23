@@ -295,6 +295,10 @@ services:
       # so it needs GGML_GAUDI_SCAL_OPERANDS on for scal_init. The ring stays
       # hlthunk-mapped. Forwarded so --env reaches the container.
       GGML_GAUDI_LIST_AREA: ${GGML_GAUDI_LIST_AREA:-}
+      # h799: move the WHOLE ring+list host buffer into scal host_shared (region
+      # 9) so the FW DMAs the launch program from a readable region. OFF unless
+      # exactly "host_shared". Forwarded so --env reaches the container.
+      GGML_GAUDI_CCB_AREA: ${GGML_GAUDI_CCB_AREA:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
@@ -394,6 +398,10 @@ services:
       # so it needs GGML_GAUDI_SCAL_OPERANDS on for scal_init. The ring stays
       # hlthunk-mapped. Forwarded so --env reaches the container.
       GGML_GAUDI_LIST_AREA: ${GGML_GAUDI_LIST_AREA:-}
+      # h799: move the WHOLE ring+list host buffer into scal host_shared (region
+      # 9) so the FW DMAs the launch program from a readable region. OFF unless
+      # exactly "host_shared". Forwarded so --env reaches the container.
+      GGML_GAUDI_CCB_AREA: ${GGML_GAUDI_CCB_AREA:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
