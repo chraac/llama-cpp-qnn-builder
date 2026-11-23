@@ -42,6 +42,7 @@ arm_env() { # $1=d|h|c|e -> echoes the knobs (empty assignment for d)
         c) echo "GGML_GAUDI_CCB_AREA=host_shared" ;;                # h799: ring+list -> region 9
         e) echo "GGML_GAUDI_CCB_AREA=host_shared GGML_GAUDI_MME_SHAPE=e1" ;;  # h799: ring+list r9 AND carrier's exact 80-B E1 program
         t) echo "GGML_GAUDI_MME_STREAM_SUBMIT=1 GGML_GAUDI_MME_CG=1 GGML_GAUDI_MME_SHAPE=e1" ;;  # transport: identical e1 program on compute0's scal stream
+        u) echo "GGML_GAUDI_MME_STREAM_SUBMIT=1 GGML_GAUDI_MME_SHAPE=e1" ;;  # h808: compute0 transport with the SOB witness (MME_CG off)
         *)  return 1 ;;
     esac
 }
@@ -89,6 +90,6 @@ run_arm() {
 }
 
 case "${1:-}" in
-    d|h|c|e|t) run_arm "$1"; exit $? ;;
+    d|h|c|e|t|u) run_arm "$1"; exit $? ;;
     *) echo "usage: $0 d|h|c" >&2; exit 1;;
 esac
