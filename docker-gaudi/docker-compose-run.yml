@@ -289,6 +289,12 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h798: the claim's ECB-list area aperture. Unset/empty (or anything but
+      # exactly "host_shared") = the hlthunk host map at core 0xa0010000,
+      # byte-identical; "host_shared" = a scal `host_shared` buffer (region 9),
+      # so it needs GGML_GAUDI_SCAL_OPERANDS on for scal_init. The ring stays
+      # hlthunk-mapped. Forwarded so --env reaches the container.
+      GGML_GAUDI_LIST_AREA: ${GGML_GAUDI_LIST_AREA:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
@@ -382,6 +388,12 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h798: the claim's ECB-list area aperture. Unset/empty (or anything but
+      # exactly "host_shared") = the hlthunk host map at core 0xa0010000,
+      # byte-identical; "host_shared" = a scal `host_shared` buffer (region 9),
+      # so it needs GGML_GAUDI_SCAL_OPERANDS on for scal_init. The ring stays
+      # hlthunk-mapped. Forwarded so --env reaches the container.
+      GGML_GAUDI_LIST_AREA: ${GGML_GAUDI_LIST_AREA:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
