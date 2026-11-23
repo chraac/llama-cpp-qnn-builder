@@ -77,7 +77,7 @@ run_arm() {
         echo "carrier: SCAL_CFG_OVERRIDE_PATH=$PATCH GAUDI_MCARR_IMAGE=$IMAGE OPONE=1 RINGPLACE=1 FWPRINT=0 H649_OPS=global"
         echo "arm knob: $knobs"
     } >"$log" 2>&1
-    local out rc; out=$(env "${CARRIER_ENV[@]}" $knobs "$BIN" mme_claim_parity 2>&1); rc=$?
+    local out rc; out=$(env "${CARRIER_ENV[@]}" GGML_GAUDI_SCAL_COPY="${GGML_GAUDI_SCAL_COPY:-}" $knobs "$BIN" mme_claim_parity 2>&1); rc=$?
     printf '%s\n' "$out" >>"$log"
 
     local res arm_line credit nmse cov seeded pool

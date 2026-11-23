@@ -302,6 +302,9 @@ services:
       # h801: submit the per-shape staging on this qid (0/unset => copy_qid()).
       # A separate PDMA qid carries its own CQ, lifting the 8-staging ceiling.
       GGML_GAUDI_STAGING_QID: ${GGML_GAUDI_STAGING_QID:-}
+      # h817: the MME static descriptor's word0 command nibble (unset => 4, the
+      # claim's default; sfg/5 => 5 = ECB_CMD_SFG, every card-proven carrier).
+      GGML_GAUDI_MME_STATIC_OPCODE: ${GGML_GAUDI_MME_STATIC_OPCODE:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
@@ -408,6 +411,9 @@ services:
       # h801: submit the per-shape staging on this qid (0/unset => copy_qid()).
       # A separate PDMA qid carries its own CQ, lifting the 8-staging ceiling.
       GGML_GAUDI_STAGING_QID: ${GGML_GAUDI_STAGING_QID:-}
+      # h817: the MME static descriptor's word0 command nibble (unset => 4, the
+      # claim's default; sfg/5 => 5 = ECB_CMD_SFG, every card-proven carrier).
+      GGML_GAUDI_MME_STATIC_OPCODE: ${GGML_GAUDI_MME_STATIC_OPCODE:-}
       # h746: the scal PDMA copy transport (OFF when unset/empty/exactly "0";
       # ON for any other non-empty value). Routes copy_h2d/copy_d2h onto scal's
       # compute0/pdma_rx0 streams + completion groups; needs SCAL_OPERANDS on so
