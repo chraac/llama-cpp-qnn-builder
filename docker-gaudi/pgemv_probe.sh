@@ -303,6 +303,34 @@ arm_cell() { # $1 mode, $2 parts, $3 model, $4 cell, $5 nkvo
     esac
 }
 
+# The host/device split of the token, from the CSV profiler of a PROFILING build
+# (run with --build-dir ../build_gaudi_h601 or another -DGGML_GAUDI_PROFILING=on
+# tree). Parse with docker-gaudi/tools/token_profile.py.
+arm_prof27() { # $1 mode, $2 -n, $3 parts
+    local mode="$1"
+    local n="${2:-32}"
+    local parts="${3:--}"
+    local csv rc
+    local log="$OUT/pgemv_prof27_$mode.p$parts.$QTAG.$REV.log"
+    lut_gate
+    if [ "$parts" != "-" ]; then
+        export GGML_GAUDI_DECODE_PARTS="$parts"
+    else
+        unset GGML_GAUDI_DECODE_PARTS
+    fi
+    csv="$OUT/pgemv_prof27_$mode.p$parts.$QTAG.$REV.csv"
+    rm -f "$csv"
+    GGML_GAUDI_PROFILE="$csv" run_as "$mode" \
+        ./llama-cli -m "$M27" -c 512 -p 0 -n "$n" -ngl 99 -nkvo -st --temp 0 > "$log" 2>&1
+    rc=$?
+    echo "  mode=$mode parts=$parts rc=$rc"
+    echo "  log=$log"
+    echo "  csv=$csv ($(wc -l < "$csv" 2>/dev/null || echo 0) rows)"
+    attest "$log" || return 1
+    fault_gate "$log" "$rc" || return 1
+    [ -s "$csv" ] || { echo "  !! no profile csv -- not a profiling build?" >&2; return 1; }
+}
+
 arm_b27() { # $1 mode, $2 = -n
     local mode="$1" n="${2:-64}"    local mode="$1" n="${2:-64}"
     local parts="${3:-}"
@@ -361,6 +389,7 @@ case "$arm" in
     stream)  arm_stream "$(printf '%s' "${2:-1,2,4,6,8,12,18,24}" | tr ',' ' ')" "${3:-14336}" "${4:-16384}" ;;
     b1b)     arm_b1b "${2:-64}" "${3:-12,8,6,4}" ;;
     cell)    arm_cell "${2:-default}" "${3:--}" "${4:-27b}" "${5:-tg64}" "${6:-1}" ;;
+    prof27)  arm_prof27 "${2:-default}" "${3:-32}" "${4:--}" ;;
     b27)    arm_b27 "${2:-default}" "${3:-64}" "${4:-}" ;;
     t27)    arm_t27 "${2:-default}" "${3:-24}" "${4:-}" ;;
     p27)    arm_p27 "${2:-default}" "${3:-8}" "${4:-}" ;;
