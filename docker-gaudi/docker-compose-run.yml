@@ -217,6 +217,7 @@ services:
       GGML_GAUDI_ORDER_VENDOR_ARM: ${GGML_GAUDI_ORDER_VENDOR_ARM:-}
       GGML_GAUDI_ORDER_WDUMP: ${GGML_GAUDI_ORDER_WDUMP:-}
       GGML_GAUDI_PUB_OP: ${GGML_GAUDI_PUB_OP:-}
+      GGML_GAUDI_PUBLISH_WITNESS: ${GGML_GAUDI_PUBLISH_WITNESS:-}
       # h247: the gaudi-bringup probe registry's body/selection knobs. Every
       # row is mirrored in gaudi-run and gaudi-device so --env reaches the
       # container whichever service runs; tools/probe_registry_check.py fails
@@ -335,6 +336,10 @@ services:
       # cp_ext_switch + the CP_MSG_BASE0/1 bases) as a WReg32 CB on each qid at
       # its first submit. OFF (unset/empty/exactly "0") = byte-identical.
       GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
+      # h858: put the message barrier (packet ctl bit 31, mb) on the copy CB's
+      # final packet — the vendor's every-packet mb=MB_TRUE shape. Tests whether
+      # an mb packet makes the copy CS report COMPLETED. OFF = byte-identical.
+      GGML_GAUDI_CB_MSG_BARRIER: ${GGML_GAUDI_CB_MSG_BARRIER:-}
       # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
       # submit's CS flags so the KMD watchdog logs the timeout without resetting.
       # OFF (unset/empty/exactly "0") = byte-identical submit.
@@ -458,6 +463,10 @@ services:
       # h855: restore the scal-overwritten QMAN completion-routing registers as a
       # WReg32 CB per qid; OFF (unset/empty/exactly "0") = byte-identical.
       GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
+      # h858: put the message barrier (packet ctl bit 31, mb) on the copy CB's
+      # final packet — the vendor's every-packet mb=MB_TRUE shape. Tests whether
+      # an mb packet makes the copy CS report COMPLETED. OFF = byte-identical.
+      GGML_GAUDI_CB_MSG_BARRIER: ${GGML_GAUDI_CB_MSG_BARRIER:-}
       # h849: OR HL_CS_FLAGS_SKIP_RESET_ON_TIMEOUT (0x400) into the batch GROUP
       # submit; OFF (unset/empty/exactly "0") = byte-identical submit.
       GGML_GAUDI_GROUP_SKIP_RESET: ${GGML_GAUDI_GROUP_SKIP_RESET:-}
@@ -957,6 +966,7 @@ services:
       GGML_GAUDI_ORDER_VENDOR_ARM: ${GGML_GAUDI_ORDER_VENDOR_ARM:-}
       GGML_GAUDI_ORDER_WDUMP: ${GGML_GAUDI_ORDER_WDUMP:-}
       GGML_GAUDI_PUB_OP: ${GGML_GAUDI_PUB_OP:-}
+      GGML_GAUDI_PUBLISH_WITNESS: ${GGML_GAUDI_PUBLISH_WITNESS:-}
       # HCK test-core runtime harness (sim binaries on silicon)
       TPC_RUNNER: ${TPC_RUNNER:-}
       # h247: the gaudi-bringup probe registry's body/selection knobs. Every
