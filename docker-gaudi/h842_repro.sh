@@ -24,6 +24,13 @@
 #
 # NOT RUN by h842 (card-free campaign). It is a record + an acceptance criterion.
 #
+# REPRO-GAP (still open): the acceptance cannot attribute a CS seq to its CB bytes
+# from ONE trace line. The dev prints emit `[cs-live]   seq N qids [...]` (seq,
+# no CB) and `[cs-trace] submit cb=0x... qid=...` (CB, no seq) on separate lines;
+# no single line carries both. The evidence block below therefore prints the two
+# grep sets ADJACENT for a manual join. When a dev print carrying seq AND cb lands,
+# collapse the two greps to one and gate on it.
+#
 # Usage: h842_repro.sh [--expect-wall|--expect-fixed] [budget_s]
 #   budget_s default 900 (a host-ref GEMM is tens of seconds per axis).
 # Env:
@@ -102,9 +109,12 @@ LIVE_CLOSE=$(grep -E '^\[cs-live\] fd [0-9]+ session-dtor:' "$LOG" 2>/dev/null |
 {
     echo "---- h842 byte page (rev=$REV mode=$MODE) ----"
     echo "run: rc=$rc wall=$((t1-t0))s axes_PASS0_0=$AXES kernel_still_in_use=$STILL kernel_reset=$RESET livecs_any=$LIVE_ANY livecs_close=$LIVE_CLOSE engaged=$ENGAGED retired=$RETIRED"
-    echo "CS seq / qids (backend, GGML_GAUDI_CS_TRACE):"
+    # seq<->CB join is a REPRO-GAP (header comment): no dev line carries both.
+    # Print the two self-labelled trace sets ADJACENT for a manual join:
+    #   [cs-live]   seq N ...   (seq + qids, no CB)
+    #   [cs-trace] submit cb=0x... (CB + qid, no seq)
+    echo "seq<->CB join: REPRO-GAP (two trace lines, printed adjacent; no single line carries both)"
     grep -E '^\[cs-live\]   seq ' "$LOG" 2>/dev/null | tail -8 | sed 's/^/    /'
-    echo "CB address / qid (backend, GGML_GAUDI_CS_TRACE):"
     grep -E '^\[cs-trace\] submit' "$LOG" 2>/dev/null | tail -8 | sed 's/^/    /'
     echo "KMD active-CS witness (journalctl -k):"
     grep -E 'still in use.*active CS|Killing CS' "$KLOG" 2>/dev/null | tail -4 | sed 's/^/    /'
