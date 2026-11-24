@@ -9,6 +9,10 @@
 #      The h589 trace (27B, 2026-11-20) shows 0 blk128 launches and 12,514 zp
 #      launch-trace lines. Every arm here runs twice: `default` (the container's
 #      own environment) and `unset` (env -u GGML_GAUDI_Q4_KERNEL).
+#   FIXED 2026-11-24 in docker-compose-run.yml: the row's default is now the
+#      blk128 name (`${VAR-default}`), so `default` IS blk128. To get the old
+#      body use the `zp` mode (GGML_GAUDI_Q4_KERNEL=ggml_gemv_q4_0_zp) or pass
+#      `--env GGML_GAUDI_Q4_KERNEL=` to run_device.sh (explicit empty = opt-out).
 #   2. What that costs end to end on the 27B (llama-bench, one load per call).
 #   3. The per-shape MUL_MAT population of a decode token, with n_tok per
 #      dispatch (GGML_GAUDI_OP_TRACE) and the kernel each one took.
@@ -22,7 +26,7 @@
 #   t1b   default|unset      1B Q4_0 trace, kernel census (whole log + last token)
 #   tbops default|unset      test-backend-ops MUL_MAT correctness + kernel census
 #   tbperf default|unset     test-backend-ops MUL_MAT perf (the q4_0 rows)
-#   b27   default|unset [N]  27B llama-bench -p 0 -n N (default 64) -r 3 -nkvo 1
+#   b27   <mode> [N [PARTS]] 27B llama-bench -p 0 -n N (default 64) -r 3 -nkvo 1
 #   t27   default|unset [N]  27B trace, -n N (default 24): kernel + n_tok census
 #   p27   default|unset [N]  27B per-op oracle (GGML_GAUDI_BATCH=0 + PERF_LOGGER)
 #
@@ -37,8 +41,20 @@ REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"
 mkdir -p "$OUT" || exit 1
 
+# Every log name carries the Q4_0 decode body the arm will run, so two arms of
+# an A/B can never share a file: `zp` exports the old body's name here (the
+# container default is blk128 since the compose fix), `unset` runs with the
+# variable removed, and any other mode runs the container's own value.
+QTAG=""
+case "${2:-}" in
+    zp)    export GGML_GAUDI_Q4_KERNEL=ggml_gemv_q4_0_zp ;;
+    unset) QTAG="q4k-unset" ;;
+esac
+[ -n "$QTAG" ] || QTAG="q4k-$(printf '%s' "${GGML_GAUDI_Q4_KERNEL-unset}" | sed 's/^ggml_gemv_q4_0_//')"
+
 M27=models/Qwen3.8-27B-q4.gguf
 MQ0=models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf
+MQ8=models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf
 
 FAULT_RE='repack: reading the weight back failed|upload failed|tpc_hbw_rresp_err|CS [0-9]+ not completed|no pass snapshot|submit_at: ioctl failed|staging_upload submit rejected|completion STALLED'
 
@@ -75,7 +91,8 @@ run_as() { # $1 = default|unset, rest = the command
     case "$mode" in
         default) "$@" ;;
         unset)   env -u GGML_GAUDI_Q4_KERNEL "$@" ;;
-        *) echo "  !! mode must be default|unset (got $mode)" >&2; return 2 ;;
+        zp)      "$@" ;;   # the old body, exported at the top (QTAG)
+        *) echo "  !! mode must be default|unset|zp (got $mode)" >&2; return 2 ;;
     esac
 }
 
@@ -110,7 +127,7 @@ arm_env() {
 
 arm_t1b() { # $1 mode
     local mode="$1"
-    local log="$OUT/pgemv_1b_$mode.$REV.log"
+    local log="$OUT/pgemv_1b_$mode.$QTAG.$REV.log"
     lut_gate
     GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_OP_TRACE=1 run_as "$mode" \
         ./llama-cli -m "$MQ0" -c 256 -p "The capital of France is" -n 48 --ignore-eos -ngl 99 --temp 0 -st -v > "$log" 2>&1
@@ -125,7 +142,7 @@ arm_t1b() { # $1 mode
 
 arm_tbops() { # $1 mode, $2 = test|perf
     local mode="$1" kind="$2"
-    local log="$OUT/pgemv_${kind}_$mode.$REV.log"
+    local log="$OUT/pgemv_${kind}_$mode.$QTAG.$REV.log"
     lut_gate
     if [ "$kind" = "perf" ]; then
         run_as "$mode" ./test-backend-ops perf -b GAUDI0 -o MUL_MAT > "$log" 2>&1
@@ -154,12 +171,12 @@ arm_tparts() { # $1 = default|unset|both
     case "$modes" in default|unset) modes="$modes " ;; both) modes="default unset " ;; *) echo "  !! mode must be default|unset|both" >&2; return 2 ;; esac
     local mode P k log row
     lut_gate
-    log="$OUT/pgemv_tparts.$REV.log"
+    log="$OUT/pgemv_tparts.$QTAG.$REV.log"
     : > "$log"
     # one full-output launch per mode, so the arm is attested and fault-gated
     local ctl
     for mode in $modes; do
-        ctl="$OUT/pgemv_tparts_ctl_$mode.$REV.log"
+        ctl="$OUT/pgemv_tparts_ctl_$mode.$QTAG.$REV.log"
         GGML_GAUDI_TPC_PARTS=12 run_as "$mode" ./test-backend-ops perf -b GAUDI0 -o MUL_MAT             -p "type_a=q4_0,type_b=f32,m=4096,n=1,k=14336," > "$ctl" 2>&1
         attest "$ctl" || return 1
         fault_gate "$ctl" 0 || return 1
@@ -187,10 +204,10 @@ arm_stream() { # $1 = parts list, $2 = K, $3 = N
     local K="${2:-14336}"
     local N="${3:-16384}"
     local P rc one
-    local log="$OUT/pgemv_stream.k$K.n$N.$REV.log"
+    local log="$OUT/pgemv_stream.k$K.n$N.$QTAG.$REV.log"
     : > "$log"
     for P in $parts_list; do
-        one="$OUT/pgemv_stream.k$K.n$N.p$P.$REV.log"
+        one="$OUT/pgemv_stream.k$K.n$N.p$P.$QTAG.$REV.log"
         GAUDI_STREAM_MODE=load GAUDI_STREAM_K="$K" GAUDI_STREAM_N="$N" GAUDI_STREAM_PARTS="$P" \
         GAUDI_STREAM_DCORE_MASK=0xF GAUDI_STREAM_RUNS=10 GAUDI_STREAM_WARMUP=3 \
             ./gaudi-bringup stream_probe > "$one" 2>&1
@@ -208,13 +225,13 @@ arm_stream() { # $1 = parts list, $2 = K, $3 = N
 arm_b1b() { # $1 = -n (64), $2 = parts list
     local n="${1:-64}"
     local mode P
-    local log="$OUT/pgemv_b1b.n$n.$REV.log"
+    local log="$OUT/pgemv_b1b.n$n.$QTAG.$REV.log"
     : > "$log"
     lut_gate
     for P in $(printf "%s" "${2:-12 8 6}" | tr ',' ' '); do
         for mode in default unset; do
             local one
-            one="$OUT/pgemv_b1b_$mode.n$n.p$P.$REV.log"
+            one="$OUT/pgemv_b1b_$mode.n$n.p$P.$QTAG.$REV.log"
             GGML_GAUDI_DECODE_PARTS="$P" run_as "$mode" \
                 ./llama-bench -m "$MQ0" -p 0 -n "$n" -r 3 -ngl 99 -lm dio > "$one" 2>&1
             local rc=$?
@@ -227,8 +244,9 @@ arm_b1b() { # $1 = -n (64), $2 = parts list
 }
 
 # Generic verification cells (one model load per call).
-#   cell <default|unset> <PARTS|-> <1b|27b> <ppN|tgN|cli|tbops> [NKVO]
-#     default = the container's own environment (the old zp body); unset = blk128.
+#   cell <mode> <PARTS|-> <1b|1bq8|27b> <ppN|tgN|cli|tbops> [NKVO]
+#     default = the container's own environment (blk128 since the compose fix);
+#     unset = blk128 with the variable removed; zp = the old body by name.
 #     PARTS '-' = the launcher's policy (12); a number sets GGML_GAUDI_DECODE_PARTS.
 #     ppN / tgN : llama-bench -p N -n 0 / -p 0 -n N, -r 3 -ngl 99 -lm dio; NKVO (1 default, 0) is
 #                 the -nkvo value for the bench (ignored for the 1B, which does not use it).
@@ -242,11 +260,12 @@ arm_cell() { # $1 mode, $2 parts, $3 model, $4 cell, $5 nkvo
     local nk="${5:-1}"
     local mf pp tg nkarg rc
     case "$model" in
-        1b)  mf="$MQ0" ;;
-        27b) mf="$M27" ;;
-        *) echo "  !! model must be 1b|27b" >&2; return 2 ;;
+        1b)   mf="$MQ0" ;;
+        1bq8) mf="$MQ8" ;;
+        27b)  mf="$M27" ;;
+        *) echo "  !! model must be 1b|1bq8|27b" >&2; return 2 ;;
     esac
-    local log="$OUT/pgemv_cell_${model}_${mode}_p${parts}.${cell}nk${nk}.$REV.log"
+    local log="$OUT/pgemv_cell_${model}_${mode}_p${parts}.${cell}nk${nk}.$QTAG.$REV.log"
     lut_gate
     if [ "$parts" != "-" ]; then
         export GGML_GAUDI_DECODE_PARTS="$parts"
@@ -288,7 +307,7 @@ arm_b27() { # $1 mode, $2 = -n
     local mode="$1" n="${2:-64}"    local mode="$1" n="${2:-64}"
     local parts="${3:-}"
     [ -n "$parts" ] && export GGML_GAUDI_DECODE_PARTS="$parts" || unset GGML_GAUDI_DECODE_PARTS
-    local log="$OUT/pgemv_b27_$mode.n$n.p${3:-def}.$REV.log"
+    local log="$OUT/pgemv_b27_$mode.n$n.p${3:-def}.$QTAG.$REV.log"
     lut_gate
     run_as "$mode" ./llama-bench -m "$M27" -p 0 -n "$n" -r 3 -ngl 99 -nkvo 1 -lm dio > "$log" 2>&1
     local rc=$?
@@ -303,7 +322,7 @@ arm_t27() { # $1 mode, $2 = -n
     local mode="$1" n="${2:-24}"    local mode="$1" n="${2:-24}"
     local parts="${3:-}"
     [ -n "$parts" ] && export GGML_GAUDI_DECODE_PARTS="$parts" || unset GGML_GAUDI_DECODE_PARTS
-    local log="$OUT/pgemv_t27_$mode.p${3:-def}.$REV.log"
+    local log="$OUT/pgemv_t27_$mode.p${3:-def}.$QTAG.$REV.log"
     lut_gate
     GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_OP_TRACE=1 run_as "$mode" \
         ./llama-cli -m "$M27" -c 512 -p 0 -n "$n" -ngl 99 -nkvo -st --temp 0 -v > "$log" 2>&1
@@ -320,7 +339,7 @@ arm_p27() { # $1 mode, $2 = -n  -- the per-op oracle: one CS per op, device us p
     local mode="$1" n="${2:-8}"    local mode="$1" n="${2:-8}"
     local parts="${3:-}"
     [ -n "$parts" ] && export GGML_GAUDI_DECODE_PARTS="$parts" || unset GGML_GAUDI_DECODE_PARTS
-    local log="$OUT/pgemv_p27_$mode.p${3:-def}.$REV.log"
+    local log="$OUT/pgemv_p27_$mode.p${3:-def}.$QTAG.$REV.log"
     lut_gate
     GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_BATCH=0 run_as "$mode" \
         ./llama-cli -m "$M27" -c 512 -p 0 -n "$n" -ngl 99 -nkvo -st --temp 0 > "$log" 2>&1

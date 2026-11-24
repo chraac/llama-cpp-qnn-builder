@@ -358,7 +358,14 @@ services:
       GGML_GAUDI_PERF_LOGGER_FREQUENCY: ${GGML_GAUDI_PERF_LOGGER_FREQUENCY:-}
       GGML_GAUDI_PIPELINE: ${GGML_GAUDI_PIPELINE:-}
       GGML_GAUDI_Q4K_KERNEL: ${GGML_GAUDI_Q4K_KERNEL:-}
-      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL:-}
+      # The Q4_0 decode body. UNSET on the host => the shipped default,
+      # ggml_gemv_q4_0_blk128shuf. `${VAR-default}`, not `:-`: an explicit EMPTY
+      # value must stay empty, because the backend reads "set to anything else"
+      # as the opt-out to gemv_q4_0_zp and every A/B script relies on that.
+      # With `:-` this row always exported the variable set-empty, so no run
+      # through this file dispatched blk128 from 2026-11-15 to 2026-11-24
+      # (agent-plans llama.cpp/gaudi/decode-optimizations.md, lever L1).
+      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
       GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
@@ -835,9 +842,10 @@ services:
       GGML_GAUDI_BATCH_PIPE: ${GGML_GAUDI_BATCH_PIPE:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
-      # K2 probe: select an alternate Q4_0 lanes kernel (e.g.
-      # ggml_gemv_q4_0_k2_pipe2); empty = shipped. A/B only.
-      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL:-}
+      # K2 probe: select an alternate Q4_0 decode kernel by name (e.g.
+      # ggml_gemv_q4_0_zp, the natural-plane body). Unset = the shipped
+      # default blk128 body; empty = the opt-out to gemv_q4_0_zp. A/B only.
+      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of
