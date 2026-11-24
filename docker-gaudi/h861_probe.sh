@@ -82,7 +82,7 @@ _run() {
     {
         echo "---- h861 $tag summary rev=$REV rc=$rc wall=${wall}s ----"
         echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
-        echo "  PASS0_0=$ARM_PASS[$tag] wordSTUCK=${ARM_STUCK[$tag]}" \
+        echo "  PASS0_0=${ARM_PASS[$tag]} wordSTUCK=${ARM_STUCK[$tag]}" \
              "reached=$(grep -ac 'published words reached' "$log")" \
              "sob_lines=${ARM_SOB[$tag]}" \
              "reset/busy=$(grep -acE "$RESET_RE" "$log")"
