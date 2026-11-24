@@ -331,6 +331,25 @@ arm_prof27() { # $1 mode, $2 -n, $3 parts
     [ -s "$csv" ] || { echo "  !! no profile csv -- not a profiling build?" >&2; return 1; }
 }
 
+# The price of the carrier's ordering waits, on today's default:
+# GGML_GAUDI_BATCH_NOORDER=1 removes the dependency waits inside a pass. The
+# result is INCOHERENT BY DESIGN -- this arm is a timing ceiling only ("how
+# much of the wait is sync?"), never a correctness or a perf claim.
+arm_noorder() { # $1 mode, $2 parts
+    local mode="$1"
+    local parts="${2:-12}"
+    local log="$OUT/pgemv_noorder_$mode.p$parts.$QTAG.$REV.log"
+    lut_gate
+    export GGML_GAUDI_DECODE_PARTS="$parts"
+    GGML_GAUDI_BATCH_NOORDER=1 run_as "$mode" ./llama-bench -m "$M27" -p 0 -n 64 -r 3 -ngl 99 -nkvo 1 -lm dio > "$log" 2>&1
+    local rc=$?
+    echo "  mode=$mode parts=$parts rc=$rc  (NOORDER: incoherent, timing only)"
+    echo "  log=$log"
+    attest "$log" || return 1
+    fault_gate "$log" "$rc" || return 1
+    sed -E 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^\| [A-Za-z]' | awk -F'|' '{print "  " $2 "|" $NF "|" $(NF-1)}' | tr -s ' '
+}
+
 arm_b27() { # $1 mode, $2 = -n
     local mode="$1" n="${2:-64}"    local mode="$1" n="${2:-64}"
     local parts="${3:-}"
@@ -389,6 +408,7 @@ case "$arm" in
     stream)  arm_stream "$(printf '%s' "${2:-1,2,4,6,8,12,18,24}" | tr ',' ' ')" "${3:-14336}" "${4:-16384}" ;;
     b1b)     arm_b1b "${2:-64}" "${3:-12,8,6,4}" ;;
     cell)    arm_cell "${2:-default}" "${3:--}" "${4:-27b}" "${5:-tg64}" "${6:-1}" ;;
+    noorder) arm_noorder "${2:-default}" "${3:-12}" ;;
     prof27)  arm_prof27 "${2:-default}" "${3:-32}" "${4:--}" ;;
     b27)    arm_b27 "${2:-default}" "${3:-64}" "${4:-}" ;;
     t27)    arm_t27 "${2:-default}" "${3:-24}" "${4:-}" ;;
