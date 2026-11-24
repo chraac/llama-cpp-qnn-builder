@@ -1,0 +1,13 @@
+# h868: run the vendor DMA test (or any non-compose probe) in the real device
+# service, with the privileges and debugfs the hl-thunk test harness needs.
+# The base compose service deliberately does not grant these.
+#
+#   docker compose -f docker-compose-run.yml -f override-h868.yml --profile device \
+#     run --rm -T -e LD_PRELOAD=/mnt/build_gaudi/libh868preload.so \
+#     -e SCAL_CFG_OVERRIDE_PATH=/mnt/build_gaudi/scal_patch_h868.json gaudi-device \
+#     bash -c 'mount -t debugfs none /sys/kernel/debug; cd /mnt/build_gaudi && ./dma -s test_dma_8_threads'
+services:
+  gaudi-device:
+    privileged: true
+    volumes:
+      - /sys/kernel/debug:/sys/kernel/debug
