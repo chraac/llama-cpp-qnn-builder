@@ -47,6 +47,8 @@ services:
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
+      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -519,6 +521,8 @@ services:
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
+      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
