@@ -47,7 +47,11 @@ services:
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
-      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
+      # host-work lever of §2.6). Set the host variable EMPTY to opt out (the
+      # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
+      # Still gated inside the launcher: disabled if any per-pass-state knob is on.
+      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
@@ -522,7 +526,11 @@ services:
       # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
-      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
+      # host-work lever of §2.6). Set the host variable EMPTY to opt out (the
+      # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
+      # Still gated inside the launcher: disabled if any per-pass-state knob is on.
+      GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
