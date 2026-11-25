@@ -181,8 +181,25 @@ case "${1:-census}" in
                 | sed 's/^/   /' | tee -a "$LOG"
         done
         ;;
+    tbops)
+        # The FULL op suite, numeric per test, cache OFF then ON. This is the
+        # broadest numeric gate the project has; MUL_MAT alone was 532 cases.
+        echo "== test-backend-ops test (all ops), cache OFF then ON ==" | tee -a "$LOG"
+        GGML_GAUDI_PASS_CACHE= ./test-backend-ops test -b GAUDI0 \
+            > "$OUT/h878_tbops_all_off.$REV.log" 2>&1
+        gate "$OUT/h878_tbops_all_off.$REV.log" || exit 1
+        grep -aE "tests passed|tests failed" "$OUT/h878_tbops_all_off.$REV.log" | tail -3 \
+            | sed 's/^/   off /' | tee -a "$LOG"
+        GGML_GAUDI_PASS_CACHE=1 ./test-backend-ops test -b GAUDI0 \
+            > "$OUT/h878_tbops_all_on.$REV.log" 2>&1
+        gate "$OUT/h878_tbops_all_on.$REV.log" || exit 1
+        grep -aE "tests passed|tests failed" "$OUT/h878_tbops_all_on.$REV.log" | tail -3 \
+            | sed 's/^/   on  /' | tee -a "$LOG"
+        grep -aE "L10 pass cache FINAL" "$OUT/h878_tbops_all_on.$REV.log" | tail -1 \
+            | sed 's/^/   /' | tee -a "$LOG"
+        ;;
     *)
-        echo "unknown arm '$1' (census|off|long|longoff|battery|cli|pp32|nkvo0|aba|oracle)" >&2
+        echo "unknown arm '$1' (census|off|long|longoff|battery|cli|pp32|nkvo0|aba|oracle|tbops)" >&2
         exit 2 ;;
 esac
 echo "[h878_probe] done"
