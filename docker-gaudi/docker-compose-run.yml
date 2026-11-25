@@ -48,6 +48,7 @@ services:
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
@@ -522,6 +523,7 @@ services:
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE:-}
+      GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
