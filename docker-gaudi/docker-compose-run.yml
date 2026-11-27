@@ -53,6 +53,8 @@ services:
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
+      # h908: price the L10 per-pass key fold; off unless set (prints at exit)
+      GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
@@ -143,6 +145,8 @@ services:
       GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
       # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
       GGML_GAUDI_GEMV_BIAS_PERTURB: ${GGML_GAUDI_GEMV_BIAS_PERTURB:-}
+      # h995: the residual ADD epilogue (opt-in; empty = off)
+      GGML_GAUDI_RESID_EPI: ${GGML_GAUDI_RESID_EPI:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -350,6 +354,9 @@ services:
       # cp_ext_switch + the CP_MSG_BASE0/1 bases) as a WReg32 CB on each qid at
       # its first submit. OFF (unset/empty/exactly "0") = byte-identical.
       GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
+      # h944: the sacrificial restore qid -- move the PDMA copy restore off the
+      # copy's PQ: ""/copy = copy qid (h943), "auto" = next stream of same QMAN.
+      GGML_GAUDI_QMAN_RESTORE_QID: ${GGML_GAUDI_QMAN_RESTORE_QID:-}
       # h858: put the message barrier (packet ctl bit 31, mb) on the copy CB's
       # final packet — the vendor's every-packet mb=MB_TRUE shape. Tests whether
       # an mb packet makes the copy CS report COMPLETED. OFF = byte-identical.
@@ -484,6 +491,9 @@ services:
       # h855: restore the scal-overwritten QMAN completion-routing registers as a
       # WReg32 CB per qid; OFF (unset/empty/exactly "0") = byte-identical.
       GGML_GAUDI_QMAN_RESTORE: ${GGML_GAUDI_QMAN_RESTORE:-}
+      # h944: the sacrificial restore qid -- move the PDMA copy restore off the
+      # copy's PQ: ""/copy = copy qid (h943), "auto" = next stream of same QMAN.
+      GGML_GAUDI_QMAN_RESTORE_QID: ${GGML_GAUDI_QMAN_RESTORE_QID:-}
       # h858: put the message barrier (packet ctl bit 31, mb) on the copy CB's
       # final packet — the vendor's every-packet mb=MB_TRUE shape. Tests whether
       # an mb packet makes the copy CS report COMPLETED. OFF = byte-identical.
@@ -538,6 +548,8 @@ services:
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
+      # h908: price the L10 per-pass key fold; off unless set (prints at exit)
+      GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
@@ -626,6 +638,8 @@ services:
       GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
       # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
       GGML_GAUDI_GEMV_BIAS_PERTURB: ${GGML_GAUDI_GEMV_BIAS_PERTURB:-}
+      # h995: the residual ADD epilogue (opt-in; empty = off)
+      GGML_GAUDI_RESID_EPI: ${GGML_GAUDI_RESID_EPI:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
