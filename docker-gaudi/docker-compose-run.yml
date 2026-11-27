@@ -137,6 +137,8 @@ services:
       # shipped two-launch MUL_MAT -> ADD chain). Without this line
       # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
+      # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
+      GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -614,6 +616,8 @@ services:
       # shipped two-launch MUL_MAT -> ADD chain). Without this line
       # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
+      # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
+      GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
