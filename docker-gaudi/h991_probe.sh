@@ -27,6 +27,12 @@ if [ "${1:-}" = "lt" ]; then
     log="$OUT/h991_lt.$REV.log"; err="$OUT/h991_lt.$REV.err"
     TRACE_ENV=(GGML_GAUDI_LAUNCH_TIMING=1)
 fi
+if [ "${1:-}" = "op" ]; then
+    # isolate: OP_TRACE only (no Q8_TRACE), to see whether the per-pass table
+    # can coexist with the batching telemetry
+    log="$OUT/h991_op.$REV.log"; err="$OUT/h991_op.$REV.err"
+    TRACE_ENV=(GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_LAUNCH_TIMING=1)
+fi
 env "${TRACE_ENV[@]}" \
     ./llama-cli -m "$M" -c 512 -p "The capital of France is" -n 32 --ignore-eos \
     -ngl 99 -nkvo --temp 0 -st -v > "$log" 2> "$err" < /dev/null
