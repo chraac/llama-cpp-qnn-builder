@@ -56,6 +56,12 @@ services:
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
+      # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
+      # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
+      GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
+      # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
+      # load order (rb + k) % 4). Empty = OFF.
+      GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -553,6 +559,12 @@ services:
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
+      # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
+      # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
+      GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
+      # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
+      # load order (rb + k) % 4). Empty = OFF.
+      GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
