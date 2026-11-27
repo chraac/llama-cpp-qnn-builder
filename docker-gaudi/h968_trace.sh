@@ -18,10 +18,12 @@ grep -aq 'card: HL' "$OUT/h968_smoke.$REV.log" || { echo "  !! smoke: no card at
 echo "  smoke: $(grep -aoE 'card: HL[0-9]+' "$OUT/h968_smoke.$REV.log" | head -1) OK"
 
 LOG="$OUT/h968_trace.$REV.log"
+# `-v` is REQUIRED: the get_tensor lines are GGML_LOG_INFO and this build
+# suppresses INFO without it (h759/h589's traces all pass -v).
 env GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_LAUNCH_TIMING=1 \
     ./llama-cli -m "$M" -c 512 \
     -p "Once upon a time there was a machine that could" -n 16 \
-    -ngl 99 -nkvo --ignore-eos --temp 0 -st \
+    -ngl 99 -nkvo --ignore-eos --temp 0 -st -v \
     > "$LOG" 2>&1 </dev/null
 rc=$?
 echo "  trace rc=$rc  log=$LOG  lines=$(wc -l < "$LOG")"

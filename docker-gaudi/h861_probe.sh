@@ -38,12 +38,12 @@ FENV=( GGML_GAUDI_MME_MUL_MAT=1
        GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
        GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
        GGML_GAUDI_CLAIM_SCOPED_DRAIN=1
-       # h962: pin the ADD's partition count to h905's 8. h935 (`80bf5aa0c`)
-       # made parts a graph-shape rule (16 when n_nodes<=64); the 2-node
-       # fixture qualifies, so the ADD went 8->16 and the fixture drifted to
-       # 16 STUCK / 40 tails. This override (h935's own OFF arm) restores the
-       # pre-h935 census without a framework change.
-       GGML_GAUDI_DECODE_PARTS=8
+       # h962: pin the ADD's partition count. h905's census is **12 STUCK /
+       # PASS(0/0**; h935 (`80bf5aa0c`) made parts a graph-shape rule and the
+       # 2-node fixture took 16. Measured: parts=16 -> 16 STUCK, parts=8 ->
+       # 8 STUCK, so STUCK tracks the partition count and the record's 12 is
+       # the faithful pin. Overridable with H861_PARTS for the ladder.
+       GGML_GAUDI_DECODE_PARTS=${H861_PARTS:-12}
        GGML_GAUDI_BATCH_TRACE=1 GGML_GAUDI_BATCH_WAIT_TRACE=1
        GGML_GAUDI_BATCH_TIMEOUT_US=5000000 GGML_GAUDI_CS_TRACE=1
        GGML_GAUDI_BATCH_RING_WORDS=1 )

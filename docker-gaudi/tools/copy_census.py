@@ -30,7 +30,7 @@ import sys
 import collections
 
 GT = re.compile(
-    r'ggml-gaudi: get_tensor: (\S+) \((\w+)\) offset (\d+) size (\d+)'
+    r'ggml-gaudi: get_tensor: (.+?) \(([A-Z_]+)\) offset (\d+) size (\d+)'
     r'(?: va (0x[0-9a-fA-F]+))?')
 GAP = re.compile(r'\[gaudi-copy\] gap: d2h \+(\d+) B, h2d \+(\d+) B')
 
