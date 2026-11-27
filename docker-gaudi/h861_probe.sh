@@ -38,6 +38,12 @@ FENV=( GGML_GAUDI_MME_MUL_MAT=1
        GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
        GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
        GGML_GAUDI_CLAIM_SCOPED_DRAIN=1
+       # h962: pin the ADD's partition count to h905's 8. h935 (`80bf5aa0c`)
+       # made parts a graph-shape rule (16 when n_nodes<=64); the 2-node
+       # fixture qualifies, so the ADD went 8->16 and the fixture drifted to
+       # 16 STUCK / 40 tails. This override (h935's own OFF arm) restores the
+       # pre-h935 census without a framework change.
+       GGML_GAUDI_DECODE_PARTS=8
        GGML_GAUDI_BATCH_TRACE=1 GGML_GAUDI_BATCH_WAIT_TRACE=1
        GGML_GAUDI_BATCH_TIMEOUT_US=5000000 GGML_GAUDI_CS_TRACE=1
        GGML_GAUDI_BATCH_RING_WORDS=1 )
@@ -63,7 +69,10 @@ _run() {
     } >"$log" 2>&1
     $linebuf env "${_env[@]}" "$MSH" --gtest_filter="$filt" </dev/null >>"$log" 2>&1 &
     local pid=$!
-    ( sleep "$bud"; kill -9 "$pid" 2>/dev/null ) & local wd=$!
+    # h962: the watchdog must NOT inherit the script's stdout, or it holds the
+    # `| tee` pipe open for the whole budget after the arm has already finished
+    # (the arm looked hung for ~600 s). Detach its fds.
+    ( sleep "$bud"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 & local wd=$!
     local t0=$(date +%s)
     while kill -0 "$pid" 2>/dev/null; do
         echo "[h861-watch] t=$(( $(date +%s) - t0 ))s" >>"$log"
