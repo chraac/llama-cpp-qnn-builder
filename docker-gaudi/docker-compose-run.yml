@@ -139,6 +139,10 @@ services:
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
+      # h981: the argmax-flip localizer -- d2h the delta-gate MUL's 48 words
+      GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
+      # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
+      GGML_GAUDI_GEMV_BIAS_PERTURB: ${GGML_GAUDI_GEMV_BIAS_PERTURB:-}
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
       # first-head residual (h13) is closed
@@ -618,6 +622,10 @@ services:
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
+      # h981: the argmax-flip localizer -- d2h the delta-gate MUL's 48 words
+      GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
+      # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
+      GGML_GAUDI_GEMV_BIAS_PERTURB: ${GGML_GAUDI_GEMV_BIAS_PERTURB:-}
       # P1c: claim the fused flash-attention node (opt-in until S11)
       GGML_GAUDI_ATTN: ${GGML_GAUDI_ATTN:-}
       # D8: claim head_dim 256 too (qwen35's key_length); opt-in until the
