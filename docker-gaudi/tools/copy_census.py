@@ -133,30 +133,23 @@ def main():
     else:
         print("\n24 KiB bucket: none in the window")
 
-    # 192 B adjacency (h961): group by layer suffix, report spans
+    # 192 B adjacency (h961): sort by VA and report the adjacent gaps, which is
+    # the actual question ("can one range cover a pair?"), not the name suffix.
     b192 = [c for c in copies if c['size'] == 192]
     if b192:
-        print(f"\n192 B bucket: {len(b192)} copies -- VA spans per layer:")
-        by_layer = collections.defaultdict(list)
-        for c in b192:
-            # name like beta-0 / gate-0 / beta-3 ...
-            m = re.match(r'(.*?)-(\d+)$', c['name'])
-            key = m.group(2) if m else '?'
-            by_layer[key].append(c)
-        spans = []
-        for layer in sorted(by_layer, key=lambda x: (len(x), x)):
-            cs = sorted(by_layer[layer], key=lambda c: c['va'] if c['va'] is not None else 0)
-            if len(cs) < 2 or any(c['va'] is None for c in cs):
-                print(f"  L{layer}: {[c['name'] for c in cs]}  (VA absent)")
-                continue
-            lo = min(c['va'] for c in cs)
-            hi = max(c['va'] + c['size'] for c in cs)
-            spans.append(hi - lo)
-            print(f"  L{layer}: {[c['name'] for c in cs]}  span={hi-lo} B")
-        if spans:
-            print(f"  span: min={min(spans)} max={max(spans)} B over {len(spans)} layers")
-            coverable = sum(1 for s in spans if s <= 4096)
-            print(f"  coverable by one <=4 KiB range: {coverable}/{len(spans)}")
+        vs = sorted([c for c in b192 if c['va'] is not None], key=lambda c: c['va'])
+        print(f"\n192 B bucket: {len(b192)} copies, {len(vs)} with a VA")
+        if len(vs) >= 2:
+            gaps = [b['va'] - (a['va'] + a['size']) for a, b in zip(vs, vs[1:])]
+            hist = collections.Counter(gaps)
+            print("  adjacent VA gaps (B):",
+                  dict(sorted(hist.items(), key=lambda kv: -kv[1])[:6]))
+            close = [g for g in gaps if g <= 4096]
+            print(f"  gaps <= 4096 B: {len(close)}/{len(gaps)} "
+                  f"(a small gap means one range covers the pair)")
+            print(f"  min gap {min(gaps)} B, max gap {max(gaps)} B")
+            for c in vs[:4]:
+                print(f"    {c['name']} ({c['op']}) @ 0x{c['va']:x}")
     else:
         print("\n192 B bucket: none in the window")
     return 0
