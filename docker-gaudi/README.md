@@ -185,6 +185,27 @@ wrapper. Perf mode is the `TEST_MODE` knob:
 ./run_device.sh --host user@card --ops MUL_MAT --env TEST_MODE=perf
 ```
 
+## The four pre-build gates
+
+Run **all four** before a card slot. h1019/h1029: a build was blocked because a
+round ran three of the four and forwarded a knob that `probe_registry_card_only.def`
+lists card-only — that is a *fourth* gate's rule.
+
+| gate | command (from the builder root) | pass text | what it does NOT cover |
+|---|---|---|---|
+| `knob_inventory.py --check` | `python -I docker-gaudi/tools/knob_inventory.py --dev <llama.cpp> --builder . --check` | `OK: every runtime read is forwarded by both services or card-only; no dead row` | a knob read **only by a test/probe** is classified `probe-only` and may be forwarded by one service; a typo'd `setenv` is not a read |
+| `elf_manifest_check.py` | `python -I <llama.cpp>/ggml/src/ggml-gaudi/kernels/elf_manifest_check.py --kernels <llama.cpp>/ggml/src/ggml-gaudi/kernels --backend <llama.cpp>/ggml/src/ggml-gaudi --builder .` | `OK: the manifest and every available place agree` | place 9 rejects a knob both classified and forwarded; it does not compile the body |
+| `check_gates.sh` | `bash docker-gaudi/check_gates.sh` | `check_gates: all gate(s) passed` | it is the **composite** gate (probe registry, determinism recipe, regime preflight, known-failures pin, the two anchors); it owns the forwarded-but-card-only rule |
+| the spill gate | part of the build (`spill_budgets.cmake` + `check_spill_counts.cmake`) | the build's `h90: gating ...` step passes | it runs only on a build; a kernel not in `BUILD_TARGETS` is never checked |
+
+Each gate has a **plant** that proves it can fail: `knob_inventory.py --selftest`
+plants one dead row, one missing row and one one-service row;
+`probe_registry_check.py --selftest`, `p1_race.sh --selftest` and
+`check_recipe.sh --selftest` are run by `check_gates.sh`; the manifest check is
+made to fail by dropping a name from a CMake list; the spill gate by raising one
+`SPILL_BUDGETS` row by one. A gate you have not made fail in the right dimension
+is not verified.
+
 ## Troubleshooting
 
 - **vault.habana.ai slow/timeout during image build** — retry; the .deb is ~100 MB.

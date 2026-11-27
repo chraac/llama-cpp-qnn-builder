@@ -95,7 +95,7 @@ FIELDS = 10  # manifest pipe fields
 
 READ_CALL_RE = re.compile(
     r"\b(?:getenv|env_u32|env_u64|env_flag|env_flag_default_on|"
-    r"gemv_env_u32|counters_env_u64|s11_kernel_path)\s*\(\s*"
+    r"gemv_env_u32|counters_env_u64|s11_kernel_path|stage_env_u64)\s*\(\s*"
     r"\"([A-Z][A-Z0-9_]+)\"")
 BODY_RE = re.compile(
     r"^\s*PROBE_BODY\(\s*([A-Za-z0-9_]+)\s*,\s*\"([^\"]+)\"\s*,\s*"
