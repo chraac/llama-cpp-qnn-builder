@@ -153,6 +153,10 @@ services:
       GGML_GAUDI_GEMV_BIAS_BLK128: ${GGML_GAUDI_GEMV_BIAS_BLK128:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
+      # h1047: the garbage-body exactness arm -- swap the fused softplus body for
+      # a twin with a reversed per-block accumulation (opt-in; empty = the shipped
+      # log1p body). Forwarded by BOTH services so --env is not silently dropped.
+      GGML_GAUDI_GEMV_SP_KERNEL: ${GGML_GAUDI_GEMV_SP_KERNEL:-}
       # h981: the argmax-flip localizer -- d2h the delta-gate MUL's 48 words
       GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
       # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
@@ -656,6 +660,10 @@ services:
       GGML_GAUDI_GEMV_BIAS_BLK128: ${GGML_GAUDI_GEMV_BIAS_BLK128:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
+      # h1047: the garbage-body exactness arm -- swap the fused softplus body for
+      # a twin with a reversed per-block accumulation (opt-in; empty = the shipped
+      # log1p body). Forwarded by BOTH services so --env is not silently dropped.
+      GGML_GAUDI_GEMV_SP_KERNEL: ${GGML_GAUDI_GEMV_SP_KERNEL:-}
       # h981: the argmax-flip localizer -- d2h the delta-gate MUL's 48 words
       GGML_GAUDI_CHAIN_DUMP: ${GGML_GAUDI_CHAIN_DUMP:-}
       # h981: the chaos control (<layer>:<elem>:<ulps>; acts only with the dump)
