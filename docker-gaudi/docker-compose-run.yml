@@ -30,6 +30,9 @@ services:
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
+      # h1034: D6's two-entry (plane-keyed) cache; EMPTY/unset = 2 entries
+      # (shipped), literal "0" = the single-entry control
+      GGML_GAUDI_QUANT_CACHE2: ${GGML_GAUDI_QUANT_CACHE2:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
       GGML_GAUDI_D4: ${GGML_GAUDI_D4:-}
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
@@ -533,6 +536,9 @@ services:
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
+      # h1034: D6's two-entry (plane-keyed) cache; EMPTY/unset = 2 entries
+      # (shipped), literal "0" = the single-entry control
+      GGML_GAUDI_QUANT_CACHE2: ${GGML_GAUDI_QUANT_CACHE2:-}
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
       GGML_GAUDI_D4: ${GGML_GAUDI_D4:-}
       GGML_GAUDI_D4_Q4: ${GGML_GAUDI_D4_Q4:-}
