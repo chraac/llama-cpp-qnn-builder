@@ -313,6 +313,39 @@ _gate_curve_selftest() {
     return "$ok"
 }
 
+# h1072 -- the exact rung is a build gate: a body under the ABSOLUTE bar
+# (max_abs <= 2^-19, max_rel <= 1.1e-4) is a red build, and the broken
+# EXPECT_LE(r.max_ulp, 8u) that fired on the shipped body must never come back.
+# This row is the cheap layer: it pins the ASSERT TEXT, not a body. The card
+# layer (docker-gaudi/h1072_exact_gate.sh) is what catches a body defect.
+_exact_test() { # <path> -> 0 if the bar is present and the old assert is gone
+    local f=$1 ok=0
+    [ -f "$f" ] || { echo "  FAIL    exact gate: $f not found"; return 2; }
+    grep -q '1\.9073486328125e-06' "$f"        || { echo "  FAIL    exact gate: the 2^-19 absolute bar is missing"; ok=1; }
+    grep -q 'EXPECT_LE(max_rel, 1\.1e-4)' "$f" || { echo "  FAIL    exact gate: the max_rel bar is missing"; ok=1; }
+    grep -q 'GAUDI_EXACT_PLANT_ULPS' "$f"      || { echo "  FAIL    exact gate: the want-plant hook is missing"; ok=1; }
+    grep -q 'GAUDI_EXACT_PLANT_GOT_ULPS' "$f"  || { echo "  FAIL    exact gate: the got-plant hook is missing"; ok=1; }
+    grep -q 'GAUDI_EXACT_PLANT_DUMP_ULPS' "$f" || { echo "  FAIL    exact gate: the dump-plant hook is missing"; ok=1; }
+    if grep -Eq '^[[:space:]]*EXPECT_LE\(r\.max_ulp, 8u\)' "$f"; then
+        echo "  FAIL    exact gate: the broken EXPECT_LE(r.max_ulp, 8u) is back"; ok=1
+    fi
+    return "$ok"
+}
+_gate_exact_selftest() { # a copy with the old assert planted MUST exit 1
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    exact selftest: mktemp failed"; return 2; }
+    sed 's/EXPECT_LE(max_abs, abs_bar)/EXPECT_LE(r.max_ulp, 8u)/' "$_exact_src" > "$tmp/planted.cpp"
+    if cmp -s "$_exact_src" "$tmp/planted.cpp"; then
+        echo "  FAIL    exact selftest: the plant did not change the file"; ok=1
+    fi
+    rc=0; _exact_test "$tmp/planted.cpp" > "$tmp/out" 2>&1 || rc=$?
+    sed 's/^/    /' "$tmp/out" || true
+    if [ "$rc" -eq 1 ]; then echo "  OK      a planted-old-assert copy exits 1"
+    else echo "  FAIL    a planted-old-assert copy did not exit 1 (exit $rc)"; ok=1; fi
+    rm -rf "$tmp"
+    return "$ok"
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -362,6 +395,16 @@ _curve || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: prefill curve self-test (planted point) =="
     _gate_curve_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: exact rung (absolute bar) =="
+_exact_src="$_dev/ggml/src/ggml-gaudi/tests/test-gaudi-exact-device.cpp"
+_grc=0
+_exact_test "$_exact_src" || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: exact rung self-test (planted old assert) =="
+    _gate_exact_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
