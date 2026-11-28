@@ -23,7 +23,7 @@ log="$OUT/h1039_nk0.$REV.log"
 env GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_LAUNCH_TIMING=1 \
     ./llama-cli -m "$M" -c 512 \
     -p "Once upon a time there was a machine that could" -n 24 \
-    -ngl 99 -nkvo 0 -st --ignore-eos --temp 0 -v \
+    -ngl 99 -st --ignore-eos --temp 0 -v \
     > "$log" 2>&1 </dev/null
 echo "  nk0 rc=$?" | tee -a "$LOG"
 grep -Eq "$FAULT_RE" "$log" && echo "  !! FAULT" | tee -a "$LOG"

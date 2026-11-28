@@ -41,10 +41,10 @@ echo "  smoke OK" | tee -a "$LOG"
 
 cell idle1
 # a deliberate CPU load: 4 spinners for the duration of one cell
-for i in 1 2 3 4; do (while :; do :; done) & done
-SPIN=$!
+PIDS=""
+for i in 1 2 3 4; do (while :; do :; done) & PIDS="$PIDS $!"; done
 cell loaded
-kill %1 %2 %3 %4 2>/dev/null
+for p in $PIDS; do kill "$p" 2>/dev/null; done
 wait 2>/dev/null
 cell idle2
 cell idle3
