@@ -893,6 +893,11 @@ services:
       GAUDI_STAGE_RUNS: ${GAUDI_STAGE_RUNS:-}
       GAUDI_STAGE_WARMUP: ${GAUDI_STAGE_WARMUP:-}
       GAUDI_STAGE_DEBUG: ${GAUDI_STAGE_DEBUG:-}
+      # h1064: select the launched body (empty/stage = the staged probe ELFs;
+      # shuf = the shipped gemv_q4_0_blk128shuf; half = gemv_q4_0_blk128half).
+      GAUDI_STAGE_BODY: ${GAUDI_STAGE_BODY:-}
+      # h1064: where to dump the f32 output for the off-line bitwise diff.
+      GAUDI_STAGE_DUMPFILE: ${GAUDI_STAGE_DUMPFILE:-}
       GAUDI_GEMV_KERNEL: ${GAUDI_GEMV_KERNEL:-}
       GAUDI_GEMV_SLEEP: ${GAUDI_GEMV_SLEEP:-}
       GAUDI_GEMV_REFDESC: ${GAUDI_GEMV_REFDESC:-}
