@@ -1,0 +1,39 @@
+# 1b_pins.def -- h1142: the 1B gate pin (clean-load d0 pair + d512 knee).
+#
+# Format:  ARM | VALUE | BAND_PCT | PRECONDITION | RECORD
+#   ARM          the cell (1B-<quant>-d<depth>, or 1B-Q4/Q8-d0 for the ratio)
+#   VALUE        the pinned number -- t/s for the single-quant rows, a ratio
+#                (Q4 / Q8) for the 1B-Q4/Q8-d0 row
+#   BAND_PCT     the acceptance band in percent (the measured 1B band, 0.70)
+#   PRECONDITION load<1.0 -- the cell was taken only when the 1-minute host
+#                loadavg was under 1.0. A loaded 1B d0 absolute is clamped
+#                (h1132 read Q8 108.77 / Q4 99.82; h1139 clean read Q8 110.49 /
+#                Q4 101.23) and the two move OPPOSITELY, so a d0 absolute is
+#                only meaningful under this precondition. d512 is
+#                load-insensitive (67.53 across load 0.93-1.93, h1131/h1139) but
+#                carries the same precondition for a clean record.
+#   RECORD       the rev-attributed log the value was read from.
+#
+# Why the RATIO row is the assertion and the absolutes are the record:
+#   Under load the d0 absolute drifts by a host-state amount that a single
+#   quant cannot separate from a real change. Q4/Q8 at d0 is invariant across
+#   the loads h1132/h1139 saw (0.916 clean, 0.918 loaded), so it is the only
+#   d0 comparison a shared 14 GB host permits. docker-gaudi/h1142_repin.sh
+#   asserts the RATIO + d512; it records the absolutes but never fails on them.
+#
+# Validated card-free by docker-gaudi/check_gates.sh (a structural shape pin,
+# never a card run) -- a wrong ratio or a moved value with no record must fail
+# the gate. The card-armed check is docker-gaudi/h1142_repin.sh, which SKIPs a
+# cell taken at load >= 1.0 (a skip is recorded, never asserted as a pass).
+# Re-record a row only from a clean pair; never average across loads.
+1B-Q8-d0    | 110.49 | 0.70 | load<1.0 | h1139 a478efd44 (run_logs/gaudi/device/h1139_1b_q8_d0.a478efd44.log: tg128 110.49 +- 0.20)
+1B-Q4-d0    | 101.23 | 0.70 | load<1.0 | h1139 a478efd44 (run_logs/gaudi/device/h1139_1b_q4_d0.a478efd44.log: tg128 101.23 +- 0.21)
+1B-Q4/Q8-d0 | 0.916  | 0.70 | load<1.0 | h1139 a478efd44 (101.23/110.49; h1132 loaded pair read 0.918, so the ratio is load-invariant)
+1B-Q8-d512  | 67.63  | 0.70 | load<1.0 | h1139 a478efd44 (run_logs/gaudi/device/h1139_1b_q8_d512.a478efd44.log: tg128 @ d512 67.63 +- 0.12)
+1B-Q4-d512  | 66.24  | 0.70 | load<1.0 | h1139 a478efd44 (run_logs/gaudi/device/h1139_1b_q4_d512.a478efd44.log: tg128 @ d512 66.24 +- 0.08)
+#
+# h1142 confirmation (a478efd44, lane B, clean pair): Q8 d0 110.80 +- 0.23 (pre-load 0.94);
+# Q4 d0 102.14 +- 0.12 (pre-load 0.95); Q8 d512 67.72 +- 0.11 (pre-load 0.92); Q4 d512 66.38
+# (SKIP -- taken at load 1.29, recorded, not asserted). Observed Q4/Q8 d0 ratio 0.9218, inside
+# the band. Values above remain the h1139 pin: one clean session does not re-pin, and loads are
+# never averaged (h1132/h1139). See run_logs/gaudi/device/h1142_repin.a478efd44.log.

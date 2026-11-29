@@ -440,6 +440,97 @@ _gate_elf_manifest_selftest() {
     return "$ok"
 }
 
+# ── the 1B gate pin (h1142): structural shape check, card-free ───────────────
+#
+# 1b_pins.def pins the clean-load 1B cells. The d0 ABSOLUTE is load-clamped
+# (h1132/h1139: Q8/Q4 move oppositely under load), so the assertion is the
+# Q4/Q8 d0 RATIO; this layer can only validate the pin file's SHAPE (the
+# pp1024 pattern), never a run. It enforces: the ratio row reads 0.916 with
+# band 0.70 and load<1.0; every d0 absolute row carries load<1.0 (a bare
+# absolute re-introduces the clamp); the d512 rows read 67.63 / 66.24; every
+# row quotes a record. A moved value with no record is a drift, not a re-pin.
+_1b_pin_check() { # <dir> -> 0 pinned-and-consistent, 1 drift
+    local dir="$1" pin="$1/1b_pins.def" rc=0
+    if [ ! -f "$pin" ]; then
+        echo "  FAIL    1B pin file not found: $pin"; return 1
+    fi
+    local -a _rows=(
+        '1B-Q8-d0:110.49' '1B-Q4-d0:101.23' '1B-Q4/Q8-d0:0.916'
+        '1B-Q8-d512:67.63' '1B-Q4-d512:66.24')
+    local spec arm want row n value band pre record
+    for spec in "${_rows[@]}"; do
+        arm="${spec%%:*}"; want="${spec##*:}"
+        row=$(grep -E "^[[:space:]]*${arm}[[:space:]]*\|" "$pin" || true)
+        if [ -z "$row" ]; then
+            echo "  FAIL    no $arm row in $pin"; rc=1; continue
+        fi
+        n=$(printf '%s\n' "$row" | wc -l)
+        if [ "$n" -ne 1 ]; then
+            echo "  FAIL    $n $arm rows in $pin (want 1)"; rc=1; continue
+        fi
+        IFS='|' read -r _ value band pre record <<< "$row"
+        value=$(printf '%s' "$value"  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        band=$(printf '%s'  "$band"   | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        pre=$(printf '%s'   "$pre"    | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        record=$(printf '%s' "$record" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        if [ "$value" != "$want" ]; then
+            echo "  FAIL    $arm value '$value' != pinned '$want'"; rc=1
+        fi
+        if [ "$band" != "0.70" ]; then
+            echo "  FAIL    $arm band '$band' != measured 0.70"; rc=1
+        fi
+        if [ "$pre" != "load<1.0" ]; then
+            echo "  FAIL    $arm precondition '$pre' != load<1.0 (a d0 absolute without it re-introduces the clamp)"; rc=1
+        fi
+        if [ -z "$record" ]; then
+            echo "  FAIL    $arm row has no record"; rc=1
+        fi
+    done
+    [ "$rc" -eq 0 ] && echo "  OK      1b_pins.def: 5 rows pinned, ratio 0.916 load-gated, d512 67.63/66.24"
+    return "$rc"
+}
+
+_1b_pin_selftest() { # the 1B pin gate must not be vacuous
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    1B pin selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/base" "$tmp/ratio" "$tmp/moved"
+
+    # baseline: the live def passes (so a red below is attributable to the plant)
+    cp "$_builder/docker-gaudi/1b_pins.def" "$tmp/base/1b_pins.def"
+    _1b_pin_check "$tmp/base" > "$tmp/base.out" 2>&1 \
+        && echo "  OK      unmodified 1b_pins.def passes" \
+        || { echo "  FAIL    unmodified 1b_pins.def did not pass"; sed 's/^/    /' "$tmp/base.out"; ok=1; }
+
+    # plant 1: the ratio moved to 1.05 -> MUST fail (the ratio is the assertion)
+    sed 's/0\.916/1.05/' "$tmp/base/1b_pins.def" > "$tmp/ratio/1b_pins.def"
+    cmp -s "$tmp/base/1b_pins.def" "$tmp/ratio/1b_pins.def" \
+        && { echo "  FAIL    1B pin selftest: the ratio plant did not change the file"; ok=1; }
+    if _1b_pin_check "$tmp/ratio" > "$tmp/ratio.out" 2>&1; then
+        echo "  FAIL    a planted 1.05 ratio still passed the 1B pin"; ok=1
+    else
+        echo "  OK      a planted 1.05 ratio fails the 1B pin"
+    fi
+
+    # plant 2: a value moved (110.49 -> 108.00) with its record removed -> MUST fail
+    sed -e 's/110\.49/108.00/' \
+        -e 's/^\(1B-Q8-d0[^|]*|[^|]*|[^|]*|[^|]*|\).*$/\1/' \
+        "$tmp/base/1b_pins.def" > "$tmp/moved/1b_pins.def"
+    cmp -s "$tmp/base/1b_pins.def" "$tmp/moved/1b_pins.def" \
+        && { echo "  FAIL    1B pin selftest: the moved-value plant did not change the file"; ok=1; }
+    if _1b_pin_check "$tmp/moved" > "$tmp/moved.out" 2>&1; then
+        echo "  FAIL    a moved value with no record still passed the 1B pin"; ok=1
+    else
+        echo "  OK      a moved value with no record fails the 1B pin"
+    fi
+
+    rm -rf "$tmp"
+    if [ "$ok" -ne 0 ]; then
+        echo "1B PIN SELFTEST FAIL: the 1B pin no longer catches drift"; return 1
+    fi
+    echo "1B PIN SELFTEST OK: a wrong ratio and a moved no-record value both bite"
+    return 0
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -508,6 +599,15 @@ _gate_elf_manifest || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: elf manifest self-test (planted drift) =="
     _gate_elf_manifest_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: 1B gate pin (h1142 shape) =="
+_grc=0
+_1b_pin_check "$_builder/docker-gaudi" || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: 1B gate pin self-test (planted wrong ratio + moved value) =="
+    _1b_pin_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
