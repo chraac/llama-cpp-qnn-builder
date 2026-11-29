@@ -45,8 +45,18 @@ This script ties that registry to the two facts it can drift from:
 
 A lexical GAUDI_* hit is not a read (h231's caveat): only `getenv`/`env_*`
 call sites count, and the constructible `GAUDI_SPMU_EV%u` family is expanded
-from its snprintf. A manifest kernel with no registry row is a WARNING (the
-probe does not exercise every ELF), never a failure.
+from its snprintf.
+
+h1124 closed the two warn-only holes h1117 surfaced. `tools/probe_registry_card_only.def`
+also carries two annotation tables:
+    KERNEL <name> | <bucket> | <reason>   bucket = shipped | optin | test | dead
+    LEGACY <name> | <reason>
+Every manifest kernel with no PROBE_BODY row must have a KERNEL row, and a
+`shipped` row must name its bite (a manifest SIM_TEST, or "test-backend-ops");
+every knob the probe reads that only gaudi-device forwards must have a LEGACY
+row. An un-annotated one of either is now a hard FAIL -- a genuinely shipped,
+unprobed kernel, or a knob the dev reader cannot reach through the service that
+runs it, can no longer pass the gate silently.
 
 Exit: 0 = agree, 1 = drift, 2 = the checker could not run.
 
@@ -59,14 +69,17 @@ without `carrier_assert` must each produce exit 1. The build gate
 e.g. one whose read regex stopped matching — fails the build instead of
 reporting OK forever.
 
-The two WARNs are ACCEPTED, in writing, as of h440:
+The two holes h440 once accepted in writing are now closed, not warned (h1124):
   * "N manifest kernel(s) with no probe row": the probe table is a curated
-    fixture set (48 rows against 235 ELFs); most remaining ELFs are A/B
-    ablations reached by env name, not by a body row. Warning by design
-    (module docstring, fact A).
-  * "N probe knob(s) forwarded only by gaudi-device": legacy rows that
-    predate h247. The dangerous direction (gaudi-run only) is a hard FAIL;
-    re-homing these keys is a compose-wide change outside this gate.
+    fixture set, so most remaining ELFs are A/B ablations, test bodies, dead
+    registrations, or shipped defaults covered by another bite. Each is now
+    CLASSIFIED with a reason in probe_registry_card_only.def (KERNEL rows); an
+    un-classified manifest kernel fails.
+  * "N probe knob(s) forwarded only by gaudi-device": these predate h247 and are
+    diagnostic-rung knobs whose only reader is tests/gaudi-bringup.cpp;
+    gaudi-device is the service that runs the probe. Each is annotated (LEGACY
+    rows); an un-annotated device-only knob fails. The dangerous direction
+    (gaudi-run only) was and remains a hard FAIL.
 
 Usage:
   python3 -I docker-gaudi/tools/probe_registry_check.py [--dev <llama.cpp>]
@@ -204,18 +217,25 @@ def parse_registry(path):
 
 
 def parse_manifest(path):
+    """-> ({NAME: SIM_TEST}) -- the manifest rows and each row's kernel sim test.
+
+    Named keys are the ELF base names; the value is field 5 (SIM_TEST): the
+    kernels/tests/<t>_test.cpp that instantiates the ELF, or "" when none does.
+    h1124 reads the sim-test column so a `shipped` KERNEL annotation can be
+    checked against a real kernel-level bite instead of trusted.
+    """
     text = read(path)
     m = re.search(r"set\(\s*ELF_MANIFEST_ROWS\b(.*?)\n\)", text, re.S)
     if not m:
         raise CheckError("manifest: set(ELF_MANIFEST_ROWS ...) not found")
-    rows = []
+    rows = {}
     for raw in re.findall(r'"([^"]*)"', m.group(1)):
         fields = raw.split("|")
         if len(fields) == FIELDS:
-            rows.append(fields[0])
+            rows[fields[0]] = fields[4]
     if not rows:
         raise CheckError("manifest: no rows in %s" % path)
-    return set(rows)
+    return rows
 
 
 def probe_reads(path):
@@ -273,16 +293,39 @@ def parse_compose(path):
 
 
 def parse_card_only(path):
-    """-> ({exact name: reason}, [(prefix, reason)]) from the two row forms.
+    """-> ({exact knob: reason}, [(prefix, reason)], {kernel: (bucket, reason)},
+    {legacy knob: reason}) from the file's four row forms.
 
     A name ending in `*` declares a prefix class (`GAUDI_MCARR_*` matches every
-    name starting `GAUDI_MCARR_`). Everything else is an exact row. Both forms
-    keep the `NAME | reason` shape so the file stays one parseable table.
+    name starting `GAUDI_MCARR_`). Everything else with a `NAME | reason` shape
+    is an exact knob row. h1124 adds two annotation tables parsed here so they
+    live in one hand-edited file:
+        KERNEL <name> | <bucket> | <reason>   a manifest kernel's classification
+        LEGACY <name> | <reason>              a device-only knob that is a rung
     """
-    exact, classes = {}, []
+    exact, classes, kernels, legacies = {}, [], {}, {}
     for ln in read(path).splitlines():
         ln = ln.strip()
         if not ln or ln.startswith("#"):
+            continue
+        fields = [f.strip() for f in ln.split("|")]
+        if fields[0].startswith("KERNEL "):
+            name = fields[0][len("KERNEL "):].strip()
+            if len(fields) != 3 or not name or not fields[1] or not fields[2]:
+                raise CheckError("kernel-row: %r is not 'KERNEL name | bucket | "
+                                 "reason'" % ln)
+            if name in kernels:
+                raise CheckError("kernel-row: %s is annotated twice" % name)
+            kernels[name] = (fields[1], fields[2])
+            continue
+        if fields[0].startswith("LEGACY "):
+            name = fields[0][len("LEGACY "):].strip()
+            if len(fields) != 2 or not name or not fields[1]:
+                raise CheckError("legacy-row: %r is not 'LEGACY name | reason'"
+                                 % ln)
+            if name in legacies:
+                raise CheckError("legacy-row: %s is annotated twice" % name)
+            legacies[name] = fields[1]
             continue
         name, sep, reason = ln.partition("|")
         name, reason = name.strip(), reason.strip()
@@ -295,7 +338,7 @@ def parse_card_only(path):
             classes.append((prefix, reason))
         else:
             exact[name] = reason
-    return exact, classes
+    return exact, classes, kernels, legacies
 
 
 def builder_probe_files(bld):
@@ -497,6 +540,82 @@ def selftest(dev, bld):
             print("  OK      carrier probe without carrier_assert exits 1")
         os.remove(carrier_plant)
 
+        # plant 6 (h1124): an un-annotated, unprobed manifest kernel -- the
+        # shipped-kernel-with-no-bite hole the registry used to pass silently.
+        man_copy = os.path.join(tdev, "ggml", "src", "ggml-gaudi", "kernels",
+                                "elf_manifest.cmake")
+        original_man = open(man_copy, encoding="utf-8").read()
+        planted_man, n_sub = re.subn(
+            r"(set\(\s*ELF_MANIFEST_ROWS\b.*?)(\n\))",
+            r'\1\n"selftest_shipped_kernel|1|0|-||-1||||0"\2',
+            original_man, count=1, flags=re.S)
+        if n_sub != 1:
+            failures.append("plant 6 setup: ELF_MANIFEST_ROWS block not found")
+        else:
+            with open(man_copy, "w", encoding="utf-8") as f:
+                f.write(planted_man)
+            code, out = run()
+            if code != 1 or "selftest_shipped_kernel" not in out:
+                failures.append("planted un-annotated unprobed kernel: exit %d "
+                                "(expected 1 naming selftest_shipped_kernel)"
+                                % code)
+            else:
+                print("  OK      planted un-annotated unprobed kernel exits 1")
+            with open(man_copy, "w", encoding="utf-8") as f:
+                f.write(original_man)
+
+        # plant 7 (h1124): a knob forwarded only by gaudi-device, un-annotated --
+        # the "one service forwards it" hole, now a FAIL instead of a WARN.
+        compose_copy = os.path.join(tbld, "docker-gaudi",
+                                    "docker-compose-run.yml")
+        original_compose = open(compose_copy, encoding="utf-8").read()
+        original_probe = open(probe, encoding="utf-8").read()
+        try:
+            i = original_compose.index("  gaudi-device:")
+            j = original_compose.index("    environment:\n", i) \
+                + len("    environment:\n")
+            planted_compose = (original_compose[:j]
+                               + "      GAUDI_SELFTEST_DEVONLY: "
+                               "${GAUDI_SELFTEST_DEVONLY:-}\n"
+                               + original_compose[j:])
+            setup_ok = "GAUDI_SELFTEST_DEVONLY" in planted_compose
+        except ValueError:
+            setup_ok = False
+        if not setup_ok:
+            failures.append("plant 7 setup: gaudi-device environment not found")
+        else:
+            with open(compose_copy, "w", encoding="utf-8") as f:
+                f.write(planted_compose)
+            with open(probe, "a", encoding="utf-8") as f:
+                f.write('\nstatic const char * _selftest_devonly = '
+                        'getenv("GAUDI_SELFTEST_DEVONLY");\n')
+            code, out = run()
+            if code != 1 or "GAUDI_SELFTEST_DEVONLY" not in out:
+                failures.append("un-annotated device-only knob: exit %d "
+                                "(expected 1 naming GAUDI_SELFTEST_DEVONLY)"
+                                % code)
+            else:
+                print("  OK      un-annotated device-only knob exits 1")
+            with open(compose_copy, "w", encoding="utf-8") as f:
+                f.write(original_compose)
+            with open(probe, "w", encoding="utf-8") as f:
+                f.write(original_probe)
+
+        # plant 8 (h1124): a LEGACY row for a knob that is not device-only -- a
+        # stale annotation must not stand in for a real forwarding fix.
+        original_card = open(card, encoding="utf-8").read()
+        with open(card, "a", encoding="utf-8") as f:
+            f.write("\nLEGACY GAUDI_SELFTEST_LEGACY_STALE | planted stale "
+                    "legacy row\n")
+        code, out = run()
+        if code != 1 or "GAUDI_SELFTEST_LEGACY_STALE" not in out:
+            failures.append("planted stale LEGACY row: exit %d (expected 1 "
+                            "naming GAUDI_SELFTEST_LEGACY_STALE)" % code)
+        else:
+            print("  OK      planted stale LEGACY row exits 1")
+        with open(card, "w", encoding="utf-8") as f:
+            f.write(original_card)
+
         code, out = run()
         if code != 0:
             failures.append("restored copy exited %d (expected 0)" % code)
@@ -538,14 +657,16 @@ def main(argv):
     card_path = os.path.join(bld, "docker-gaudi", "tools",
                              "probe_registry_card_only.def")
 
-    errors, warns = [], []
+    errors, warns, infos = [], [], []
     try:
         bodies, knobs = parse_registry(reg_path)
-        manifest = parse_manifest(manifest_path)
+        manifest_rows = parse_manifest(manifest_path)
+        manifest = set(manifest_rows)
         reads = probe_reads(probe_path)
         written = probe_writes(probe_path)
         services = parse_compose(compose_path)
-        card_only, card_classes = parse_card_only(card_path)
+        card_only, card_classes, kernel_annot, legacy_annot = \
+            parse_card_only(card_path)
         round_files = builder_probe_files(bld)
         round_reads = set()
         for p in round_files:
@@ -613,29 +734,73 @@ def main(argv):
             errors.append("table row '%s' -> kernel '%s' (ELF base '%s') has "
                           "no elf_manifest.cmake row"
                           % (b["alias"], b["kernel"], base))
-    # C. manifest kernels with no row: warning only
+    # C. manifest kernels with no probe row must each be CLASSIFIED (h1124).
+    # The probe table is a curated fixture set, so most remaining ELFs are A/B
+    # ablations (optin), test bodies, dead registrations, or shipped defaults
+    # bitten elsewhere. Each carries a KERNEL row with a reason; an un-annotated
+    # one is a silent hole and FAILS. A `shipped` row must name its bite (a
+    # manifest SIM_TEST, or the op-level test-backend-ops) so the annotation is
+    # not a hiding place.
     unrowed = sorted(manifest - used)
+    KBUCKETS = ("shipped", "optin", "test", "dead")
+    for n in unrowed:
+        if n not in kernel_annot:
+            errors.append("manifest kernel %s has no PROBE_BODY row and no KERNEL "
+                          "annotation (probe_registry_card_only.def); an "
+                          "un-annotated, unprobed kernel is the silent hole "
+                          "h1124 closes" % n)
+    for n in sorted(kernel_annot):
+        bucket, reason = kernel_annot[n]
+        if n not in manifest:
+            errors.append("KERNEL annotation %s is not an elf_manifest.cmake row "
+                          "(stale)" % n)
+            continue
+        if n in used:
+            errors.append("KERNEL annotation %s is already a PROBE_BODY row "
+                          "(stale)" % n)
+        if bucket not in KBUCKETS:
+            errors.append("KERNEL annotation %s has unknown bucket '%s' (want %s)"
+                          % (n, bucket, " | ".join(KBUCKETS)))
+            continue
+        if bucket == "shipped" and not manifest_rows.get(n) \
+                and "test-backend-ops" not in reason:
+            errors.append("KERNEL annotation %s is bucket `shipped` but names no "
+                          "bite (no manifest SIM_TEST and no test-backend-ops in "
+                          "the reason) -- a shipped kernel must name its bite"
+                          % n)
     if unrowed:
-        warns.append("%d manifest kernel(s) with no probe row (warn only): %s"
-                     % (len(unrowed), ", ".join(unrowed[:8])
-                        + (" ..." if len(unrowed) > 8 else "")))
+        from collections import Counter
+        cnt = Counter(b for b, _r in kernel_annot.values())
+        infos.append("%d manifest kernel(s) with no probe row are classified "
+                     "(%d shipped / %d opt-in / %d test / %d dead)"
+                     % (len(unrowed), cnt["shipped"], cnt["optin"],
+                        cnt["test"], cnt["dead"]))
 
     # B. every probe read is forwarded by a run service or classified card-only.
     # The card path is gaudi-device. A knob in gaudi-run but NOT gaudi-device
     # is the dangerous direction (--env silently drops it on the card), so it
-    # fails; the legacy device-only rows are reported as a warning (they were
-    # forwarded there before h247 and are not this check's to re-home).
+    # fails. The device-only knobs are legacy diagnostic-rung reads: each must be
+    # annotated LEGACY (h1124); an un-annotated one fails.
     fwd_any = services["gaudi-run"] | services["gaudi-device"]
     both = services["gaudi-run"] & services["gaudi-device"]
     for n in sorted((services["gaudi-run"] - services["gaudi-device"]) & all_reads):
         errors.append("probe knob %s is forwarded by gaudi-run but not by "
                       "gaudi-device (the card --env drops it)" % n)
     dev_only = sorted((services["gaudi-device"] - services["gaudi-run"]) & all_reads)
+    for n in dev_only:
+        if n not in legacy_annot:
+            errors.append("probe knob %s is forwarded only by gaudi-device and is "
+                          "not annotated LEGACY (probe_registry_card_only.def); "
+                          "forward it from both services or name the legacy rung"
+                          % n)
+    for n in sorted(legacy_annot):
+        if n not in dev_only:
+            errors.append("LEGACY annotation %s is not a device-only forwarded "
+                          "probe knob (stale)" % n)
     if dev_only:
-        warns.append("%d probe knob(s) forwarded only by gaudi-device (legacy; "
-                     "the two run services are not fully in agreement): %s"
-                     % (len(dev_only), ", ".join(dev_only[:6])
-                        + (" ..." if len(dev_only) > 6 else "")))
+        infos.append("%d probe knob(s) forwarded only by gaudi-device are "
+                     "annotated legacy rungs (gaudi-bringup-only readers)" %
+                     len(dev_only))
     for n in sorted(all_reads):
         if n in fwd_any:
             if classified(n):
@@ -725,6 +890,8 @@ def main(argv):
              len(card_classes)))
     for w in warns:
         print("  WARN    %s" % w)
+    for i in infos:
+        print("  NOTE    %s" % i)
     if errors:
         for e in errors:
             print("  FAIL    %s" % e)

@@ -3,6 +3,13 @@
 #
 # Format:  NAME | reason        one exact knob
 #          PREFIX* | reason     a declared class: every knob starting PREFIX
+#          KERNEL <name> | <bucket> | <reason>   (h1124) a manifest-kernel class
+#          LEGACY <name> | <reason>              (h1124) a device-only knob rung
+#
+# The KERNEL/LEGACY tables at the foot of this file close the two warn-only
+# holes h1117 surfaced: an un-annotated manifest kernel with no probe row, or an
+# un-annotated knob only gaudi-device forwards, now FAILS the check instead of
+# warning. See the block header there for the bucket rules.
 #
 # `docker-gaudi/tools/probe_registry_check.py` fails when a knob read by
 # ggml/src/ggml-gaudi/tests/gaudi-bringup.cpp is neither a `${VAR:-}` row in
@@ -177,3 +184,364 @@ GAUDI_H666_* | class: the h666 copy arms (REPS, TIMEOUT_US: the scal PDMA d2d CO
 GAUDI_H696_* | class: the h696_mixed rung (CELL, TARGET, ABN, IMAGE: the mixed-group execution arm -- one scal compute0 program carrying MME + TPC + PDMA, one completion credit, byte-verified destinations); ad-hoc, model-free card diagnostic, set in-container
 GAUDI_NODE_* | class: the h697 mme_node_cost rung (N, K, NTOK, RUNS: the per-term node-cost instrument -- cast, drain, C d2h, widen, f32 h2d around a real GEMM at the node shape); ad-hoc, model-free card diagnostic, set in-container
 GAUDI_HANDOFF_* | class: the h1065 handoff_probe rung (KIND, E, EP, RUNS, WARMUP, QIDA, QIDB, WAIT, and the four *_TEXT ELF overrides: the device-side handoff between two dependent kernels on the registered signal/wait_so/wait_idx/wait_nop ELFs -- same-queue floor, cross-partition, no-dependency control, E-sweep, wait_idx-vs-wait_so; one multi-queue CS per chain); ad-hoc, model-free card diagnostic, set in-container
+
+# ---------------------------------------------------------------------------
+# h1124 -- manifest-kernel classification (KERNEL rows) and device-only knob
+# legacy annotation (LEGACY rows).  probe_registry_check.py reads both:
+#   * every manifest kernel with no PROBE_BODY row MUST carry a KERNEL row
+#     or the gate FAILS (an un-annotated, unprobed kernel is the silent hole);
+#   * bucket is one of shipped | optin | test | dead.  A `shipped` row must
+#     also name its regression bite (a kernels/tests sim test, or the
+#     op-level test-backend-ops run) or the gate FAILS;
+#   * every knob the probe reads that only gaudi-device forwards MUST carry a
+#     LEGACY row, or the gate FAILS.  These are diagnostic-rung knobs whose
+#     only reader is tests/gaudi-bringup.cpp (no shipped-backend reader);
+#     gaudi-device is the service that runs the probe, so the forward is
+#     correct where it is needed.  A LEGACY row that is NOT device-only is stale.
+# ---------------------------------------------------------------------------
+
+# -- KERNEL <name> | <bucket> | <reason>  (the 195 manifest kernels with no probe row)
+KERNEL add_bcast_f32 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL add_f32 | shipped | dispatch default; kernel bite: kernels/tests/add_f32_test.cpp
+KERNEL add_f32_tail | shipped | dispatch default; kernel bite: kernels/tests/add_f32_test.cpp
+KERNEL bc_probe | test | kernel/probe body; kernel bite: kernels/tests/bc_probe_test.cpp
+KERNEL bf16_probe | test | kernel/probe body; kernel bite: kernels/tests/bf16_probe_test.cpp
+KERNEL cast_f16_to_f32 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL cast_f32_to_bf16 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL cast_f32_to_f16 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL concat_f32 | shipped | dispatch default; kernel bite: kernels/tests/concat_f32_test.cpp
+KERNEL copy_f32 | shipped | dispatch default; kernel bite: kernels/tests/copy_f32_test.cpp
+KERNEL copy_packed_f32 | optin | env-gated A/B variant; kernel bite: kernels/tests/copy_packed_f32_test.cpp
+KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; op bite: test-backend-ops
+KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL flash_attn_ext_f32_abl_kv | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_abl_red | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_abl_soft | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
+KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
+KERNEL flash_attn_ext_f32_chains2_accx2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_maskscalar | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_maskscalar_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_x2dot | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL flash_attn_ext_f32_x2dot_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gated_delta_net_f32_abl2_attn | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_kq | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_load | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_pro | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_qk | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_reduce | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_abl2_state | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_cephes | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_daddr | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gated_delta_net_f32_fused | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_noflush2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_pipe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_rb1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_rb16 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_rb2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_rb4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_skel2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gated_delta_net_f32_uj8 | optin | env-gated A/B variant; kernel bite: kernels/tests/gated_delta_net_f32_uj8_test.cpp
+KERNEL gdn_abl_attn | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gdn_abl_load | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gdn_abl_reduce | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gdn_abl_skeleton | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gdn_abl_state | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gdn_block_f32 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gdn_red_x2q | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gdn_red_x2q_rb1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gdn_red_x2q_rb2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gdn_red_x2q_rb4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemm_f16_wide_tok | shipped | dispatch default; kernel bite: kernels/tests/gemm_f16_wide_tok_test.cpp
+KERNEL gemv_f32_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_f32_abl_gone | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_f32_abl_mac | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_f32_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_f32_tok2 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_f32_test.cpp
+KERNEL gemv_f32_tok4 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_f32_test.cpp
+KERNEL gemv_iq4_xs_lanes | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
+KERNEL gemv_iq4_xs_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
+KERNEL gemv_mxfp4_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_mxfp4_abl_idx | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_mxfp4_abl_lut | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_mxfp4_abl_mac | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_mxfp4_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_mxfp4_lanes_tok4 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_abl_gone | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_abl_mac | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_abl_unp | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_bias_sp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_blk128bias | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_blk128half | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_blk128shuf_rot | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_k2_pipe0 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_k2_pipe1 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_k2_pipe2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_k2_pipe4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_lanes_gu | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_lanes_gu1p | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lanes_gu2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lanes_gu4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lanes_guw | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lanes_tok4 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_lanes_tok_blk128probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lanes_tok_zw4 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_lanes_tok_zw4_csplit | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_lshr | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_pdpd | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_pf4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_u4cvt | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_u4cvt_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_0_xhoist | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_k_lanes_gu | shipped | dispatch default; kernel bite: kernels/tests/gemv_q4_k_test.cpp
+KERNEL gemv_q4_k_lanes_gu_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_lanes_gu_u4cvt | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_lanes_gu_u4cvt_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_lanes_gu_u4cvt_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q4_k_test.cpp
+KERNEL gemv_q4_k_tok2_uj2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_tok2_uj4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_k_tok4_uj2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q4_k_tok4_uj8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q5_k_lanes_gu | shipped | dispatch default; kernel bite: kernels/tests/gemv_q5_k_test.cpp
+KERNEL gemv_q5_k_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q5_k_test.cpp
+KERNEL gemv_q6_k_lanes_pre_k21 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q6_k_lanes_tok2 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q6_k_test.cpp
+KERNEL gemv_q6_k_tok4_uj2 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q6_k_test.cpp
+KERNEL gemv_q6_k_tok4_uj2_diet | test | kernel/probe body; kernel bite: kernels/tests/gemv_q6_k_test.cpp
+KERNEL gemv_q6_k_tok4_uj4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k14_both | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k14_split | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k14_xhoist | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_c2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_c4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_c8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact_c4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact_c8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact_nowts | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact_u16 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_noact_u8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_nomac | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_nowts | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_u1 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_u16 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_u4 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_k2_u8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_lanes_bc | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_0_lanes_bc_test.cpp
+KERNEL gemv_q8_0_lanes_gu | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q8_0_lanes_gu_hoist | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q8_0_lanes_splitk | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL gemv_q8_0_lanes_splitk4_rolled | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_lanes_splitk4_tok1 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL gemv_q8_0_lanes_splitk4_tok2 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL gemv_q8_0_lanes_splitk4_tok2_adiet | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL gemv_q8_0_lanes_splitk4_tok2_diet | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL gemv_q8_0_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_0_test.cpp
+KERNEL gemv_q8_0_lanes_tok4_bc | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_0_lanes_tok4_bc_test.cpp
+KERNEL gemv_q8_0_splitk16 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_splitk2 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL gemv_q8_0_splitk4 | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL gemv_q8_0_splitk8 | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL get_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/get_rows_f32_test.cpp
+KERNEL i8_pack_blk128 | test | bringup-probe / kernel-test body only; not a shipped dispatch target
+KERNEL imac_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL k35_probe | test | kernel/probe body; kernel bite: kernels/tests/k35_probe_test.cpp
+KERNEL ld_probe | test | kernel/probe body; kernel bite: kernels/tests/ld_probe_test.cpp
+KERNEL mme_chain | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL mul_f32 | shipped | dispatch default; kernel bite: kernels/tests/mul_f32_test.cpp
+KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
+KERNEL quantize_q8_1_pack | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL quantize_q8_1_pack_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL quantize_q8_1s | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1s_test.cpp
+KERNEL reduce_splitk | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
+KERNEL rms_norm_f32 | shipped | dispatch default; kernel bite: kernels/tests/rms_norm_f32_test.cpp
+KERNEL rms_norm_f32_strided | shipped | dispatch default; kernel bite: kernels/tests/rms_norm_f32_test.cpp
+KERNEL rms_norm_scale_f32 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL rope_f32 | shipped | dispatch default; kernel bite: kernels/tests/rope_f32_test.cpp
+KERNEL s4_probe | test | kernel/probe body; kernel bite: kernels/tests/s4_probe_test.cpp
+KERNEL scale_f32 | shipped | dispatch default; kernel bite: kernels/tests/scale_f32_test.cpp
+KERNEL set_rows_f16 | shipped | dispatch default; kernel bite: kernels/tests/set_rows_f16_test.cpp
+KERNEL set_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/set_rows_f32_test.cpp
+KERNEL shuf_probe | optin | env-gated A/B variant; kernel bite: kernels/tests/shuf_probe_test.cpp
+KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/tests/shuffle_transpose_f32_test.cpp
+KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
+KERNEL stage0_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage10_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage1_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage2_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage3_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage4_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage5_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage6_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage7_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL stage9_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL swiglu_f32 | shipped | dispatch default; kernel bite: kernels/tests/swiglu_f32_test.cpp
+KERNEL unary_sigmoid | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
+KERNEL unary_silu | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
+KERNEL unary_softplus | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
+KERNEL unpack_probe | test | kernel/probe body; kernel bite: kernels/tests/unpack_probe_test.cpp
+KERNEL wait_idx | shipped | dispatch default; op bite: test-backend-ops
+KERNEL wait_nop | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL wait_so | shipped | dispatch default; op bite: test-backend-ops
+KERNEL x2_probe | test | kernel/probe body; kernel bite: kernels/tests/x2_probe_test.cpp
+KERNEL x2_zp_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+
+# -- LEGACY <name> | <reason>  (the 147 knobs gaudi-device forwards and gaudi-run does not)
+LEGACY GAUDI_ARCQ_NOPUSH | CQ/arc bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_CQ_DCORE | CQ/arc bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_CQ_QID | CQ/arc bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_DUMP_DCCM | DCCM dump rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_DK | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_GQA | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_KV | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_MROWS | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_NHK | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_NT | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_SPARSE | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FA_VERIFY | flash-attn bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_CTX_MAP | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_ENG_SM_DCORE | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_ENG_SM_QID | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_FENCE | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_NOLOCAL | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_NOP | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_NOP_FIELD | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_NO_TLB_WARMUP | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_ALL | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_ARC | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_CFG | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_MME | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_NO_TAIL | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_RAW | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SCHED_STRICT | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SM_DUMP | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SM_DUMP_GLBL | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SM_REPLAY | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_SM_SNAP | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_FW_STEPS | fw_bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_ACT_SRAM | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_K | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_KERNEL | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_N | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_PULSES | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_REFDESC | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_RUNS | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_SLEEP | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_SPLIT | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_TID_HALF | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_WARMUP | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_WMODE | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_GEMV_W_SRAM | gemv_probe rung (ELF/shape selector): read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_HOSTMAP_MB | hostmap rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_HOSTMAP_RUNS | hostmap rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_AUX_READBACK | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_CFG_ONLY | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_CORE | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_DCCM_PROBE | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_DCCM_WALK | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_DUMP_CFG | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_FORCE_RUN | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_GENERIC_DCCM | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_HOLD | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_MME_MUL | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_NOVERIFY | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_NO_DEBUG | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_NO_RUN_FENCE | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_PCI_SCAL | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_SCAL_DCCM | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_SKIP_CQ | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_M3B_SKIP_DCCM_POLL | M3B DCCM/MME bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_ARM | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_CHAIN | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_CMD | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_DT | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_MASK_IDLE | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_POST_DESC_CLR | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_POST_NULL | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_WAIT1_MS | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_MME_WAIT2_MS | mme bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_CB | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_CHANNELS | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_CHUNK_KB | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_DST | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_ENGINE | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_ENGINES | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_MB | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_QIDS | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_RUNS | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_PDMA_STREAMS | PDMA fill/copy rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_DEBUG | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_K | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_KERNEL | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_N | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_NOSCHECK | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_RUNS | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_SPLITK | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_Q8_W_SRAM | q8 probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_RPL_DIRECT | gaudi-bringup diagnostic rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_RPL_KERNEL | gaudi-bringup diagnostic rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_CALL_TPC | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_CB_OFF | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_CHUNKS | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_EB | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_N | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_NO_VERIFY | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_POLL | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_QIDS | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_RESET | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_ROUNDS | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_SIGNAL | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_SLEEP | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_SO | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_SUBMIT | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_TARGET | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_TEXT | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_S11_WAIT_TEXT | s11_order rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SCAL_AUX_VIA | scal-init rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SCAL_CFG_REF | scal-init rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SCAL_CFG_SIZE | scal-init rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SCAL_CFG_STAGES | scal-init rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SCAL_CFG_SUBMIT | scal-init rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_SM_QID | SM queue rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE | gaudi-bringup diagnostic rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_BODY | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_DCORE_MASK | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_DEBUG | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_DUMPFILE | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_ITEMS | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_K | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_PARTS | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_RUNS | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STAGE_WARMUP | stage probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_DCORE_MASK | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_DEBUG | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_K | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_MODE | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_N | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_PARTS | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_RUNS | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_STREAM_WARMUP | stream_probe rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_ALLOC_AFTER | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_DRAM | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_EB | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_KCFG | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_KID | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_LUT | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_N | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_PULSES | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_REPLAY | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_SLEEP | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_SO | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_TEXT | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+LEGACY GAUDI_TPC_TID | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
