@@ -346,6 +346,100 @@ _gate_exact_selftest() { # a copy with the old assert planted MUST exit 1
     return "$ok"
 }
 
+# ── the 11-place ELF registration checker (P9 env allowlists, h1144) ─────────
+#
+# elf_manifest_check.py ties the manifest to the 11 registration places
+# (kernels/CMakeLists.txt, the glue tables, BUILD_TARGETS, the env allowlists
+# and the dispatch names). Until h1144 nothing ran it, so a forwarded dead knob
+# (GGML_GAUDI_CS_GROUP) sat red for several rounds. This gate makes the P9 half
+# load-bearing: every read knob must be forwarded by docker-compose-run.yml or
+# classified in ENV_UNFORWARDED_OK, and every forwarded knob must be read. The
+# checker needs --builder for the compose half, and a missing builder/compose
+# would make P9 skip -- so the gate FAILS CLOSED (exit 2), never silently skips.
+_emc="$_dev/ggml/src/ggml-gaudi/kernels/elf_manifest_check.py"
+_emc_kernels="$_dev/ggml/src/ggml-gaudi/kernels"
+_emc_backend="$_dev/ggml/src/ggml-gaudi"
+
+_gate_elf_manifest() {
+    if [ -z "${_builder:-}" ]; then
+        echo "  FAIL    elf_manifest_check: --builder is empty (fail closed)"
+        return 2
+    fi
+    if [ ! -f "$_emc" ]; then
+        echo "  MISSING elf_manifest_check.py: $_emc"
+        return 2
+    fi
+    if [ ! -f "$_builder/docker-gaudi/docker-compose-run.yml" ]; then
+        echo "  FAIL    elf_manifest_check: compose not under $_builder (P9 would skip; fail closed)"
+        return 2
+    fi
+    local rc=0
+    "$_py" -I "$_emc" --kernels "$_emc_kernels" --backend "$_emc_backend" \
+        --builder "$_builder" || rc=$?
+    return "$rc"
+}
+
+# The checker must still bite. Both plants run against an ISOLATED copy of the
+# compose file (the live file is never written); each MUST exit non-zero, and
+# the unmodified copy MUST exit 0 so a red below is attributable to the plant.
+_gate_elf_manifest_selftest() {
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) \
+        || { echo "  FAIL    elf selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/builder/docker-gaudi"
+    cp "$_builder/docker-gaudi/docker-compose-run.yml" \
+        "$tmp/builder/docker-gaudi/docker-compose-run.yml"
+    if [ -f "$_builder/docker-gaudi/build_in_container.sh" ]; then
+        cp "$_builder/docker-gaudi/build_in_container.sh" \
+            "$tmp/builder/docker-gaudi/build_in_container.sh"
+    fi
+    _emc_run() {
+        "$_py" -I "$_emc" --kernels "$_emc_kernels" \
+            --backend "$_emc_backend" --builder "$tmp/builder" 2>&1
+    }
+
+    # baseline: the unmodified copy passes (so a red below is the plant)
+    rc=0; _emc_run > "$tmp/base.out" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        echo "  OK      unmodified copy passes"
+    else
+        echo "  FAIL    unmodified copy did not pass (exit $rc); the plant cannot be isolated"
+        ok=1
+    fi
+
+    # plant (a): drop a read knob's forwarding from every service -> read-but-not-forwarded
+    if ! grep -q 'GGML_GAUDI_D6:' \
+            "$tmp/builder/docker-gaudi/docker-compose-run.yml"; then
+        echo "  FAIL    elf selftest: plant knob GGML_GAUDI_D6 not in compose"
+        ok=1
+    fi
+    grep -v 'GGML_GAUDI_D6:' "$_builder/docker-gaudi/docker-compose-run.yml" \
+        > "$tmp/builder/docker-gaudi/docker-compose-run.yml"
+    rc=0; _emc_run > "$tmp/miss.out" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "  OK      a planted missing forwarding fails the checker (exit $rc)"
+    else
+        echo "  FAIL    a planted missing forwarding still passed"
+        ok=1
+    fi
+
+    # plant (b): add a forwarded knob nothing reads -> dead knob
+    cp "$_builder/docker-gaudi/docker-compose-run.yml" \
+        "$tmp/builder/docker-gaudi/docker-compose-run.yml"
+    printf '      GGML_GAUDI_DOES_NOT_EXIST: ${GGML_GAUDI_DOES_NOT_EXIST:-}\n' \
+        >> "$tmp/builder/docker-gaudi/docker-compose-run.yml"
+    rc=0; _emc_run > "$tmp/dead.out" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "  OK      a planted dead forwarded knob fails the checker (exit $rc)"
+    else
+        echo "  FAIL    a planted dead forwarded knob still passed"
+        ok=1
+    fi
+
+    rm -rf "$tmp"
+    return "$ok"
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -405,6 +499,15 @@ _exact_test "$_exact_src" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: exact rung self-test (planted old assert) =="
     _gate_exact_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: elf manifest registration (P9 env allowlists) =="
+_grc=0
+_gate_elf_manifest || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: elf manifest self-test (planted drift) =="
+    _gate_elf_manifest_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
