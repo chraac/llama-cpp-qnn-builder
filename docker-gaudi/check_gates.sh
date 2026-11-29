@@ -719,6 +719,102 @@ LOG
     return "$ok"
 }
 
+# ── the pre-card decode gate (h1167): the decode analogue of the Amdahl gate ──
+#
+# decode_gate.py reads the h1156 ladder (the one card-free depth-scaling model:
+# 27B tg128 13.61/8.75/3.31 t/s at -d 0/4096/16384, plus the -nkvo 0 d0 9.77)
+# and a few rev-cited record constants (h1146 ordering, L10 host residual) and
+# emits PROCEED/CLOSE for the five decode hypotheses A-E, then the round's
+# decode queue. NO model, NO card, NO build. The gate row pins the queue the
+# current numbers produce; a moved ladder that flips a verdict (e.g. a flat
+# d16384 cell closes the depth campaign) must fail the row.
+#
+# Fail closed: a missing log, a log without the expected rev marker, or a
+# ladder cell outside its pin band is exit 2 -- never a silent pass. The gate
+# that reads the campaigns' own logs must not drift with them (h1159).
+_dg="$_builder/docker-gaudi/tools/decode_gate.py"
+_dg_log="$_builder/run_logs/gaudi/device/bash_._h1156_probe.sh_main.98ed54a09.log"
+
+_decode_gate() { # the live queue the current inputs produce
+    local out rc=0 want ok=0
+    if [ ! -f "$_dg" ]; then
+        echo "  MISSING decode_gate.py: $_dg"; return 2
+    fi
+    out=$("$_py" -I "$_dg" 2>&1) || rc=$?
+    printf '%s\n' "$out" | grep -E 'inputs:|VERDICT' | sed 's/^/    /' || true
+    if [ "$rc" -ne 0 ]; then
+        echo "  FAIL    decode_gate exited $rc (missing/drift/unattested input)"
+        return 1
+    fi
+    # The pinned decode queue: A/B/C CLOSE (floored), D/E PROCEED (material,
+    # unmeasured). A number that flips one of these changes which campaign gets
+    # a lane -- that is drift, and it fails here.
+    for want in 'A CLOSE' 'B CLOSE' 'C CLOSE' 'D PROCEED' 'E PROCEED'; do
+        if ! printf '%s\n' "$out" | grep -qE "VERDICT ${want}([[:space:]]|$)"; then
+            echo "  FAIL    decode gate: expected 'VERDICT ${want}'"
+            ok=1
+        fi
+    done
+    [ "$ok" -eq 0 ] && echo "  OK      decode queue: A/B/C CLOSE, D/E PROCEED (card-free)"
+    return "$ok"
+}
+
+# The gate must still bite. Three plants: (1) a moved ladder cell MUST fail
+# closed (exit 2 input drift), (2) a flat ladder MUST flip D to CLOSE -- the
+# verdict math is not vacuous, (3) a missing log MUST exit 2 (never a pass).
+_decode_gate_selftest() {
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    decode gate selftest: mktemp failed"; return 2; }
+    if [ ! -f "$_dg_log" ]; then
+        echo "  FAIL    decode gate selftest: live log not found: $_dg_log"
+        rm -rf "$tmp"; return 2
+    fi
+
+    # baseline: the unmodified log passes (so a red below is attributable to the plant)
+    rc=0; "$_py" -I "$_dg" > "$tmp/base.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ] && grep -q 'VERDICT D PROCEED' "$tmp/base.out"; then
+        echo "  OK      unmodified log passes (D PROCEED)"
+    else
+        echo "  FAIL    unmodified log did not pass"; sed 's/^/    /' "$tmp/base.out"; ok=1
+    fi
+
+    # plant 1: the d16384 cell moved 3.31 -> 13.00 (a flat-ish depth) -> exit 2
+    sed 's/3\.31/13.00/' "$_dg_log" > "$tmp/plant.log"
+    cmp -s "$_dg_log" "$tmp/plant.log" \
+        && { echo "  FAIL    decode gate selftest: the ladder plant did not change the log"; ok=1; }
+    rc=0; "$_py" -I "$_dg" --log "$tmp/plant.log" > "$tmp/p1.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 2 ]; then
+        echo "  OK      a moved ladder cell fails closed (exit 2)"
+    else
+        echo "  FAIL    a moved ladder cell did not fail closed (exit $rc)"; ok=1
+    fi
+
+    # plant 2: a flat ladder via --ladder MUST flip D to CLOSE (math not vacuous)
+    rc=0; "$_py" -I "$_dg" --ladder 13.6,13.5,13.4 --nk0 13.5 --no-pin \
+        > "$tmp/p2.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ] && grep -q 'VERDICT D CLOSE' "$tmp/p2.out"; then
+        echo "  OK      a flat ladder flips D to CLOSE (verdict is computed, not editorial)"
+    else
+        echo "  FAIL    a flat ladder did not flip D to CLOSE (exit $rc)"
+        sed 's/^/    /' "$tmp/p2.out"; ok=1
+    fi
+
+    # plant 3: a missing log MUST exit 2 with a named reason
+    rc=0; "$_py" -I "$_dg" --log "$tmp/absent.log" > "$tmp/p3.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 2 ] && grep -qi 'missing input' "$tmp/p3.out"; then
+        echo "  OK      a missing log exits 2 with a named reason"
+    else
+        echo "  FAIL    a missing log did not exit 2 with a named reason (exit $rc)"; ok=1
+    fi
+
+    rm -rf "$tmp"
+    if [ "$ok" -ne 0 ]; then
+        echo "DECODE GATE SELFTEST FAIL: the decode gate no longer bites"; return 1
+    fi
+    echo "DECODE GATE SELFTEST OK: a moved cell, a flat ladder, and a missing log all bite"
+    return 0
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -814,6 +910,15 @@ _sim_ctest_gate "$_sim_ctest_log" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: sim ctest gate self-test (planted 0-match + failing log) =="
     _sim_ctest_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: pre-card decode gate (h1167: the decode queue) =="
+_grc=0
+_decode_gate || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: decode gate self-test (planted drift + flat ladder + missing log) =="
+    _decode_gate_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 

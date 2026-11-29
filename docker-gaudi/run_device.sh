@@ -285,8 +285,27 @@ fi
 
 if [ -n "$_cmd" ]; then
     echo "--- running: $_cmd ---"
-    # rung output is evidence: tee it to a commit-attributed log the fetch step
-    # can pick up (run_in_container.sh only writes logs for its own test path)
+    # rung output is evidence: capture it in a commit-attributed log the fetch
+    # step can pick up (run_in_container.sh only writes logs for its own test
+    # path).
+    #
+    # h1165 -- the TEARDOWN HANG fix. This used to be
+    #     ... $_cmd 2>&1 | tee $_log; exit ${PIPESTATUS[0]}
+    # Every probe that backgrounds a helper (`( sleep N; kill ... ) &`, a
+    # sampler, a watchdog) made an orphan inherit the probe's stdout -- the
+    # write end of tee's stdin pipe. The probe's own main flow returns and
+    # `bash -c` reaches `exit`, but tee never sees EOF while that orphan lives,
+    # so the pipeline never finishes, `bash -c` never exits, and
+    # `docker compose run` hangs Up after "done" (h1150/h1154/h1156).
+    #
+    # The pipe is the defect, not the probe: tee cannot EOF while ANY writer is
+    # alive. So drop the pipe. The probe is backgrounded writing straight to the
+    # log FILE (a file fd never blocks the shell); `wait` waits for the probe
+    # alone, not its orphaned helpers; a `tail -f` gives the same live stream
+    # the tee did; and when the container's PID 1 exits, Docker reaps the
+    # leftover helpers. Output is complete in the file and (bar a tail race for
+    # the last buffered bytes) on stdout. h1150's local `>/dev/null 2>&1` on its
+    # watchdog is the same discipline, now enforced for every probe here.
     _cmd_log_name="$(printf '%s' "$_cmd" | tr ' /' '__')"
     # h280: capture the status with `|| _status=$?`. `set -e` (line 50) would
     # otherwise abort the script on the failing ssh, so the fetch below would
@@ -294,11 +313,16 @@ if [ -n "$_cmd" ]; then
     # to scp one back by hand).
     _status=0
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
-           --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi && \
-           _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown) && \
-           mkdir -p \$RUN_LOG_PATH/gaudi && \
-           _log=\$RUN_LOG_PATH/gaudi/${_cmd_log_name}.\$_rev.log && echo log file: \$_log && \
-           LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd 2>&1 | tee \$_log; exit \${PIPESTATUS[0]}'" \
+           --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi || exit 1; \
+           _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown); \
+           mkdir -p \$RUN_LOG_PATH/gaudi; \
+           _log=\$RUN_LOG_PATH/gaudi/${_cmd_log_name}.\$_rev.log; echo log file: \$_log; \
+           : > \$_log; \
+           tail -n +1 -f \$_log & _t=\$!; \
+           LD_LIBRARY_PATH=/mnt/build_gaudi:\$LD_LIBRARY_PATH $_cmd > \$_log 2>&1 & _p=\$!; \
+           wait \$_p; _rc=\$?; \
+           sleep 0.3; kill \$_t 2>/dev/null; wait \$_t 2>/dev/null; \
+           exit \$_rc'" \
         || _status=$?
 else
     echo "--- running test-backend-ops on the device host ---"
