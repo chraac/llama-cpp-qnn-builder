@@ -248,7 +248,7 @@ KERNEL gdn_abl_load | test | bringup-probe / kernel-test body only; not a shippe
 KERNEL gdn_abl_reduce | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL gdn_abl_skeleton | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL gdn_abl_state | test | bringup-probe / kernel-test body only; not a shipped dispatch target
-KERNEL gdn_block_f32 | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gdn_block_f32 | shipped | dispatch default; kernel bite: kernels/tests/gdn_block_f32_test.cpp
 KERNEL gdn_red_x2q | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gdn_red_x2q_rb1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gdn_red_x2q_rb2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
@@ -277,7 +277,7 @@ KERNEL gemv_q4_0_bias_sp | optin | env-gated A/B variant or diagnostic body; not
 KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_blk128bias | shipped | dispatch default; op bite: test-backend-ops
+KERNEL gemv_q4_0_blk128bias | shipped | dispatch default; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
 KERNEL gemv_q4_0_blk128half | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128shuf_rot | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
