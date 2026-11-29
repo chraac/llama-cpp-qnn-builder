@@ -534,12 +534,14 @@ _1b_pin_selftest() { # the 1B pin gate must not be vacuous
 # ── the 16K fill pin (h1159): structural shape check, card-free ──────────────
 #
 # fill_pins.def pins h1140's pp16384 fill (-t 6): wall 249.0 s, thread-equiv
-# 3.76, max busy 6, the two-fill CPU timer 1879168411 us, leader R 0.561. The
-# WALL is the pinned assertion (the product quotes it); CPU and thread-equiv are
-# the record. This layer validates the def's SHAPE only (never a run): exactly
-# five FILL-16K- rows, every row load-gated (load<1.0), every row quoting a
-# record, and the wall row on its exact value + band. The card-armed check is
-# docker-gaudi/h1159_fillpin.sh (run by h1156), which SKIPs a loaded cell.
+# 3.76, max busy 6, the two-fill CPU timer 1879168411 us, leader R 0.561, plus
+# (h1164) the D4096-LADDER structural row 8.75 +-2.7%. The WALL is the pinned
+# assertion (the product quotes it); CPU and thread-equiv are the record. This
+# layer validates the def's SHAPE only (never a run): exactly five FILL-16K-
+# rows, the D4096-LADDER row on its pinned value/band, every row load-gated
+# (load<1.0), every row quoting a record, and the wall row on its exact value +
+# band. The card-armed check is docker-gaudi/h1159_fillpin.sh (run by h1156),
+# which SKIPs a loaded cell.
 _fill_pin_check() { # <dir> -> 0 pinned-and-consistent, 1 drift
     local dir="$1" pin="$1/fill_pins.def" rc=0
     if [ ! -f "$pin" ]; then
@@ -553,6 +555,7 @@ _fill_pin_check() { # <dir> -> 0 pinned-and-consistent, 1 drift
         'FILL-16K-FILL-CPU:1879168411:5.0'
         'FILL-16K-LEADER-R:0.561:10.0')
     local spec arm rest want wband row n value band pre record
+    local lrow lvalue lband lpre lrecord
     for spec in "${_rows[@]}"; do
         arm="${spec%%:*}"; rest="${spec#*:}"; want="${rest%%:*}"; wband="${rest##*:}"
         row=$(grep -E "^[[:space:]]*${arm}[[:space:]]*\|" "$pin" || true)
@@ -581,19 +584,45 @@ _fill_pin_check() { # <dir> -> 0 pinned-and-consistent, 1 drift
             echo "  FAIL    $arm row has no record"; rc=1
         fi
     done
-    # exactly five data rows -- a dropped or extra FILL-16K- row is drift
+    # exactly five FILL-16K- data rows -- a dropped or extra FILL-16K- row is drift
     n=$(grep -cE "^[[:space:]]*FILL-16K-" "$pin" || true)
     if [ "$n" -ne 5 ]; then
         echo "  FAIL    $n FILL-16K- rows in $pin (want 5)"; rc=1
     fi
-    [ "$rc" -eq 0 ] && echo "  OK      fill_pins.def: 5 rows pinned, wall 249.0 +-2%, every row load-gated"
+    # the D4096-LADDER structural row (h1164): the widened +-2.7% re-pin the
+    # h1156/h1168 drivers apply in code, now declared as a row the gate reads.
+    lrow=$(grep -E "^[[:space:]]*D4096-LADDER[[:space:]]*\|" "$pin" || true)
+    if [ -z "$lrow" ]; then
+        echo "  FAIL    no D4096-LADDER row in $pin"; rc=1
+    elif [ "$(printf '%s\n' "$lrow" | wc -l)" -ne 1 ]; then
+        echo "  FAIL    $(printf '%s\n' "$lrow" | wc -l) D4096-LADDER rows in $pin (want 1)"; rc=1
+    else
+        IFS='|' read -r _ lvalue lband lpre lrecord <<< "$lrow"
+        lvalue=$(printf '%s'  "$lvalue"  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        lband=$(printf '%s'   "$lband"   | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        lpre=$(printf '%s'    "$lpre"    | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        lrecord=$(printf '%s' "$lrecord" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        if [ "$lvalue" != "8.75" ]; then
+            echo "  FAIL    D4096-LADDER value '$lvalue' != pinned '8.75'"; rc=1
+        fi
+        if [ "$lband" != "2.7" ]; then
+            echo "  FAIL    D4096-LADDER band '$lband' != pinned '2.7'"; rc=1
+        fi
+        if [ "$lpre" != "load<1.0" ]; then
+            echo "  FAIL    D4096-LADDER precondition '$lpre' != load<1.0 (a loaded absolute drifts, h1139/h1142)"; rc=1
+        fi
+        if [ -z "$lrecord" ]; then
+            echo "  FAIL    D4096-LADDER row has no record"; rc=1
+        fi
+    fi
+    [ "$rc" -eq 0 ] && echo "  OK      fill_pins.def: 5 fill rows + D4096-LADDER pinned (wall 249.0 +-2%, ladder 8.75 +-2.7%), every row load-gated"
     return "$rc"
 }
 
 _fill_pin_selftest() { # the 16K fill pin gate must not be vacuous
     local tmp ok=0
     tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    16K fill pin selftest: mktemp failed"; return 2; }
-    mkdir -p "$tmp/base" "$tmp/moved" "$tmp/nopre"
+    mkdir -p "$tmp/base" "$tmp/moved" "$tmp/nopre" "$tmp/lad"
 
     # baseline: the live def passes (so a red below is attributable to the plant)
     cp "$_builder/docker-gaudi/fill_pins.def" "$tmp/base/fill_pins.def"
@@ -621,11 +650,21 @@ _fill_pin_selftest() { # the 16K fill pin gate must not be vacuous
         echo "  OK      a planted missing precondition fails the 16K fill pin"
     fi
 
+    # plant 3: the D4096-LADDER value moved 8.75 -> 8.10 -> MUST fail (the row is read)
+    sed '/^D4096-LADDER/ s/8\.75/8.10/' "$tmp/base/fill_pins.def" > "$tmp/lad/fill_pins.def"
+    cmp -s "$tmp/base/fill_pins.def" "$tmp/lad/fill_pins.def" \
+        && { echo "  FAIL    16K fill pin selftest: the d4096 plant did not change the file"; ok=1; }
+    if _fill_pin_check "$tmp/lad" > "$tmp/lad.out" 2>&1; then
+        echo "  FAIL    a planted moved d4096 value still passed the 16K fill pin"; ok=1
+    else
+        echo "  OK      a planted moved d4096 value fails the 16K fill pin"
+    fi
+
     rm -rf "$tmp"
     if [ "$ok" -ne 0 ]; then
         echo "16K FILL PIN SELFTEST FAIL: the fill pin no longer catches drift"; return 1
     fi
-    echo "16K FILL PIN SELFTEST OK: a moved wall and a missing precondition both bite"
+    echo "16K FILL PIN SELFTEST OK: a moved wall, a missing precondition, and a moved d4096 all bite"
     return 0
 }
 
@@ -899,7 +938,7 @@ echo "== gate: 16K fill pin (h1159 shape) =="
 _grc=0
 _fill_pin_check "$_builder/docker-gaudi" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
-    echo "== gate: 16K fill pin self-test (planted moved wall + missing precondition) =="
+    echo "== gate: 16K fill pin self-test (planted moved wall, missing precondition, moved d4096) =="
     _fill_pin_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"

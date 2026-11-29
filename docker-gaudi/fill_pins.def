@@ -21,14 +21,26 @@
 #   h1156) asserts the wall +-2 %, thread-equiv +-5 %, and busy==6, and SKIPs a
 #   cell taken at load >= 1.0 (a loaded absolute is never asserted as a pass).
 #
-# Validated card-free by docker-gaudi/check_gates.sh (_fill_pin_check: 5 rows,
-# the exact wall value, every row load-gated, every row quoting a record). The
-# card-armed assertion is docker-gaudi/h1159_fillpin.sh -- never run here.
+# The D4096-LADDER row (h1164) makes the widened d4096 re-pin structural: the
+# h1156/h1168 drivers apply 8.75 +-2.7% in code (the cell's ~2.5% variance
+# exceeds the old +-1.18% band), so it is declared here as the row check_gates
+# reads, instead of living only in the drivers' constants.
+#
+# Validated card-free by docker-gaudi/check_gates.sh (_fill_pin_check: the 5
+# FILL-16K- rows + the D4096-LADDER row, the exact wall value, every row
+# load-gated, every row quoting a record). The card-armed assertion is
+# docker-gaudi/h1159_fillpin.sh -- never run here.
 FILL-16K-WALL          | 249.0      | 2.0   | load<1.0 | h1140 a478efd44 (single-rep fill wall; bench pp16384 65.85 t/s -> 16384/65.85 = 248.8 s; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log rep 52.18->301.01 s)
 FILL-16K-THREAD-EQUIV  | 3.76       | 5.0   | load<1.0 | h1140 a478efd44 (sampler thread_equiv_total=3.76; timer cross-check 3.77 = 1879168411/2/1e6/249.0; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log)
 FILL-16K-MAX-BUSY      | 6          | exact | load<1.0 | h1140 a478efd44 (max_busy_threads(overall)=6 of 12 vCPU; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log)
 FILL-16K-FILL-CPU      | 1879168411 | 5.0   | load<1.0 | h1140 a478efd44 (TWO-FILL timer value: graphs 19520 = 2x9760, so per-fill ~939.6 s = 1879168411/2 us; run_logs/gaudi/device/h1140_arm1.a478efd44.log fill_cpu_us=1879168411)
 FILL-16K-LEADER-R      | 0.561      | 10.0  | load<1.0 | h1140 a478efd44 (leader thread's R, the CPU-island wall share; the arm1b re-run read R=58.1 %, within the 10 % band)
+#
+# The d4096 decode-ladder row (h1164): the widened re-pin the h1156/h1168 drivers
+# apply in code (old band +-1.18% was too tight for the cell's ~2.5% variance;
+# h1149/h1156/h1168 read 8.75/8.75/8.91). This is a STRUCTURAL pin -- check_gates
+# reads the value/band/precondition; no card run belongs to this row here.
+D4096-LADDER           | 8.75       | 2.7   | load<1.0 | h1156 98ed54a09 (27B -nkvo 1 tg128 @ d4096; widened +-2.7% is the structural band; h1149/h1156/h1168 read 8.75/8.75/8.91; run_logs/gaudi/device/bash_._h1156_probe.sh_main.98ed54a09.log)
 #
 # Seeding note: this pin is the SHIPPED default (-t 6, common_cpu_get_num_math()).
 # h1150 explores a better -t as a CLI choice; that does not move the shipped
