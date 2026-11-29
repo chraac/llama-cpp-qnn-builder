@@ -1,0 +1,36 @@
+# fill_pins.def -- h1159: the 16K (pp16384) fill pin, seeded from h1140.
+#
+# Format:  ARM | VALUE | BAND_PCT | PRECONDITION | RECORD
+#   ARM          the pinned cell (FILL-16K-<quantity>)
+#   VALUE        the pinned number -- seconds for the wall, a ratio for the
+#                leader's R, a thread count, or the backend timer's CPU micro-
+#                seconds
+#   BAND_PCT     the acceptance band in percent ("exact" = must equal the value)
+#   PRECONDITION load<1.0 -- the fill was taken only when the 1-minute host
+#                loadavg was under 1.0. A loaded host moves the CPU term (the
+#                fill is partly CPU-bound: leader thread R ~0.56 of the wall),
+#                so an absolute read under load drifts and is never asserted.
+#   RECORD       the rev-attributed log the value was read from.
+#
+# The WALL is the assertion; CPU and thread-equiv are the RECORD.
+#   The wall (249.0 s) is what the product quotes and what the round moves, so
+#   it is the pinned assertion. The CPU timer (FILL-CPU) and the thread-equiv
+#   integral are recorded fingerprints of HOW that wall was spent -- they drift
+#   with host load and a two-fill timer, so they are the record, not the bar.
+#   h1140's fill is budgeted ~4 min; docker-gaudi/h1159_fillpin.sh (run by
+#   h1156) asserts the wall +-2 %, thread-equiv +-5 %, and busy==6, and SKIPs a
+#   cell taken at load >= 1.0 (a loaded absolute is never asserted as a pass).
+#
+# Validated card-free by docker-gaudi/check_gates.sh (_fill_pin_check: 5 rows,
+# the exact wall value, every row load-gated, every row quoting a record). The
+# card-armed assertion is docker-gaudi/h1159_fillpin.sh -- never run here.
+FILL-16K-WALL          | 249.0      | 2.0   | load<1.0 | h1140 a478efd44 (single-rep fill wall; bench pp16384 65.85 t/s -> 16384/65.85 = 248.8 s; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log rep 52.18->301.01 s)
+FILL-16K-THREAD-EQUIV  | 3.76       | 5.0   | load<1.0 | h1140 a478efd44 (sampler thread_equiv_total=3.76; timer cross-check 3.77 = 1879168411/2/1e6/249.0; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log)
+FILL-16K-MAX-BUSY      | 6          | exact | load<1.0 | h1140 a478efd44 (max_busy_threads(overall)=6 of 12 vCPU; run_logs/gaudi/device/h1140_summary.a478efd44.arm1b.log)
+FILL-16K-FILL-CPU      | 1879168411 | 5.0   | load<1.0 | h1140 a478efd44 (TWO-FILL timer value: graphs 19520 = 2x9760, so per-fill ~939.6 s = 1879168411/2 us; run_logs/gaudi/device/h1140_arm1.a478efd44.log fill_cpu_us=1879168411)
+FILL-16K-LEADER-R      | 0.561      | 10.0  | load<1.0 | h1140 a478efd44 (leader thread's R, the CPU-island wall share; the arm1b re-run read R=58.1 %, within the 10 % band)
+#
+# Seeding note: this pin is the SHIPPED default (-t 6, common_cpu_get_num_math()).
+# h1150 explores a better -t as a CLI choice; that does not move the shipped
+# floor. Re-seed a row only from a clean (load<1.0) run with a new RECORD -- never
+# widen a band, never average across loads (the 1b_pins.def discipline, h1142).

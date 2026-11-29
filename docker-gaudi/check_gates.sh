@@ -531,6 +531,104 @@ _1b_pin_selftest() { # the 1B pin gate must not be vacuous
     return 0
 }
 
+# ── the 16K fill pin (h1159): structural shape check, card-free ──────────────
+#
+# fill_pins.def pins h1140's pp16384 fill (-t 6): wall 249.0 s, thread-equiv
+# 3.76, max busy 6, the two-fill CPU timer 1879168411 us, leader R 0.561. The
+# WALL is the pinned assertion (the product quotes it); CPU and thread-equiv are
+# the record. This layer validates the def's SHAPE only (never a run): exactly
+# five FILL-16K- rows, every row load-gated (load<1.0), every row quoting a
+# record, and the wall row on its exact value + band. The card-armed check is
+# docker-gaudi/h1159_fillpin.sh (run by h1156), which SKIPs a loaded cell.
+_fill_pin_check() { # <dir> -> 0 pinned-and-consistent, 1 drift
+    local dir="$1" pin="$1/fill_pins.def" rc=0
+    if [ ! -f "$pin" ]; then
+        echo "  FAIL    16K fill pin file not found: $pin"; return 1
+    fi
+    # arm:value:band -- the wall value + band are exact; the rest are the record
+    local -a _rows=(
+        'FILL-16K-WALL:249.0:2.0'
+        'FILL-16K-THREAD-EQUIV:3.76:5.0'
+        'FILL-16K-MAX-BUSY:6:exact'
+        'FILL-16K-FILL-CPU:1879168411:5.0'
+        'FILL-16K-LEADER-R:0.561:10.0')
+    local spec arm rest want wband row n value band pre record
+    for spec in "${_rows[@]}"; do
+        arm="${spec%%:*}"; rest="${spec#*:}"; want="${rest%%:*}"; wband="${rest##*:}"
+        row=$(grep -E "^[[:space:]]*${arm}[[:space:]]*\|" "$pin" || true)
+        if [ -z "$row" ]; then
+            echo "  FAIL    no $arm row in $pin"; rc=1; continue
+        fi
+        n=$(printf '%s\n' "$row" | wc -l)
+        if [ "$n" -ne 1 ]; then
+            echo "  FAIL    $n $arm rows in $pin (want 1)"; rc=1; continue
+        fi
+        IFS='|' read -r _ value band pre record <<< "$row"
+        value=$(printf '%s' "$value"  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        band=$(printf '%s'  "$band"   | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        pre=$(printf '%s'   "$pre"    | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        record=$(printf '%s' "$record" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        if [ "$value" != "$want" ]; then
+            echo "  FAIL    $arm value '$value' != pinned '$want'"; rc=1
+        fi
+        if [ "$band" != "$wband" ]; then
+            echo "  FAIL    $arm band '$band' != pinned '$wband'"; rc=1
+        fi
+        if [ "$pre" != "load<1.0" ]; then
+            echo "  FAIL    $arm precondition '$pre' != load<1.0 (a loaded absolute drifts, h1139/h1142)"; rc=1
+        fi
+        if [ -z "$record" ]; then
+            echo "  FAIL    $arm row has no record"; rc=1
+        fi
+    done
+    # exactly five data rows -- a dropped or extra FILL-16K- row is drift
+    n=$(grep -cE "^[[:space:]]*FILL-16K-" "$pin" || true)
+    if [ "$n" -ne 5 ]; then
+        echo "  FAIL    $n FILL-16K- rows in $pin (want 5)"; rc=1
+    fi
+    [ "$rc" -eq 0 ] && echo "  OK      fill_pins.def: 5 rows pinned, wall 249.0 +-2%, every row load-gated"
+    return "$rc"
+}
+
+_fill_pin_selftest() { # the 16K fill pin gate must not be vacuous
+    local tmp ok=0
+    tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    16K fill pin selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/base" "$tmp/moved" "$tmp/nopre"
+
+    # baseline: the live def passes (so a red below is attributable to the plant)
+    cp "$_builder/docker-gaudi/fill_pins.def" "$tmp/base/fill_pins.def"
+    _fill_pin_check "$tmp/base" > "$tmp/base.out" 2>&1 \
+        && echo "  OK      unmodified fill_pins.def passes" \
+        || { echo "  FAIL    unmodified fill_pins.def did not pass"; sed 's/^/    /' "$tmp/base.out"; ok=1; }
+
+    # plant 1: the WALL value moved 249.0 -> 260.0 -> MUST fail (the wall is the assertion)
+    sed '/^FILL-16K-WALL/ s/249\.0/260.0/' "$tmp/base/fill_pins.def" > "$tmp/moved/fill_pins.def"
+    cmp -s "$tmp/base/fill_pins.def" "$tmp/moved/fill_pins.def" \
+        && { echo "  FAIL    16K fill pin selftest: the wall plant did not change the file"; ok=1; }
+    if _fill_pin_check "$tmp/moved" > "$tmp/moved.out" 2>&1; then
+        echo "  FAIL    a planted moved wall value still passed the 16K fill pin"; ok=1
+    else
+        echo "  OK      a planted moved wall value fails the 16K fill pin"
+    fi
+
+    # plant 2: the WALL row's precondition removed -> MUST fail (load-gating is required)
+    sed '/^FILL-16K-WALL/ s/load<1\.0//' "$tmp/base/fill_pins.def" > "$tmp/nopre/fill_pins.def"
+    cmp -s "$tmp/base/fill_pins.def" "$tmp/nopre/fill_pins.def" \
+        && { echo "  FAIL    16K fill pin selftest: the precondition plant did not change the file"; ok=1; }
+    if _fill_pin_check "$tmp/nopre" > "$tmp/nopre.out" 2>&1; then
+        echo "  FAIL    a planted missing precondition still passed the 16K fill pin"; ok=1
+    else
+        echo "  OK      a planted missing precondition fails the 16K fill pin"
+    fi
+
+    rm -rf "$tmp"
+    if [ "$ok" -ne 0 ]; then
+        echo "16K FILL PIN SELFTEST FAIL: the fill pin no longer catches drift"; return 1
+    fi
+    echo "16K FILL PIN SELFTEST OK: a moved wall and a missing precondition both bite"
+    return 0
+}
+
 # ── h1143: the sim gtests must actually RUN under ctest ──────────────────────
 #
 # The sim binaries are built only inside the build container (container-local
@@ -698,6 +796,15 @@ _1b_pin_check "$_builder/docker-gaudi" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: 1B gate pin self-test (planted wrong ratio + moved value) =="
     _1b_pin_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: 16K fill pin (h1159 shape) =="
+_grc=0
+_fill_pin_check "$_builder/docker-gaudi" || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: 16K fill pin self-test (planted moved wall + missing precondition) =="
+    _fill_pin_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
