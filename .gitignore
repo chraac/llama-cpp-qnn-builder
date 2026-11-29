@@ -16,3 +16,9 @@ tmp_h*/*
 tmp_probe/*
 build_check/*
 *.obj
+# h1148: local working notes at the builder root, not session deliverables
+/run_logs_h*.out
+/plans/
+/docs/*.pdf
+/matmul-ops-performance-analysis.md
+/vulkan-backend-arch.md
