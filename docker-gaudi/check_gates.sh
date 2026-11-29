@@ -531,6 +531,96 @@ _1b_pin_selftest() { # the 1B pin gate must not be vacuous
     return 0
 }
 
+# ── h1143: the sim gtests must actually RUN under ctest ──────────────────────
+#
+# The sim binaries are built only inside the build container (container-local
+# build dir; only .o/.tpcasm are copied out to build_gaudi/), so `ctest -R
+# 'sim-'` cannot run on the host — there is no CTestTestfile for it here. This
+# gate reads the log build_in_container.sh's GAUDI_CTEST block captures
+# (build_gaudi/logs/h1143-ctest-sim.log) and refuses:
+#   * a log in which ctest matched ZERO sim tests (a --no-tests=error
+#     zero-match, or a truncated run with no "out of N" summary), and
+#   * a log in which any sim test FAILED (each is printed by ctest name).
+# A missing log is "could not run" (exit 2): no --ctest build has produced
+# evidence on this tree. Override the path with SIM_CTEST_LOG=<file>.
+_sim_ctest_log="${SIM_CTEST_LOG:-$_builder/build_gaudi/logs/h1143-ctest-sim.log}"
+
+_sim_ctest_gate() { # <log> -> 0 all sim tests ran and passed, 1 zero-match/fail, 2 missing log
+    local log="$1" summary total failed names
+    if [ ! -f "$log" ]; then
+        echo "  MISSING sim ctest log: $log"
+        echo "          (run: bash docker-gaudi/docker_compose_compile.sh --ctest)"
+        return 2
+    fi
+    if grep -qi 'No tests were found' "$log"; then
+        echo "  FAIL    sim ctest matched 0 tests (--no-tests=error)"
+        return 1
+    fi
+    # ctest summary line: "100% tests passed, 0 tests failed out of 45"
+    summary=$(grep -E '[0-9]+% tests? passed,[[:space:]]*[0-9]+ tests? failed out of [0-9]+' "$log" | tail -1)
+    if [ -z "$summary" ]; then
+        echo "  FAIL    sim ctest log has no 'passed/failed out of N' summary (0 matched or truncated)"
+        return 1
+    fi
+    total=$(printf '%s' "$summary" | sed -nE 's/.*out of ([0-9]+).*/\1/p')
+    failed=$(printf '%s' "$summary" | sed -nE 's/.* ([0-9]+) tests? failed out of.*/\1/p')
+    total=${total:-0}
+    failed=${failed:-0}
+    if [ "$total" -eq 0 ]; then
+        echo "  FAIL    sim ctest summary reports 0 tests (out of 0)"
+        return 1
+    fi
+    if [ "$failed" -ne 0 ]; then
+        echo "  FAIL    sim ctest: $failed of $total sim test(s) FAILED:"
+        names=$(sed -nE 's/^[[:space:]]*[0-9]+ - (sim-[^ ]+) \(Failed\)$/\1/p' "$log")
+        [ -n "$names" ] && printf '          %s\n' $names
+        return 1
+    fi
+    printf '  OK      sim ctest: %s/%s sim tests passed (0 failed)\n' "$total" "$total"
+    return 0
+}
+
+# The gate must still bite: a 0-match log and a named-failure log must each
+# fail (the same zero-match / red states the container can produce), while a
+# genuine all-pass log must pass (proving the gate is not always-red).
+_sim_ctest_selftest() {
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) || { echo "  FAIL    sim-ctest selftest: mktemp failed"; return 2; }
+
+    printf 'No tests were found!!!\n' > "$tmp/zero.log"
+    rc=0; _sim_ctest_gate "$tmp/zero.log" > "$tmp/zero.out" 2>&1 || rc=$?
+    sed 's/^/    /' "$tmp/zero.out" || true
+    if [ "$rc" -eq 1 ]; then echo "  OK      a 0-match log fails the gate"
+    else echo "  FAIL    a 0-match log did not fail the gate (exit $rc)"; ok=1; fi
+
+    cat > "$tmp/fail.log" <<'LOG'
+1/2 Test  #1: sim-add_f32 ......................   Passed    0.01 sec
+2/2 Test  #2: sim-gemv_f32 ......................***Failed    0.02 sec
+
+98% tests passed, 1 tests failed out of 2
+
+The following tests FAILED:
+	  2 - sim-gemv_f32 (Failed)
+LOG
+    rc=0; _sim_ctest_gate "$tmp/fail.log" > "$tmp/fail.out" 2>&1 || rc=$?
+    sed 's/^/    /' "$tmp/fail.out" || true
+    if [ "$rc" -eq 1 ] && grep -q 'sim-gemv_f32' "$tmp/fail.out"; then
+        echo "  OK      a failing sim test is named and fails the gate"
+    else echo "  FAIL    a failing sim test was not caught by name (exit $rc)"; ok=1; fi
+
+    cat > "$tmp/ok.log" <<'LOG'
+1/1 Test  #1: sim-add_f32 ......................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 1
+LOG
+    rc=0; _sim_ctest_gate "$tmp/ok.log" > "$tmp/ok.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then echo "  OK      an all-pass log passes the gate"
+    else echo "  FAIL    an all-pass log did not pass the gate (exit $rc)"; ok=1; fi
+
+    rm -rf "$tmp"
+    return "$ok"
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -608,6 +698,15 @@ _1b_pin_check "$_builder/docker-gaudi" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: 1B gate pin self-test (planted wrong ratio + moved value) =="
     _1b_pin_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: sim gtests under ctest (h1143) =="
+_grc=0
+_sim_ctest_gate "$_sim_ctest_log" || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: sim ctest gate self-test (planted 0-match + failing log) =="
+    _sim_ctest_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
