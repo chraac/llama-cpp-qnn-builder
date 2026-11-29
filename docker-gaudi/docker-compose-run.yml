@@ -539,7 +539,11 @@ services:
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # h1110/h1089c: K passes' chunks in one CS over K arg-page slots
       # (default OFF/1 = the shipped one-page submission). Forwarded for the A/B.
+      # FORWARD-PREP ONLY: the family is CLOSED (h1110) and no reader exists --
+      # remove this row when the next hygiene round prunes inert knobs.
       GGML_GAUDI_CS_GROUP: ${GGML_GAUDI_CS_GROUP:-}
+      # h1136: the CPU-side fill timer (empty = off; inert otherwise).
+      GGML_GAUDI_HOST_CPU_TIMER: ${GGML_GAUDI_HOST_CPU_TIMER:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
       # h1034: D6's two-entry (plane-keyed) cache; EMPTY/unset = 2 entries
