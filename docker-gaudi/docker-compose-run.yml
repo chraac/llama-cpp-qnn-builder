@@ -61,6 +61,10 @@ services:
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
+      # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
+      # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
+      # weight, no added launch). Default OFF; "1" opts in (the same-binary A/B).
+      GGML_GAUDI_RMS_NORM_SCALE_S: ${GGML_GAUDI_RMS_NORM_SCALE_S:-}
       # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
       # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
       GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
@@ -589,6 +593,10 @@ services:
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
+      # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
+      # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
+      # weight, no added launch). Default OFF; "1" opts in (the same-binary A/B).
+      GGML_GAUDI_RMS_NORM_SCALE_S: ${GGML_GAUDI_RMS_NORM_SCALE_S:-}
       # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
       # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
       GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
