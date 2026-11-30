@@ -54,6 +54,9 @@ services:
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
+      # h1191: bisect knobs for the host-KV L10 fault (default on; "0" = off)
+      GGML_GAUDI_PASS_CACHE_MULTI: ${GGML_GAUDI_PASS_CACHE_MULTI:-}
+      GGML_GAUDI_PASS_CACHE_FILL: ${GGML_GAUDI_PASS_CACHE_FILL:-}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
@@ -571,6 +574,9 @@ services:
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
+      # h1191: bisect knobs for the host-KV L10 fault (default on; "0" = off)
+      GGML_GAUDI_PASS_CACHE_MULTI: ${GGML_GAUDI_PASS_CACHE_MULTI:-}
+      GGML_GAUDI_PASS_CACHE_FILL: ${GGML_GAUDI_PASS_CACHE_FILL:-}
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
