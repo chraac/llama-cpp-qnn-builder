@@ -255,7 +255,145 @@ arm_sum() {
   }'
 }
 
+arm_copies() { # is the device-delta loss COMPUTE or TRANSFER? count the bytes both ways.
+  # The launcher prints one `[gaudi-copy] <tag>: d2h +N B, h2d +M B` per graph entry
+  # whose interval moved bytes (gaudi-timing.h:196), i.e. the per-gap reading of the
+  # copy counters; a token's volume is the sum over its graphs. Same prompt/gen as
+  # h1038's recipe (-p 0 -n 64 -r 1), so the two regimes are comparable.
+  echo "=== h443b copy census, per decode token (rev $REV) ==="
+  identity
+  local spec r c log ntok
+  ntok=64
+  printf "  %-18s | %8s | %11s | %11s | %9s | %9s\n" "corner" "gaps w/ cp" "d2h/token" "h2d/token" "d2h MB" "h2d MB"
+  for spec in "1 off" "0 on"; do
+    set -- $spec; r=$1; c=$2
+    local -a e=()
+    if [ "$c" = on ]; then e=($CLAIM); else e=($NOENV); fi
+    log="$OUT/h443b_copies_nkvo${r}_${c}.${REV}.log"
+    env ${e[@]+"${e[@]}"} GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench -m "$M27" \
+        -p 0 -n "$ntok" -ngl 99 -nkvo "$r" -r 1 -lm dio > "$log" 2>&1
+    attest "$log" || { echo "  !! nkvo$r claims $c NOT ATTESTED" >&2; continue; }
+    awk -v t="$ntok" -v lab="nkvo$r claims $c" '
+      /\[gaudi-copy\]/ {
+        # "[gaudi-copy] tag: d2h +N B, h2d +M B"
+        d += substr($4, 2) + 0; h += substr($7, 2) + 0; n++
+      }
+      END {
+        if (n == 0) { printf "  %-18s | no [gaudi-copy] lines -- counters off?\n", lab; exit }
+        printf "  %-18s | %8.2f | %9.0f B | %9.0f B | %9.3f | %9.3f\n",
+               lab, n / t, d / t, h / t, d / 1048576, h / 1048576
+      }' "$log"
+  done
+  echo "  (gaps/token is the copy-line count / $ntok; the first line of a run seeds silently)"
+}
+
 # --- gates -------------------------------------------------------------------
+arm_marginal() { # two-point slope: d2h bytes per DECODE TOKEN, load cancelled.
+  # `-n 2` vs `-n 32` from the same binary: the one-time cost (lazy repack, first
+  # graph) is the intercept, so (total32 - total2)/30 is the steady per-token
+  # transfer. This is the number the "is it compute or transfer" question needs;
+  # the raw totals in `copies` are dominated by the intercept.
+  echo "=== h443b marginal transfer per decode token (rev $REV) ==="
+  identity
+  local spec r c
+  for spec in "1 off" "0 on"; do
+    set -- $spec; r=$1; c=$2
+    local -a e=()
+    if [ "$c" = on ]; then e=($CLAIM); else e=($NOENV); fi
+    local t2="" t32=""
+    local n
+    for n in 2 32; do
+      local log="$OUT/h443b_marg_nkvo${r}_${c}_n${n}.${REV}.log"
+      env ${e[@]+"${e[@]}"} GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench -m "$M27" \
+          -p 0 -n "$n" -ngl 99 -nkvo "$r" -r 1 -lm dio > "$log" 2>&1
+      attest "$log" || { echo "  !! nkvo$r n=$n NOT ATTESTED" >&2; continue 2; }
+      local v
+      v=$(awk '/\[gaudi-copy\]/ { d += substr($4, 2) + 0; h += substr($7, 2) + 0 }
+               END { printf "%d %d", d, h }' "$log")
+      if [ "$n" = 2 ]; then t2=$v; else t32=$v; fi
+    done
+    [ -n "$t2" ] && [ -n "$t32" ] || { echo "  nkvo$r: missing a size"; continue; }
+    # llama-bench runs ONE pass of n tokens (no second measured pass), so the two
+    # runs differ by 32-2 = 30 tokens. Verified against h955: the shipped slope
+    # must read ~6.2 MB/token, which it does at 30 and reads half that at 60.
+    awk -v a="$t2" -v b="$t32" -v lab="nkvo$r claims $c" 'BEGIN{
+      split(a, x, " "); split(b, y, " ")
+      printf "  %-18s | d2h %8.1f MB/token | h2d %8.1f MB/token\n",
+             lab, (y[1]-x[1])/30/1048576, (y[2]-x[2])/30/1048576
+    }'
+  done
+}
+
+# --- rung 1: keep the KV CONSUMER on the device ------------------------------
+# The 16.7 MiB/token pull exists because supports_op(FLASH_ATTN_EXT) refuses
+# unless host_buft_on() (ggml-gaudi.cpp:2017) and, for head_dim 256, ATTN_D256
+# (:2115). With both unset, resolve_fused_ops emits the 6-op CPU tower, which at
+# -nkvo 0 is handed a DEVICE KV plane and copies it host-ward. These arms turn
+# both gates on so the attention runs on the device and reads its own cache.
+# The `host` variant (HOST_BUFT only) is the control: D256 still refuses head_dim
+# 256, so it should reproduce the candidate exactly -- that is what proves any
+# movement is the FA claim and not HOST_BUFT's global placement change.
+attn_env() { # <d256|host> -> ATTNE
+  ATTNE=($CLAIM GGML_GAUDI_HOST_BUFT=1)
+  if [ "${1:-d256}" = d256 ]; then ATTNE+=(GGML_GAUDI_ATTN_D256=1); fi
+}
+
+arm_attn() { # <d256|host>
+  local v=${2:-d256}
+  attn_env "$v"
+  local tag="m27_nkvo0_attn_${v}"
+  local log="$OUT/h443b_${tag}.${REV}.log"
+  echo "=== $tag (rev $REV) -> $log ==="
+  identity
+  { echo "# h443b_arm $tag rev $REV"; echo "# load(1m) $(awk '{print $1}' /proc/loadavg)";
+    echo "# env ${ATTNE[*]}"; echo "# $(date -u +%FT%TZ)"; } > "$log"
+  env "${ATTNE[@]}" ./llama-bench -m "$M27" -p "$SIZES" -n 16 -ngl 99 \
+      -nkvo 0 -r 5 -lm dio 2>&1 | tee -a "$log"
+  local st=${PIPESTATUS[0]}
+  attest "$log" || { echo "=== $tag NOT ATTESTED ===" >&2; return 1; }
+  identity >>"$log"
+  grep -q '^| qwen35' "$log" || { echo "  !! $tag NO TABLE ROW (exit $st)" >&2; return 1; }
+  echo "=== $tag attested (exit $st) ==="
+}
+
+arm_attnwitness() { # did the FA claim actually ENGAGE? splits + FLASH_ATTN in the dump
+  local v=${2:-d256}
+  attn_env "$v"
+  local tag="m27_nkvo0_attnw_${v}"
+  local log="$OUT/h443b_${tag}.${REV}.log"
+  echo "=== $tag (rev $REV, SCHED_DEBUG=2 -v) -> $log ==="
+  identity
+  env "${ATTNE[@]}" GGML_SCHED_DEBUG=2 ./llama-bench -m "$M27" \
+      -p 32 -n 1 -ngl 99 -nkvo 0 -r 1 -lm dio -v > "$log" 2>&1
+  attest "$log" || { echo "  !! $tag NOT ATTESTED" >&2; return 1; }
+  echo "  -- $tag"
+  grep -E "sched_reserve: graph|FLASH_ATTN" "$log" | sort | uniq -c | sort -rn | head -8 | sed 's/^/     /'
+}
+
+arm_attncopies() { # marginal d2h/token with the FA claim on -- the 16.7 MiB class should go
+  local v=${2:-d256}
+  attn_env "$v"
+  echo "=== h443b marginal transfer, -nkvo 0 + claims + $v (rev $REV) ==="
+  identity
+  local t2="" t32="" n
+  for n in 2 32; do
+    local log="$OUT/h443b_attn_marg_${v}_n${n}.${REV}.log"
+    env "${ATTNE[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ./llama-bench -m "$M27" \
+        -p 0 -n "$n" -ngl 99 -nkvo 0 -r 1 -lm dio > "$log" 2>&1
+    attest "$log" || { echo "  !! n=$n NOT ATTESTED" >&2; return 1; }
+    local val
+    val=$(awk '/\[gaudi-copy\]/ { d += substr($4, 2) + 0; h += substr($7, 2) + 0; n++ }
+               END { printf "%d %d %d", d, h, n }' "$log")
+    if [ "$n" = 2 ]; then t2=$val; else t32=$val; fi
+  done
+  awk -v a="$t2" -v b="$t32" -v lab="nkvo0+claims+$v" 'BEGIN{
+    split(a, x, " "); split(b, y, " ")
+    printf "  %-20s | d2h %8.2f MiB/token | %6.1f copies/token\n",
+           lab, (y[1]-x[1])/30/1048576, (y[3]-x[3])/30
+  }'
+  echo "  (compare: shipped 6.25 MiB / 337 copies; -nkvo0+claims 25.97 MiB / 97 copies)"
+}
+
 arm_text() { # greedy 32 tokens, shipped vs candidate, twice each
   echo "=== h443b text gate: greedy x2 per corner (rev $REV) ==="
   local r c i
@@ -316,6 +454,6 @@ EOF
 }
 
 case "${1:-}" in
-  precheck|A1|A2|B1|B2|sum|text|witness) "arm_$1" ;;
-  *) echo "usage: $0 precheck|A1|A2|B1|B2|sum|text|witness" >&2; exit 2 ;;
+  precheck|A1|A2|B1|B2|sum|text|witness|copies|marginal|attn|attnwitness|attncopies) "arm_$1" "${2:-}";;
+  *) echo "usage: $0 precheck|A1|A2|B1|B2|sum|text|witness|copies|marginal" >&2; exit 2 ;;
 esac
