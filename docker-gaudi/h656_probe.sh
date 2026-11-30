@@ -45,6 +45,7 @@ for _a in "$@"; do
         n=*)      H656_N="${_a#n=}" ;;
         sleep=*)  H656_SLEEP="${_a#sleep=}" ;;
         settle=*) H656_SETTLE_MS="${_a#settle=}" ;;
+        override=*) H656_OVERRIDE="${_a#override=}" ;;
         *) echo "h656: unknown arg '$_a'" >&2; exit 2 ;;
     esac
 done
@@ -65,7 +66,14 @@ FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW
 
 echo "===== h656 arm0 (arm=$ARM) rev=$REV =====" | tee -a "$LOG"
 # env -u: the arm must run the SHIPPED config ("/default.json"), not a patch
-env -u SCAL_CFG_OVERRIDE_PATH \
+# `override=PATH` keeps one, for config experiments (h1154).
+if [ -n "${H656_OVERRIDE:-}" ]; then
+    _cfg_env="SCAL_CFG_OVERRIDE_PATH=$H656_OVERRIDE"
+else
+    _cfg_env="-u SCAL_CFG_OVERRIDE_PATH"
+fi
+# shellcheck disable=SC2086
+env $_cfg_env\
     GAUDI_H656_ARM="$ARM" \
     GAUDI_H656_CFG="${H656_CFG:-:/default.json}" \
     GAUDI_H656_QID="${H656_QID:-20}" \
