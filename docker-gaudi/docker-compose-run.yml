@@ -83,6 +83,14 @@ services:
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       # h1180: the SSM_CONV leg of the CLAIM_EXTRA family (read at ggml-gaudi.cpp).
       GGML_GAUDI_CLAIM_SSM_CONV: ${GGML_GAUDI_CLAIM_SSM_CONV:-}
+      # h1190: per-op opt-outs for the rest of the CLAIM_EXTRA family -- the
+      # literal "0" refuses that one op (unset = claimed). Forwarded so the
+      # bisect arms and the P9 allowlist both see them.
+      GGML_GAUDI_CLAIM_SILU: ${GGML_GAUDI_CLAIM_SILU:-}
+      GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
+      GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
+      GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
@@ -603,6 +611,14 @@ services:
       GGML_GAUDI_CLAIM_EXTRA: ${GGML_GAUDI_CLAIM_EXTRA:-}
       # h1180: the SSM_CONV leg of the CLAIM_EXTRA family (read at ggml-gaudi.cpp).
       GGML_GAUDI_CLAIM_SSM_CONV: ${GGML_GAUDI_CLAIM_SSM_CONV:-}
+      # h1190: per-op opt-outs for the rest of the CLAIM_EXTRA family -- the
+      # literal "0" refuses that one op (unset = claimed). Forwarded so the
+      # bisect arms and the P9 allowlist both see them.
+      GGML_GAUDI_CLAIM_SILU: ${GGML_GAUDI_CLAIM_SILU:-}
+      GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
+      GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
+      GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
       GGML_GAUDI_CLAIM_DELTA: ${GGML_GAUDI_CLAIM_DELTA:-}
