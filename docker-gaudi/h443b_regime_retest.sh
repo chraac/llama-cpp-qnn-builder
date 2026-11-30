@@ -339,7 +339,7 @@ attn_env() { # <d256|host> -> ATTNE
 }
 
 arm_attn() { # <d256|host>
-  local v=${2:-d256}
+  local v=${1:-d256}
   attn_env "$v"
   local tag="m27_nkvo0_attn_${v}"
   local log="$OUT/h443b_${tag}.${REV}.log"
@@ -357,7 +357,7 @@ arm_attn() { # <d256|host>
 }
 
 arm_attnwitness() { # did the FA claim actually ENGAGE? splits + FLASH_ATTN in the dump
-  local v=${2:-d256}
+  local v=${1:-d256}
   attn_env "$v"
   local tag="m27_nkvo0_attnw_${v}"
   local log="$OUT/h443b_${tag}.${REV}.log"
@@ -370,8 +370,51 @@ arm_attnwitness() { # did the FA claim actually ENGAGE? splits + FLASH_ATTN in t
   grep -E "sched_reserve: graph|FLASH_ATTN" "$log" | sort | uniq -c | sort -rn | head -8 | sed 's/^/     /'
 }
 
+arm_delta() { # CLAIM_DELTA ONLY: claim the 48 GATED_DELT, leave the ~240
+  # elementwise nodes (SCALE / SILU / SOFTPLUS) on the CPU. If the missing ~6.9 ms
+  # of rung 1 is the elementwise claim path, this recovers it; if not, the cost is
+  # the 48 delta launches themselves and the whole device-delta direction closes.
+  # HOST_BUFT + D256 are kept, so FA stays claimed and the KV stays in HBM -- the
+  # only axis that moves against the rung-1 cell is CLAIM_EXTRA.
+  echo "=== h443b delta-only claims, -nkvo 0 (rev $REV) ==="
+  identity
+  local log="$OUT/h443b_m27_nkvo0_deltaonly.${REV}.log"
+  { echo "# h443b_arm m27_nkvo0_deltaonly rev $REV";
+    echo "# load(1m) $(awk '{print $1}' /proc/loadavg)";
+    echo "# env CLAIM_DELTA=1 HOST_BUFT=1 ATTN_D256=1";
+    echo "# $(date -u +%FT%TZ)"; } > "$log"
+  env GGML_GAUDI_CLAIM_DELTA=1 GGML_GAUDI_HOST_BUFT=1 GGML_GAUDI_ATTN_D256=1 \
+      ./llama-bench -m "$M27" -p "$SIZES" -n 16 -ngl 99 -nkvo 0 -r 5 -lm dio \
+      2>&1 | tee -a "$log"
+  local st=${PIPESTATUS[0]}
+  attest "$log" || { echo "=== deltaonly NOT ATTESTED ===" >&2; return 1; }
+  identity >>"$log"
+  grep -q '^| qwen35' "$log" || { echo "  !! deltaonly NO TABLE ROW (exit $st)" >&2; return 1; }
+  echo "=== deltaonly attested (exit $st) ==="
+}
+
+arm_attntext() { # greedy text with the rung-1 envs -- the D256 claim needs a correctness gate
+  local v=${1:-d256}
+  attn_env "$v"
+  echo "=== h443b text gate, -nkvo 0 + $v (rev $REV) ==="
+  identity
+  local i log h
+  for i in 1 2; do
+    log="$OUT/h443b_attntext_${v}.$i.${REV}.log"
+    env "${ATTNE[@]}" ./llama-cli -m "$M27" -p France -n 32 -ngl 99 \
+        -nkvo --temp 0 -c 512 > "$log" 2>&1
+    attest "$log" || { echo "  !! run $i NOT ATTESTED" >&2; return 1; }
+    h=$(sed -n '/^> France$/,/^Exiting/p' "$log" \
+          | sed 's/\[gaudi-[^]]*\].*$//' \
+          | grep -vE '^\[ Prompt:|^\[Start thinking\]$|^[[:space:]]*$|^[[:space:]]*>[[:space:]]*$|^Exiting' \
+          | md5sum | awk '{print $1}')
+    printf "  run %s  %s\n" "$i" "$h"
+  done
+  echo "  the shipped reference hash is 3647ee8594b9d0874dcbf44702293f20 (h443b text arm)"
+}
+
 arm_attncopies() { # marginal d2h/token with the FA claim on -- the 16.7 MiB class should go
-  local v=${2:-d256}
+  local v=${1:-d256}
   attn_env "$v"
   echo "=== h443b marginal transfer, -nkvo 0 + claims + $v (rev $REV) ==="
   identity
@@ -454,6 +497,6 @@ EOF
 }
 
 case "${1:-}" in
-  precheck|A1|A2|B1|B2|sum|text|witness|copies|marginal|attn|attnwitness|attncopies) "arm_$1" "${2:-}";;
+  precheck|A1|A2|B1|B2|sum|text|witness|copies|marginal|attn|attnwitness|attncopies|delta|attntext) "arm_$1" "${2:-}";;
   *) echo "usage: $0 precheck|A1|A2|B1|B2|sum|text|witness|copies|marginal" >&2; exit 2 ;;
 esac

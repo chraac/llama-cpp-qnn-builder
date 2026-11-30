@@ -64,6 +64,7 @@ _backend='GAUDI0'
 _ops='ADD'
 _shell=0
 _stub=0
+_sync_check=0
 _cmd=''
 declare -a _envs=()
 declare -a _models=()
@@ -90,6 +91,7 @@ while (("$#")); do
         --ops)        _ops="$2"; shift 2 ;;
         --env)        _envs+=("$2"); shift 2 ;;
         --push-models) _models+=("$2"); shift 2 ;;
+        --sync-check) _sync_check=1; shift ;;
         --stub)       _stub=1; shift ;;
         --shell)      _shell=1; shift ;;
         --)           shift; _cmd="$*"; break ;;
@@ -228,6 +230,27 @@ echo "backend    : $_backend (ops: $_ops)"
 
 # 1) sync artifacts + compose definitions (Linux host keeps exec bits on bind
 #    mounts, so no /tmp staging dance is needed there)
+#
+# --sync-check: skip the ~150 MB re-stream when the build tree is byte-identical
+# to the one already on the card. The digest is (relative path, size, mtime) over
+# every file, so a rebuild, a deleted artifact or a re-copied probe script all
+# change it; the stamp lives on the card so a fresh host always syncs. Any
+# failure to compute or read the digest falls through to the ordinary sync.
+if [ "$_sync_check" = 1 ]; then
+    # the tree AND the three files synced alongside it: a compose edit must not be
+    # masked by an unchanged build tree
+    _tree_hash=$( { ( cd "$_build_dir" && find . -type f -printf '%P %s %T@\n' )
+                    md5sum "$_script_dir/docker-compose-run.yml" \
+                           "$_script_dir/run_in_container.sh" \
+                           "$_script_dir/p1_race.sh" 2>/dev/null; } 2>/dev/null \
+                  | LC_ALL=C sort | md5sum 2>/dev/null | awk '{print $1}' ) || _tree_hash=''
+    _got_hash=$($_ssh "cat $_remote_dir/.sync_hash" 2>/dev/null || true)
+    if [ -n "$_tree_hash" ] && [ "$_tree_hash" = "$_got_hash" ]; then
+        echo "--- build tree unchanged ($_tree_hash) — skipping the sync ---"
+        _skip_sync=1
+    fi
+fi
+if [ "${_skip_sync:-0}" != 1 ]; then
 echo "--- syncing build_gaudi + docker-gaudi to the card host ---"
 $_ssh "mkdir -p $_remote_dir/docker-gaudi $_remote_logs"
 _sync_to "$_build_dir/" "$_remote_dir/build_gaudi/"
@@ -239,6 +262,10 @@ done
 # on the card host is exactly how a stale script survives a rewrite. It runs
 # from /mnt/build_gaudi (the only mount the device service has for scripts).
 _sync_to "$_script_dir/p1_race.sh" "$_remote_dir/build_gaudi/p1_race.sh"
+if [ -n "${_tree_hash:-}" ]; then
+    $_ssh "printf %s $_tree_hash > $_remote_dir/.sync_hash" 2>/dev/null || true
+fi
+fi
 # models are opt-in: the card keeps its own copy under build_gaudi/models/ and
 # the ordinary sync excludes it (see _sync_to)
 for _m in "${_models[@]:-}"; do
