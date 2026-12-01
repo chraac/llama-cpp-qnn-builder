@@ -760,19 +760,26 @@ LOG
 
 # ── the pre-card decode gate (h1167): the decode analogue of the Amdahl gate ──
 #
-# decode_gate.py reads the h1156 ladder (the one card-free depth-scaling model:
-# 27B tg128 13.61/8.75/3.31 t/s at -d 0/4096/16384, plus the -nkvo 0 d0 9.77)
-# and a few rev-cited record constants (h1146 ordering, L10 host residual) and
-# emits PROCEED/CLOSE for the five decode hypotheses A-E, then the round's
-# decode queue. NO model, NO card, NO build. The gate row pins the queue the
-# current numbers produce; a moved ladder that flips a verdict (e.g. a flat
-# d16384 cell closes the depth campaign) must fail the row.
+# decode_gate.py reads the ladder from the single source docker-gaudi/
+# ladder_pins.def (h1175: the 27B tg128 cells at -d 0/4096/16384 plus the
+# -nkvo 0 d0 cell, re-pinned at h1204 21fab865e) and a few rev-cited record
+# constants (h1146 ordering, L10 host residual) and emits PROCEED/CLOSE for the
+# five decode hypotheses A-E, then the round's decode queue. NO model, NO card,
+# NO build. The gate row pins the queue the current numbers produce; a moved
+# ladder that flips a verdict (e.g. a flat d16384 cell closes the depth
+# campaign) must fail the row.
 #
-# Fail closed: a missing log, a log without the expected rev marker, or a
-# ladder cell outside its pin band is exit 2 -- never a silent pass. The gate
-# that reads the campaigns' own logs must not drift with them (h1159).
+# E flipped PROCEED->CLOSE at h1204: the GDN default (CLAIM_DELTA + ATTN_D256
+# behind the decode shape gate) makes -nkvo 0 d0 (14.64) FASTER than -nkvo 1
+# (14.31), so the kv-regime penalty E was built on (nkvo0 39% slower) inverted.
+#
+# Fail closed: a missing log, a log without the expected rev marker, a ladder
+# cell outside its pin band, or a missing/malformed ladder_pins.def is exit 2 --
+# never a silent pass. The gate that reads the campaigns' own logs must not
+# drift with them (h1159).
 _dg="$_builder/docker-gaudi/tools/decode_gate.py"
-_dg_log="$_builder/run_logs/gaudi/device/bash_._h1156_probe.sh_main.98ed54a09.log"
+_dg_def="$_builder/docker-gaudi/ladder_pins.def"
+_dg_log="$_builder/run_logs/gaudi/device/bash_h1204_gate.sh.0b5cfca6f.log"
 
 _decode_gate() { # the live queue the current inputs produce
     local out rc=0 want ok=0
@@ -785,16 +792,17 @@ _decode_gate() { # the live queue the current inputs produce
         echo "  FAIL    decode_gate exited $rc (missing/drift/unattested input)"
         return 1
     fi
-    # The pinned decode queue: A/B/C CLOSE (floored), D/E PROCEED (material,
-    # unmeasured). A number that flips one of these changes which campaign gets
-    # a lane -- that is drift, and it fails here.
-    for want in 'A CLOSE' 'B CLOSE' 'C CLOSE' 'D PROCEED' 'E PROCEED'; do
+    # The pinned decode queue: A/B/C CLOSE (floored), D PROCEED (material,
+    # unmeasured), E CLOSE (h1204 inverted the nkvo penalty). A number that
+    # flips one of these changes which campaign gets a lane -- that is drift,
+    # and it fails here.
+    for want in 'A CLOSE' 'B CLOSE' 'C CLOSE' 'D PROCEED' 'E CLOSE'; do
         if ! printf '%s\n' "$out" | grep -qE "VERDICT ${want}([[:space:]]|$)"; then
             echo "  FAIL    decode gate: expected 'VERDICT ${want}'"
             ok=1
         fi
     done
-    [ "$ok" -eq 0 ] && echo "  OK      decode queue: A/B/C CLOSE, D/E PROCEED (card-free)"
+    [ "$ok" -eq 0 ] && echo "  OK      decode queue: A/B/C CLOSE, D PROCEED, E CLOSE (card-free; E flipped at h1204)"
     return "$ok"
 }
 
@@ -817,8 +825,8 @@ _decode_gate_selftest() {
         echo "  FAIL    unmodified log did not pass"; sed 's/^/    /' "$tmp/base.out"; ok=1
     fi
 
-    # plant 1: the d16384 cell moved 3.31 -> 13.00 (a flat-ish depth) -> exit 2
-    sed 's/3\.31/13.00/' "$_dg_log" > "$tmp/plant.log"
+    # plant 1: the d16384 cell moved 3.40 -> 13.00 (a flat-ish depth) -> exit 2
+    sed 's/3\.40/13.00/' "$_dg_log" > "$tmp/plant.log"
     cmp -s "$_dg_log" "$tmp/plant.log" \
         && { echo "  FAIL    decode gate selftest: the ladder plant did not change the log"; ok=1; }
     rc=0; "$_py" -I "$_dg" --log "$tmp/plant.log" > "$tmp/p1.out" 2>&1 || rc=$?
@@ -846,11 +854,28 @@ _decode_gate_selftest() {
         echo "  FAIL    a missing log did not exit 2 with a named reason (exit $rc)"; ok=1
     fi
 
+    # plant 4 (h1175): the ladder def is the source -- move a value in a COPY of
+    # ladder_pins.def (d16384 3.40 -> 13.00) -> the gate must fail closed against
+    # its attested log (exit 2). Unmodified def already passes (baseline above).
+    if [ ! -f "$_dg_def" ]; then
+        echo "  FAIL    decode gate selftest: ladder def not found: $_dg_def"; ok=1
+    else
+        sed 's/3\.40/13.00/' "$_dg_def" > "$tmp/def"
+        cmp -s "$_dg_def" "$tmp/def" \
+            && { echo "  FAIL    decode gate selftest: the def plant did not change the file"; ok=1; }
+        rc=0; "$_py" -I "$_dg" --def "$tmp/def" > "$tmp/p4.out" 2>&1 || rc=$?
+        if [ "$rc" -eq 2 ]; then
+            echo "  OK      a moved ladder-def value fails closed (the def is the source)"
+        else
+            echo "  FAIL    a moved ladder-def value did not fail closed (exit $rc)"; ok=1
+        fi
+    fi
+
     rm -rf "$tmp"
     if [ "$ok" -ne 0 ]; then
         echo "DECODE GATE SELFTEST FAIL: the decode gate no longer bites"; return 1
     fi
-    echo "DECODE GATE SELFTEST OK: a moved cell, a flat ladder, and a missing log all bite"
+    echo "DECODE GATE SELFTEST OK: a moved cell, a flat ladder, a missing log, and a moved def all bite"
     return 0
 }
 

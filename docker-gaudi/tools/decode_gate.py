@@ -9,10 +9,11 @@ It is the decode analogue of the Amdahl gate.  It is **card-free by
 construction**: it loads no model, touches no card, runs no build.  It reads
 exactly two things:
 
-  1. the *ladder* -- the one card-free depth-scaling model we already have:
-     the h1156 27B tg128 cells 13.61 / 8.75 / 3.31 t/s at -d 0/4096/16384,
-     plus the -nkvo 0 cell at d0 (9.77 t/s).  Per-token time T(d) = 1000/tps,
-     and the depth-attributable budget is delta(d) = T(d) - T(0).
+  1. the *ladder* -- the one card-free depth-scaling model we already have.
+     Since h1175 the cells come from ONE source, ../ladder_pins.def (the 27B
+     tg128 cells at -d 0/4096/16384 plus the -nkvo 0 d0 cell, re-pinned at
+     h1204).  Per-token time T(d) = 1000/tps, and the depth-attributable budget
+     is delta(d) = T(d) - T(0).  --def overrides the file (for the selftest).
   2. a handful of *record constants* (rev-cited) that bound the levers the
      earlier rounds already flattened: the h1146 ordering ceiling, the L10
      host residual.
@@ -59,21 +60,31 @@ ORDERING_TOKEN_MS = 74.24
 # a named sub-band lever.
 HOST_RESIDUAL_MS = 10.6
 
-# ── the pinned h1156 (98ed54a09) inputs the log must reproduce (fail closed) ──
-PIN_REV = "98ed54a09"
-PIN = {
-    "d0": 13.61,     # tg128,        -nkvo 1
-    "d4096": 8.75,   # tg128 @ d4096
-    "d16384": 3.31,  # tg128 @ d16384
-    "nk0_d0": 9.77,  # tg128,        -nkvo 0
+# ── the single-source ladder pins (h1175): ../ladder_pins.def ─────────────────
+# The four cells (d0/d4096/d16384 tps at -nkvo 1, plus the -nkvo 0 d0 cell) are
+# NO LONGER hard-coded here.  They are read from ladder_pins.def, which is the
+# one source check_gates edits (h1164 recorded the three-place drift this ends).
+# The pinned cell the attested log must reproduce (fail closed):
+#   rev 21fab865e (h1204 flips: CLAIM_DELTA + ATTN_D256 ON behind the decode
+#   shape gate).  The h1204 item-3 gate log was produced by the pre-commit build
+#   of that same source, rev 0b5cfca6f -- it is the log this gate reads.
+LADDER_NAMES = {
+    "LADDER-d0": "d0",
+    "LADDER-d4096": "d4096",
+    "LADDER-d16384": "d16384",
+    "LADDER-nk0-d0": "nk0_d0",
 }
 PIN_TOL_PCT = 5.0  # the ladder re-pin band is +-1.18/2.7 %; +-5 % is gross drift
 
+DEFAULT_DEF = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "ladder_pins.def",
+)
 DEFAULT_LOG = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "..", "..", "run_logs", "gaudi", "device",
-    "bash_._h1156_probe.sh_main.98ed54a09.log",
+    "bash_h1204_gate.sh.0b5cfca6f.log",
 )
+PIN_REV = "0b5cfca6f"  # the rev= marker the attested gate log must carry
 
 TG_RE = re.compile(r"^tg128( @ d\d+)?$")
 NUM_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)")
@@ -117,10 +128,47 @@ def parse_log(path):
     return text, cells
 
 
-def verify_pins(cells):
+def load_ladder(path):
+    """Parse ladder_pins.def -> {'d0','d4096','d16384','nk0_d0': tps} or None.
+
+    Fail closed (None) on a missing file, a missing/duplicate cell, a non-numeric
+    value, a precondition other than load<1.0, or an empty record: the gate's
+    model may not be a malformed pin file.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return None
+    cells, seen = {}, {}
+    for line in lines:
+        if line.lstrip().startswith("#") or "|" not in line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 5:
+            continue
+        arm = parts[0]
+        key = LADDER_NAMES.get(arm)
+        if key is None:
+            continue
+        seen[arm] = seen.get(arm, 0) + 1
+        try:
+            cells[key] = float(parts[1])
+        except ValueError:
+            return None
+        if parts[3] != "load<1.0" or not parts[4]:
+            return None
+    # exactly one row per expected cell, and nothing missing
+    for arm, key in LADDER_NAMES.items():
+        if seen.get(arm, 0) != 1 or key not in cells:
+            return None
+    return cells
+
+
+def verify_pins(cells, pin):
     """Fail closed on a missing cell or a value outside its pin band."""
     errs = []
-    for k, want in PIN.items():
+    for k, want in pin.items():
         if k not in cells:
             errs.append(f"missing cell {k}")
             continue
@@ -204,20 +252,31 @@ def verdicts(cells):
 
 QUEUE = [
     # (campaign, verdict, why)
-    ("h1160", "PROCEED", "D: decode decomposition -- the depth delta is 75.7% of T16k"),
+    ("h1160", "PROCEED", "D: decode decomposition -- the depth delta is 76.2% of T16k"),
     ("h1161", "PROCEED", "D: decode depth term -- the same measured depth budget"),
-    ("h1169", "PROCEED", "E: KV regime x depth -- nkvo penalty is 39% at d0, depth-unresolved"),
+    ("h1169", "SKIP", "E now CLOSE: h1204's GDN default inverted the nkvo penalty "
+                      "(nkvo0 is 2.3% FASTER at d0); no d0 regime penalty to resolve by depth"),
     ("h1162", "SKIP", "product lane (multi-slot scaling); not a decode-term hypothesis"),
 ]
 
 
 def main(argv):
     ap = argparse.ArgumentParser(description="the card-free pre-card decode gate (h1167)")
-    ap.add_argument("--log", default=DEFAULT_LOG, help="the h1156 tip log to read")
+    ap.add_argument("--def", dest="def_file", default=DEFAULT_DEF,
+                    help="ladder_pins.def to read (h1175)")
+    ap.add_argument("--log", default=DEFAULT_LOG, help="the attested h1204 gate log to read")
     ap.add_argument("--ladder", help="override: d0,d4096,d16384 tps (bypasses the log)")
     ap.add_argument("--nk0", type=float, help="override: nkvo-0 d0 tps")
     ap.add_argument("--no-pin", action="store_true", help="skip the value pin band")
     args = ap.parse_args(argv)
+
+    # the ladder pins are the single source (../ladder_pins.def); a missing or
+    # malformed def fails closed -- the gate may not run on a hand-typed ladder.
+    pin = load_ladder(args.def_file)
+    if pin is None:
+        print(f"decode_gate: ladder def missing/malformed: {args.def_file} "
+              f"(fail closed)", file=sys.stderr)
+        return 2
 
     if args.ladder:
         try:
@@ -243,7 +302,7 @@ def main(argv):
                   f"(stale/unattested -- fail closed)", file=sys.stderr)
             return 2
         if not args.no_pin:
-            errs = verify_pins(cells)
+            errs = verify_pins(cells, pin)
             if errs:
                 for e in errs:
                     print(f"decode_gate: input drift: {e}", file=sys.stderr)
@@ -251,7 +310,7 @@ def main(argv):
                       file=sys.stderr)
                 return 2
 
-    missing = [k for k in PIN if k not in cells]
+    missing = [k for k in pin if k not in cells]
     if missing:
         print(f"decode_gate: missing cells: {', '.join(missing)}", file=sys.stderr)
         return 2

@@ -1,0 +1,38 @@
+# ladder_pins.def -- h1175: the single source for the 27B tg128 decode ladder.
+#
+# Format:  ARM | VALUE | BAND_PCT | PRECONDITION | RECORD
+#   ARM          the pinned cell (LADDER-<depth> or LADDER-nk0-<depth>)
+#   VALUE        the pinned tokens/s (tg128) at that context depth
+#   BAND_PCT     the acceptance band in percent
+#   PRECONDITION load<1.0 -- the cell is taken only at a 1-minute host loadavg
+#                under 1.0; a loaded cell is skipped, never asserted (h1139).
+#   RECORD       the rev-attributed log the value was read from.
+#
+# Why this file (h1164 RESULT): the ladder lived in three places -- the h1156/
+# h1168 drivers' LAD_* constants, decode_gate.py's PIN dict, and the
+# D4096-LADDER row in fill_pins.def -- so "a future edit to one constant could
+# drift from the row silently." This file is now the source decode_gate.py reads
+# (docker-gaudi/tools/decode_gate.py --def). The drivers h1156/h1168/h1149/
+# h1202_gate/h1203_gate still carry their own LAD_* literals (a documented
+# follow-up; they are per-session gate drivers, not the shared gate).
+#
+# Rev attribution. The committed dev source is 21fab865e (the h1204 default
+# flips: CLAIM_DELTA + ATTN_D256 ON behind the decode shape gate). The h1204
+# item-3 gate log that produced these cells is bash_h1204_gate.sh.0b5cfca6f.log
+# (rev=0b5cfca6f, the pre-commit build of that same source; see the h1204 plan
+# record). nk1 (-nkvo 1, host KV) is UNCHANGED by the flips (residency gate keeps
+# the claims OFF at host KV); nk0 (-nkvo 0, device KV) moves UP because the GDN
+# claims fire -- 10.05 -> 14.64 vs the fold-ON baseline.
+#
+# Validated card-free: docker-gaudi/tools/decode_gate.py reads these rows as its
+# pins and fails closed if its attested log drifts from them; a moved value is
+# caught by docker-gaudi/check_gates.sh (_decode_gate_selftest plant 4). The
+# card-armed assertion is the h1204_gate.sh ladder arm -- never run here.
+LADDER-d0              | 14.31 | 1.18  | load<1.0 | h1204 21fab865e (27B -nkvo 1 tg128 @ d0, fold+GDN default-ON; run_logs/gaudi/device/bash_h1204_gate.sh.0b5cfca6f.log)
+LADDER-d4096           | 9.12  | 2.7   | load<1.0 | h1204 21fab865e (27B -nkvo 1 tg128 @ d4096; widened +-2.7% is the cell's ~2.5% variance band; run_logs/gaudi/device/bash_h1204_gate.sh.0b5cfca6f.log)
+LADDER-d16384          | 3.40  | 1.18  | load<1.0 | h1204 21fab865e (27B -nkvo 1 tg128 @ d16384; run_logs/gaudi/device/bash_h1204_gate.sh.0b5cfca6f.log)
+LADDER-nk0-d0          | 14.64 | 1.18  | load<1.0 | h1204 21fab865e (27B -nkvo 0 tg128 @ d0, device KV + GDN claims default-ON; +45.67% vs fold-ON 10.05 -> re-pin UP; run_logs/gaudi/device/bash_h1204_gate.sh.0b5cfca6f.log)
+#
+# Seeding note: re-seed a row only from a clean (load<1.0) run with a new RECORD
+# plus a new rev attribution -- never widen a band, never average across loads
+# (the fill_pins.def / 1b_pins.def discipline, h1142/h1159).
