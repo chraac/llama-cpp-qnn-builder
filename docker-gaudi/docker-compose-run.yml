@@ -71,6 +71,10 @@ services:
       # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
       # load order (rb + k) % 4). Empty = OFF.
       GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
+      # h1234: decode-only x_d-in-plane ship rung. ON only on the literal "1";
+      # empty/unset = OFF (the shipped blk128 body and plane). Prefill never
+      # reaches it.
+      GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -603,6 +607,10 @@ services:
       # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
       # load order (rb + k) % 4). Empty = OFF.
       GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
+      # h1234: decode-only x_d-in-plane ship rung. ON only on the literal "1";
+      # empty/unset = OFF (the shipped blk128 body and plane). Prefill never
+      # reaches it.
+      GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
