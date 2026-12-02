@@ -159,6 +159,11 @@ GAUDI_STAGE_XD_IN_PLANE | stage probe rung (h1233): stuffs x_d into the x_q dead
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
 GAUDI_SW_K | sram_cb shape; ad-hoc
+GAUDI_UNIRACE_COMBOS | unirace rung (h1248 item 1): the in-flight combinations to run (all | triple | pairs | singles | a combo name); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
+GAUDI_UNIRACE_LAYOUT | unirace rung (h1248 item 1): the operand layout(s) shared | distinct | produced (an add_f32 producer per unary inside the same pass, a true RAW edge); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
+GAUDI_UNIRACE_N | unirace rung (h1248 item 1): the f32 activation length (default 65536, a multiple of 64); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
+GAUDI_UNIRACE_PARTS | unirace rung (h1248 item 1): the parts hint on every claimed-unary launch (default 3, the plan's number; 0 = the launcher policy incl. the h935 graph-size rule); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
+GAUDI_UNIRACE_RUNS | unirace rung (h1248 item 1): the repetitions per combination, rep 1 the golden (default 20); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
 
 # Not a probe feature knob: the kernel ELF directory. The h328 perrow rung
 # reads it to build its own ELF path (gaudi-bringup.cpp h328_elf_path). It is
