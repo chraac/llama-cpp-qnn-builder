@@ -215,7 +215,7 @@ KERNEL cast_f32_to_f16 | shipped | dispatch default; op bite: test-backend-ops
 KERNEL concat_f32 | shipped | dispatch default; kernel bite: kernels/tests/concat_f32_test.cpp
 KERNEL copy_f32 | shipped | dispatch default; kernel bite: kernels/tests/copy_f32_test.cpp
 KERNEL copy_packed_f32 | optin | env-gated A/B variant; kernel bite: kernels/tests/copy_packed_f32_test.cpp
-KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; op bite: test-backend-ops
+KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kernels/tests/copy_packed_f32_sqz0probe_test.cpp; op bite: test-backend-ops
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL flash_attn_ext_f32_abl_kv | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -366,14 +366,14 @@ KERNEL mme_chain | optin | env-gated A/B variant or diagnostic body; not a defau
 KERNEL mul_f32 | shipped | dispatch default; kernel bite: kernels/tests/mul_f32_test.cpp
 KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
-KERNEL quantize_q8_1_pack | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL quantize_q8_1_pack | optin | the GGML_GAUDI_Q4_XD_IN_PLANE=0/xr states' plane producer (not the default); kernel bite (the h1245 chain test's control arm): kernels/tests/quantize_q8_1_pack_xp_test.cpp
 KERNEL quantize_q8_1_pack_base | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL quantize_q8_1_pack_xp | shipped | dispatch default since dev c7fe10a43 (the xp pair's activation-plane packer; no named kernel test); op bite: test-backend-ops
+KERNEL quantize_q8_1_pack_xp | shipped | dispatch default since dev c7fe10a43 (the xp pair's activation-plane packer); kernel bite: kernels/tests/quantize_q8_1_pack_xp_test.cpp; op bite: test-backend-ops
 KERNEL quantize_q8_1s | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1s_test.cpp
 KERNEL reduce_splitk | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
 KERNEL rms_norm_f32 | shipped | dispatch default; kernel bite: kernels/tests/rms_norm_f32_test.cpp
 KERNEL rms_norm_f32_strided | shipped | dispatch default; kernel bite: kernels/tests/rms_norm_f32_test.cpp
-KERNEL rms_norm_scale_f32 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL rms_norm_scale_f32 | shipped | dispatch default since h892 (GGML_GAUDI_RMS_NORM_SCALE=0 opts out; 865 launcher entries in the 27B decode sample -- the h1245 census corrected this row from optin); kernel bite: kernels/tests/rms_norm_scale_f32_test.cpp; op bite: test-backend-ops
 KERNEL rope_f32 | shipped | dispatch default; kernel bite: kernels/tests/rope_f32_test.cpp
 KERNEL s4_probe | test | kernel/probe body; kernel bite: kernels/tests/s4_probe_test.cpp
 KERNEL scale_f32 | shipped | dispatch default; kernel bite: kernels/tests/scale_f32_test.cpp
