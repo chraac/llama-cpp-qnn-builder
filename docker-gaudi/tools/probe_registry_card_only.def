@@ -148,6 +148,9 @@ GAUDI_SPMU_EVENTS_N | spmu counter selection: the defaults (events 5/6/8, reg de
 GAUDI_SPMU_PMTRC | spmu counter selection: the defaults (events 5/6/8, reg derived from the dcore) are the recorded form; event sweeps are ad hoc
 GAUDI_SPMU_TRC_CTRL | spmu counter selection: the defaults (events 5/6/8, reg derived from the dcore) are the recorded form; event sweeps are ad hoc
 GAUDI_SPMU_TRC_EN | spmu counter selection: the defaults (events 5/6/8, reg derived from the dcore) are the recorded form; event sweeps are ad hoc
+GAUDI_STAGE_XDROW_GROUP | stage probe rung (h1237 item 1): the xdrow_blk128 witness's x_d group G; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
+GAUDI_STAGE_XD_PATTERN | stage probe rung (h1237 item 0): the NON-periodic x_d host pattern; read by gaudi-bringup only, set in the in-container command line (the h1237_probe.sh form); no shipped-backend reader
+GAUDI_STAGE_XD_IN_PLANE | stage probe rung (h1233): stuffs x_d into the x_q dead bytes for the in-plane body; read by gaudi-bringup only, set in-container; no shipped-backend reader
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
 GAUDI_SW_K | sram_cb shape; ad-hoc
@@ -280,6 +283,7 @@ KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic b
 KERNEL gemv_q4_0_blk128bias | shipped | dispatch default; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
 KERNEL gemv_q4_0_blk128half | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128shuf_rot | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL gemv_q4_0_blk128shuf_xp | shipped | dispatch default since dev c7fe10a43 (GGML_GAUDI_Q4_XD_IN_PLANE=0 opts out); kernel bite: kernels/tests/gemv_q4_0_blk128shuf_xp_test.cpp
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
@@ -363,6 +367,7 @@ KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a defau
 KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
 KERNEL quantize_q8_1_pack | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL quantize_q8_1_pack_base | dead | no dispatch or test reference (manifest + build only); dead ELF
+KERNEL quantize_q8_1_pack_xp | shipped | dispatch default since dev c7fe10a43 (the xp pair's activation-plane packer; no named kernel test); op bite: test-backend-ops
 KERNEL quantize_q8_1s | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1s_test.cpp
 KERNEL reduce_splitk | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
 KERNEL rms_norm_f32 | shipped | dispatch default; kernel bite: kernels/tests/rms_norm_f32_test.cpp
@@ -387,6 +392,7 @@ KERNEL stage5_blk128 | optin | env-gated A/B variant or diagnostic body; not a d
 KERNEL stage6_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL stage7_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL stage9_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL xdrow_blk128 | optin | h1237 item 1: the lane-order witness ELF for the form-A 256-B f32 tensor read, loaded by name from the stage_probe rung (GAUDI_STAGE_BODY=xdrow); card-only, no sim test by design
 KERNEL swiglu_f32 | shipped | dispatch default; kernel bite: kernels/tests/swiglu_f32_test.cpp
 KERNEL unary_sigmoid | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
 KERNEL unary_silu | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
