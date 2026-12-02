@@ -10,13 +10,16 @@ WHY
   nothing: no card, no build, no model.
 
 RULES (the h1243 plan, item 0)
-  battery    `N/N tests passed` on BOTH arms, N equal and >= --min-tests (1237 =
-             the dev tip's count). A missing or unparseable battery log is NOT
-             MEASURED: FAIL for a flip, noted for EQUAL / NO-SHIP (nothing ships
-             in those two). A battery that FAILED (passed < total) is FAIL
-             whatever tg says. A pair below the tip's count (the 610/610
-             hand-built h1234 pass) does NOT satisfy the rule: SHORT, which
-             fails a flip the same way a missing log does.
+  battery    `N/N tests passed` on BOTH arms (all-pass), candidate_passed >=
+             baseline_passed, baseline_passed >= --min-tests (1237 = the dev
+             tip's count). A candidate that ran MORE tests is OK -- claiming an
+             op adds its op-test cases (h1240sp: 1254 vs 1237, +17) -- and the
+             row says so. A missing or unparseable battery log is NOT MEASURED:
+             FAIL for a flip, noted for EQUAL / NO-SHIP (nothing ships in those
+             two). A battery that FAILED (passed < total) is FAIL whatever tg
+             says. A candidate that ran FEWER tests than the baseline (coverage
+             lost) or a baseline below the tip's count (the 610/610 hand-built
+             h1234 pass) is SHORT: it fails a flip the way a missing log does.
   tg         per container: delta = candidate / baseline - 1 (t/s, positive =
              faster); per order: the mean of its containers. The pre-registered
              band = max(2 x pooled sd, --bar-percent), pooled sd = the mean over
@@ -73,10 +76,11 @@ USAGE (dry run over existing logs; the filenames follow the round drivers:
       the plants, each on a COPY under a temp dir: a swapped tg pair, a tg
       regression, one changed text character, pp lowered 2 %, a deleted battery
       log, the 610/610 battery, a MOCK bench / battery / cli log, a
-      misattributed content rev, a NO-SHIP without a battery -- each must move
-      ONLY its pinned dimension (the dims dict is checked exactly) AND name its
-      reason in the verdict, and flip the verdict as the plan's gate table says;
-      then the real cases read in place.
+      misattributed content rev, a NO-SHIP without a battery, the h1240sp pair
+      with its text made exact (battery +17) -- each must move ONLY its pinned
+      dimension (the dims dict is checked exactly) AND name its reason, and
+      flip the verdict as the plan's gate table says; then the real cases read
+      in place (h1234, h1238, h1238d, h1237, the 457d85ca84 pair, h1240sp).
 """
 import argparse
 import os
@@ -351,7 +355,7 @@ def evaluate(ns):
                  + ("OK (report only)" if pp_ok else "BELOW GUARD (fails a SHIP; reported otherwise)"))
 
     # ---- battery -----------------------------------------------------------------
-    bat_lines, bat_failed, bat_unmeasured, bat_unattributed, counts = [], False, False, False, {}
+    bat_lines, bat_failed, bat_unmeasured, bat_unattributed, bat_note, counts = [], False, False, False, "", {}
     for arm in ("baseline", "candidate"):
         path = bat[arm]
         probs, _ = provenance(path)
@@ -387,14 +391,22 @@ def evaluate(ns):
         soft.append("battery NOT MEASURED: " + "; ".join(bat_lines))
     else:
         nb, nc = counts["baseline"], counts["candidate"]
-        if nb[1] != nc[1] or nc[1] < ns.min_tests:
+        if nb[1] < ns.min_tests:
             dims["battery"] = "SHORT"
-            soft.append(f"battery SHORT: {nc[1]}/{nb[1]} against the tip's count {ns.min_tests} "
-                        f"-- a battery below it does not satisfy the gate")
+            soft.append(f"battery SHORT: baseline {nb[0]}/{nb[1]} below --min-tests {ns.min_tests} "
+                        f"-- a battery below the tip's count does not satisfy the gate")
+        elif nc[1] < nb[1]:
+            dims["battery"] = "SHORT"
+            soft.append(f"battery SHORT: candidate {nc[0]}/{nc[1]} ran FEWER tests than baseline "
+                        f"{nb[0]}/{nb[1]} (op coverage lost)")
         else:
             dims["battery"] = "OK"
-    lines.append(f"battery (N/N on both arms, equal counts, >= {ns.min_tests}): " + "; ".join(bat_lines)
-                 + f"  -> {dims['battery']}")
+            # claimed ops add their op-test cases: more tests on the candidate
+            # is coverage gained, never a count mismatch (h1240sp: +17)
+            if nc[1] > nb[1]:
+                bat_note = f" (candidate supports +{nc[1] - nb[1]} tests: {nc[1]} vs {nb[1]})"
+    lines.append(f"battery (N/N on both arms, candidate >= baseline >= {ns.min_tests}): "
+                 + "; ".join(bat_lines) + f"  -> {dims['battery']}{bat_note}")
 
     # ---- text --------------------------------------------------------------------
     probs = {arm: provenance(cli[arm])[0] for arm in ("baseline", "candidate")}
@@ -467,6 +479,7 @@ FIXTURE = dict(prefix="h1234_g3", baseline="off", candidate="on", rev="102644a76
                       "h1234b_g1_full_off.{rev}.log", "h1234b_g1_full_on.{rev}.log",
                       "h1234_g3_cli_off.{rev}.log", "h1234_g3_cli_on.{rev}.log"])
 OK_DIMS = {"tg": "SHIP", "pp": "OK", "battery": "OK", "text": "IDENTICAL"}
+_STATS = {"ok": 0, "fail": 0, "real": 0}   # rows the selftest checked
 
 
 def _ns(logs, **kw):
@@ -522,11 +535,13 @@ def _case(label, exp_verdict, exp_dims, res, fails, pinned, expect=None):
     VERDICT line names the expected reason (`expect`) -- a FAIL for the wrong
     reason (an empty log, a missing row) is not the plant."""
     verdict_line = res["lines"][-1]
-    blob = verdict_line + "\n" + "\n".join(l for l in res["lines"] if l.strip().startswith("note:"))
+    blob = "\n".join(res["lines"][-1:] + [l for l in res["lines"]
+                                          if l.strip().startswith("note:") or l.startswith("battery (")])
     ok = res["verdict"] == exp_verdict and res["dims"] == exp_dims \
         and (expect is None or expect in blob)
     if not ok:
         fails.append(label)
+    _STATS["ok" if ok else "fail"] += 1
     print(f"  {'OK  ' if ok else 'FAIL'} {label:36s} pinned {pinned:8s} verdict {res['verdict']:7s} "
           f"(exit {EXIT[res['verdict']]})  expected {exp_verdict:7s} dims {res['dims']}")
     if expect is not None:
@@ -602,7 +617,7 @@ def selftest(logs, keep=None):
         if all(os.path.isfile(x) for x in b610):
             _case("(e) battery 610/610 (below the tip)", "FAIL", dict(OK_DIMS, battery="SHORT"),
                   evaluate(_ns(fx, battery_baseline=b610[0], battery_candidate=b610[1])), fails, "battery",
-                  expect="battery SHORT: 610/610")
+                  expect="battery SHORT: baseline 610/610 below --min-tests 1237")
         else:
             print("  --    (e) skipped: the 610/610 logs are not in this tree")
         # (f) a MOCK bench log is not a measurement (read BEFORE reopening for
@@ -667,7 +682,15 @@ def selftest(logs, keep=None):
                 rev="ebcf9fa8d1", battery_prefix=None, mode="equal"), dict(OK_DIMS, tg="EQUAL"), "tg EQUAL"),
             ("h1234 pair at 457d85ca84 (610)", "FAIL", dict(prefix="h1234_g3", baseline="off", candidate="on",
                 rev="457d85ca84", battery_prefix="h1234_g1_full"), dict(OK_DIMS, battery="SHORT"),
-                "battery SHORT: 610/610"),
+                "battery SHORT: baseline 610/610 below --min-tests 1237"),
+            # the first SOFTPLUS-claim candidate (dev 739169707, reverted): text
+            # differs (c010d9c1, 276 chars); tg wins; battery all-pass on both
+            # arms with the candidate running 17 MORE op tests (claimed SOFTPLUS)
+            # -> FAIL on TEXT ONLY, battery OK
+            ("h1240sp SOFTPLUS claim 68a99fab73", "FAIL", dict(prefix="h1240sp", baseline="off", candidate="def",
+                rev="68a99fab73", battery_prefix="h1240sp_battery", cli_prefix="h1240sp_cli"),
+                dict(OK_DIMS, text="DIFFERENT"),
+                "text DIFFERENT: d7a04dbe... 261 chars / c010d9c1... 276 chars"),
         ]
         for label, exp, kw, exp_dims, expect in real:
             try:
@@ -677,13 +700,51 @@ def selftest(logs, keep=None):
                 print(f"  FAIL {label:36s} pinned {'real':8s} raised {type(e).__name__}: {e}")
                 continue
             _case(label, exp, exp_dims, res, fails, "real", expect=expect)
+            _STATS["real"] += 1
+            if label.startswith("h1240sp"):
+                for l in res["lines"]:
+                    if l.startswith("battery (") or "tg verdict" in l or l.startswith("text ("):
+                        print("       | " + l[:150])
+
+        # (k) that pair on a copy with the candidate's cli replaced by the
+        #     baseline's: text identical -> SHIP. Proves the amended battery
+        #     rule (+17 tests on the candidate) lets a text-exact win through.
+        sp = [f"h1240sp_bench_{c}_{a}.68a99fab73.log" for c in ("A", "B") for a in ("off", "def")] + [
+            "h1240sp_battery_off.68a99fab73.log", "h1240sp_battery_def.68a99fab73.log",
+            "h1240sp_cli_off.68a99fab73.log", "h1240sp_cli_def.68a99fab73.log"]
+        if all(os.path.isfile(os.path.join(logs, f)) for f in sp):
+            d = os.path.join(root, "p_k_h1240sp_text_exact")
+            os.makedirs(d)
+            for f in sp:
+                shutil.copy2(os.path.join(logs, f), d)
+            shutil.copy2(os.path.join(d, "h1240sp_cli_off.68a99fab73.log"),
+                         os.path.join(d, "h1240sp_cli_def.68a99fab73.log"))
+            res = evaluate(_ns(d, prefix="h1240sp", baseline="off", candidate="def", rev="68a99fab73",
+                               battery_prefix="h1240sp_battery", cli_prefix="h1240sp_cli"))
+            _case("(k) h1240sp cli_def := cli_off (text exact)", "SHIP", OK_DIMS, res, fails, "text",
+                  expect="candidate supports +17 tests: 1254 vs 1237")
+            for l in res["lines"]:
+                if l.startswith("battery (") or l.startswith("text ("):
+                    print("       | " + l[:150])
+            # (l) the same copy with the battery arms swapped: the candidate ran
+            #     FEWER tests than the baseline (coverage lost) -> SHORT, fails a flip
+            _case("(l) h1240sp battery arms swapped (fewer)", "FAIL", dict(OK_DIMS, battery="SHORT"),
+                  evaluate(_ns(d, prefix="h1240sp", baseline="off", candidate="def", rev="68a99fab73",
+                               battery_prefix="h1240sp_battery", cli_prefix="h1240sp_cli",
+                               battery_baseline=os.path.join(d, "h1240sp_battery_def.68a99fab73.log"),
+                               battery_candidate=os.path.join(d, "h1240sp_battery_off.68a99fab73.log"))),
+                  fails, "battery", expect="ran FEWER tests than baseline")
+        else:
+            print("  --    (k) skipped: the h1240sp logs are not in this tree")
     finally:
         if not keep:
             shutil.rmtree(root, ignore_errors=True)
     if fails:
         print(f"selftest: FAIL ({len(fails)}): " + ", ".join(fails))
         return 1
-    print("selftest: PASS (every plant moved only its pinned dimension and flipped the verdict)")
+    print(f"selftest: PASS ({_STATS['ok']} rows OK: {_STATS['real']} real cases read in place + "
+          f"{_STATS['ok'] - _STATS['real']} plants on copies; every plant moved only its pinned "
+          f"dimension and flipped the verdict)")
     return 0
 
 
