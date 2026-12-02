@@ -1,0 +1,64 @@
+h1242 fused wait_idx+program prototype (real cb::builder + tpc::build_program; modelled ledger)
+sizeof(tpc::desc) = 0x5dc bytes; tpc_execute reg 0xbd98
+
+1. census per added partition, knob OFF -- must reproduce the card's 2.50 (h1238d, 9b8728e16d: +511,254 / 320 steps / 640)
+  off, gate/up 12 (one pair)     chunks  124 = pub  12 + wait   52 + op   60 | data blocks  40 | fused   0 | d77707eecc627e83
+  off, gate/up 17 (one pair)     chunks  149 = pub  17 + wait   62 + op   70 | data blocks  45 | fused   0 | 032e2ffcbb6a9564
+  added partitions 10: COUNTED chunks per added partition = program 1.00 + wait 1.00 + data 0.00 + tail 0.50 = 2.50
+   (index data blocks: 0.50 per added partition -- never a counted chunk)
+  [PASS] census sums to 2.4-2.6 (plan item 0 gate) -- x = 0.00: the index data block is never a counted chunk; y = 0.50 is the per-queue tail signal
+
+2. census per added partition, knob ON (fused) -- the plan's stub gate <= 1.6
+  on,  gate/up 12 (one pair)     chunks  100 = pub  12 + wait   28 + op   60 | data blocks  40 | fused  24 | fe4df526b330d777
+  on,  gate/up 17 (one pair)     chunks  115 = pub  17 + wait   28 + op   70 | data blocks  45 | fused  34 | 2fe6d332dd68f2b8
+  added partitions 10: COUNTED chunks per added partition = program 1.00 + wait 0.00 + data 0.00 + tail 0.50 = 1.50
+   (index data blocks: 0.50 per added partition -- never a counted chunk)
+  [PASS] stub gate: added chunks per added partition <= 1.6 with the knob
+  [PASS] the fusion absorbs every wait chunk of an added partition
+  [PASS] data blocks and tail signals unchanged by the fusion
+  [PASS] each fused chunk removes exactly one counted chunk (34 = 17 gate + 17 up)
+
+3. owner rule -- n_tok != 1 and un-hinted launches untouched
+  [PASS] pp512 pass (cols 512, no hint): knob on is byte-identical, chunk count identical -- 032e2ffcbb6a9564
+  [PASS] column-split prefill body (cols 1, no hint): byte-identical with the knob on
+  [PASS] the pass's un-hinted ops (norm, silu, mul, down) keep their program AND wait chunks
+  [PASS] split-K prefill launch (hinted 24, cols 512): not fused under hinted_single_col
+
+4. the fused chunk's structure (real bytes)
+  [PASS] 34 fused chunks (17 gate + 17 up) in a 42-chunk pass
+  [PASS] gate p16 (new queue): wait_idx launch, then program, both eng-barriered, carry EMPTY
+  [PASS] gate p16 wait half: index list of 8 producer words (data block VA, not inlined)
+  [PASS] up p16 (queue already waited): wait_idx publish-only, carry PRESENT on the wait half
+  [PASS] up p16 wait half: EMPTY index record (filter 2, :1587) -- it exists only to publish
+  [PASS] unfused reference (norm + gate): 42 chunks = 8 + 17 waits + 17 programs
+  [PASS] fused bytes == wait_idx CB ++ partition CB (pure concatenation, nothing re-encoded)
+      gate p16 fused chunk 3264 B (wait half 1544 B + program half 1608 B); packets: 18 wreg32 + 2 wreg_bulk; unfused pair 1600 + 1664 B
+  [PASS] fused CB fits the 0x2000 slot (:1908) and the 64-B arena granule
+
+5. golden diff -- knob-off bytes identical; the tid_base plant
+  [PASS] knob OFF ignores every fusion-shaped variant: bytes identical -- 032e2ffcbb6a9564
+  [PASS] tooling falsifier: the tid_base plant changes the knob-OFF golden too
+  [PASS] tooling falsifier: the tid_base plant CHANGES the golden (knob on) -- 06c1ca4cfc0774b4
+
+6. planted defects (every line below must read FAIL-side, i.e. PASS here means the defect was caught)
+  [PASS] plant A -- the plan's literal 'the carry on the program half' FAILS the golden: -- wait half carry record is EMPTY, expected present
+        -> the failing line: [FAIL] up p16 fused chunk: wait_idx publish-only, carry PRESENT on the wait half -- wait half carry record is EMPTY, expected present
+  [PASS] plant B -- a 'fusion' that drops the wait FAILS the golden: -- expected 2 tpc_execute launches in the fused chunk, found 1
+  [PASS] plant C -- wait half without the eng barrier FAILS the golden: -- tpc_execute #0 lacks the eng barrier (no kernel boundary)
+  [PASS] plant D -- the gate `cols <= 1` alone LEAKS onto a dim1 = 1 prefill body: the pp512 chunk census would move
+  [PASS]   ...while hinted_single_col leaves that body byte-identical -- d77707eecc627e83
+
+7. the tail-signal share is per QUEUE per PASS: y = 5 queues / (10 added partitions x pairs per pass)
+  1 pair(s)/pass:  off  1.00 + 1.00 + 0.50 = 2.50   on  1.00 + 0.50 = 1.50
+  2 pair(s)/pass:  off  1.00 + 1.00 + 0.25 = 2.25   on  1.00 + 0.25 = 1.25
+  4 pair(s)/pass:  off  1.00 + 1.00 + 0.12 = 2.12   on  1.00 + 0.12 = 1.12
+  card: 64 layers -> 64 passes per step carrying one gate/up pair each -> +5 tails x 64 = 320/step = 0.50/partition
+
+8. golden (golden.txt)
+  [PASS] golden diff: stream hashes + chunk counts match golden.txt -- off12 d77707eecc627e83 124
+off17 032e2ffcbb6a9564 149
+on12 fe4df526b330d777 100
+on17 2fe6d332dd68f2b8 115
+
+
+PROTOTYPE: ALL CHECKS PASS (failures: 0)
