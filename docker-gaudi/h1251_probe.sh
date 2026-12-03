@@ -77,7 +77,8 @@
 # +/- 0.7 % stops the block for re-attestation (hl-smi numeric, no foreign
 # container). H1251_BASELINE re-bases ONLY the stop gate -- the charted deltas
 # are always vs the in-session bracketing defaults, so an absolute offset
-# cancels; B4/B5 with
+# cancels; H1251_TOL_PCT (default 0.7) widens the band when it is below the
+# observed cross-run spread (two clean D0s at 17.63 / 17.76 = 0.73 %); B4/B5 with
 # no timing row are recorded "not a valid configuration" and the block
 # continues.  The formal delta is item 3's: the summary line carries tg64, the
 # last L10 census, the LAST pass-cache FINAL line, the build stamp and rev, so
@@ -107,7 +108,7 @@ PFX=h1251
 M27=models/Qwen3.8-27B-q4.gguf
 LM=248320                                  # the 27B LM head's N (h1241)
 BASELINE="${H1251_BASELINE:-17.63}"          # h1249 flagless 27B tg64 mean; H1251_BASELINE re-bases the STOP gate only (deltas stay vs in-session defaults)
-TOL_PCT=0.7                                # the plan's re-attest band
+TOL_PCT="${H1251_TOL_PCT:-0.7}"            # the plan's re-attest band; H1251_TOL_PCT widens it when the band is below the cross-run spread
 ACCOUNT_BENCH_ARGS='-p 512 -n 64 -r 3 -ngl 99 -lm dio'
 LADDER_BENCH_ARGS='-n 64 -r 5 -ngl 99 -lm dio'
 CLI_PROMPT='The capital of France is'
