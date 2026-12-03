@@ -429,6 +429,10 @@ services:
       # With `:-` this row always exported the variable set-empty, so no run
       # through this file dispatched blk128 from 2026-11-15 to 2026-11-24
       # (agent-plans llama.cpp/gaudi/decode-optimizations.md, lever L1).
+      # h1249: the value is a GATE SELECTOR, not a forced kernel name. A
+      # blk128-plane name (blk128shuf / _xp / _xr, bare or ggml_-prefixed)
+      # keeps the blk128 decode dispatch and Q4_XD_IN_PLANE picks the body;
+      # only empty / any other name opts out to the natural-plane gemv_q4_0_zp.
       GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
       GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
@@ -990,9 +994,11 @@ services:
       GGML_GAUDI_BATCH_PIPE: ${GGML_GAUDI_BATCH_PIPE:-}
       # K22 split-K GEMV (opt-in: sim+mock green, card mismatch open)
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
-      # K2 probe: select an alternate Q4_0 decode kernel by name (e.g.
-      # ggml_gemv_q4_0_zp, the natural-plane body). Unset = the shipped
-      # default blk128 body; empty = the opt-out to gemv_q4_0_zp. A/B only.
+      # K2 probe: the Q4_0 decode seam. The value is a GATE SELECTOR, not a
+      # forced kernel name (h1249). Unset = the shipped default; a blk128-plane
+      # name (blk128shuf / _xp / _xr, either spelling) keeps the blk128 decode
+      # dispatch and Q4_XD_IN_PLANE picks the body; empty or any other name
+      # (e.g. ggml_gemv_q4_0_zp, the natural-plane body) opts out. A/B only.
       GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
