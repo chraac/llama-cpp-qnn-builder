@@ -54,6 +54,13 @@
 #   t3x     FORM=1, CPUS=24, CMD=0x0F, SO_INDEX=0x400, TARGET=577 -- NO credit, bar_wait=-2, no fault
 #   t1d2    identical to t1d (the repeat check; its own log name)
 #
+# The four ladder5 arms put MME + TPC (+ PDMA) in ONE compute0 submission
+# (phase 5a). All four are expected to RETIRE:
+#   mix1        CELL=mix,      CPUS=1,  FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29 -- MME + one TPC engine, one credit, both destinations filled
+#   mix24       CELL=mix,      CPUS=24, ... -- MME + 24 TPC engines, one credit, both destinations filled
+#   mix24_pdma  CELL=pdma_sig, CPUS=24, ... -- MME + 24 TPC engines + a signal_to_cg PDMA packet, two credits, all three destinations filled
+#   mix24_rep4  CELL=mix,      CPUS=24, REPS=4, ... -- four back-to-back mixed launches in one scal session, each one credit, both destinations filled
+#
 # Arms that predate this phase (a0 t1 t2 t3 tnop tnop2 twreg t1b t1c t1c2)
 # leave GAUDI_H696_TPC_SO_INDEX and _SO_MSG EMPTY (both 0), so their descriptor
 # bytes stay reproducible.
@@ -61,7 +68,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|ladder|ladder2|ladder3|ladder4>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|ladder|ladder2|ladder3|ladder4|ladder5>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -81,7 +88,7 @@ echo "h1222 rev=$REV out=$OUT arm=$LADDER"
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|sei_intr'
 
 run_arm() { # $1 = arm ; returns the bringup rc
-    local arm="$1" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg=""
+    local arm="$1" cell=tpc abn=1 reps="" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg=""
     case "$arm" in
         a0) ;;
         t1) opcode=5 ;;
@@ -99,17 +106,22 @@ run_arm() { # $1 = arm ; returns the bringup rc
         t1pad) opcode=5; cpus=1;  form=1; pad=1600; cmd=0x0F; so_index=0x400; target=2 ;;
         t3n)   opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25 ;;
         t3x)   opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=577 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|ladder|ladder2|ladder3|ladder4>" >&2; return 2 ;;
+        mix1)       cell=mix;      abn=2; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x401; target=29 ;;
+        mix24)      cell=mix;      abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29 ;;
+        mix24_pdma) cell=pdma_sig; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29 ;;
+        mix24_rep4) cell=mix;      abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29; reps=4 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|ladder|ladder2|ladder3|ladder4|ladder5>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
     local LOG="$OUT/h1222_${arm}.${REV}.log"
-    # cmd/so_* empty = unset = the rung's defaults (0x1F / 0 / 0)
-    echo "--- gaudi-bringup h696_mixed cell=tpc opcode=$opcode cpus=$cpus form=$form pad=$pad cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
-    env GAUDI_H696_CELL=tpc \
+    # cmd/so_*/reps empty = unset = the rung's defaults (0x1F / 0 / 0 / 1)
+    echo "--- gaudi-bringup h696_mixed cell=$cell abn=$abn reps=${reps:-1(default)} opcode=$opcode cpus=$cpus form=$form pad=$pad cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
+    env GAUDI_H696_CELL="$cell" \
         GAUDI_MCARR_IMAGE="${H1222_IMAGE:-h383_base.bin}" \
         GAUDI_MCARR_SETTLE_MS="${GAUDI_MCARR_SETTLE_MS:-1000}" \
-        GAUDI_H696_ABN=1 \
+        GAUDI_H696_ABN="$abn" \
+        GAUDI_H696_REPS="$reps" \
         GAUDI_H696_TARGET="$target" \
         GAUDI_H696_TPC_OPCODE="$opcode" \
         GAUDI_H696_TPC_CPUS="$cpus" \
@@ -132,13 +144,23 @@ run_arm() { # $1 = arm ; returns the bringup rc
     if grep -Eq "$FAULT_RE" "$LOG"; then ARM_STATE=FAULT; return $rc; fi
     # h1222 phase 4a: an arm that reset the card can still exit rc 1 (t1c,
     # 2026-12-03) -- the d2h wait=-1 or a failed destination readback is the fault.
-    if grep -q 'rx to-out .*wait=-1' "$LOG" || grep -q 'readback=0' "$LOG"; then
+    if grep -Eq 'rx (to-out|C-out|pdma-out) .*wait=-1' "$LOG" || grep -q 'readback=0' "$LOG"; then
         ARM_STATE=FAULT
         return $rc
     fi
-    # the two witnesses, decoded
-    if grep -q 'TPC to: NONVACUOUS-MATCH' "$LOG"; then ARM_FILL=yes; else ARM_FILL=no; fi
-    if grep -q 'VERDICT cell=tpc: bar_wait=0 ' "$LOG"; then ARM_CREDIT=yes; else ARM_CREDIT=no; fi
+    # the witnesses, decoded: ARM_FILL needs EVERY active destination to match
+    case "$cell" in
+        tpc)      { grep -q 'TPC to: NONVACUOUS-MATCH' "$LOG"; } && ARM_FILL=yes || ARM_FILL=no ;;
+        mme)      { grep -q 'MME C: NONVACUOUS-MATCH' "$LOG"; } && ARM_FILL=yes || ARM_FILL=no ;;
+        mix)      { grep -q 'MME C: NONVACUOUS-MATCH' "$LOG" && grep -q 'TPC to: NONVACUOUS-MATCH' "$LOG"; } && ARM_FILL=yes || ARM_FILL=no ;;
+        pdma_sig) { grep -q 'MME C: NONVACUOUS-MATCH' "$LOG" && grep -q 'TPC to: NONVACUOUS-MATCH' "$LOG" && grep -q 'PDMA dst: NONVACUOUS-MATCH' "$LOG"; } && ARM_FILL=yes || ARM_FILL=no ;;
+        *) ARM_FILL=no ;;
+    esac
+    if grep -q "VERDICT cell=${cell}: bar_wait=0 " "$LOG" && grep -q -- '-> RETIRES' "$LOG"; then
+        ARM_CREDIT=yes
+    else
+        ARM_CREDIT=no
+    fi
     ARM_STATE=DONE
     return $rc
 }
@@ -179,6 +201,10 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         t1pad) echo "FORM=1, CPUS=1, OPCODE=5, CMD=0x0F, PAD=1600, SO_INDEX=0x400, TARGET=2 -- credit, destination 256/256" ;;
         t3n)   echo "FORM=1, CPUS=24, OPCODE=5, CMD=0x0F, SO_INDEX=0x400, TARGET=25 -- credit, destination filled" ;;
         t3x)   echo "FORM=1, CPUS=24, OPCODE=5, CMD=0x0F, SO_INDEX=0x400, TARGET=577 -- NO credit, bar_wait=-2, no fault" ;;
+        mix1)       echo "CELL=mix, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29 -- MME + one TPC engine in one program, one credit, both destinations filled" ;;
+        mix24)      echo "CELL=mix, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29 -- MME + 24 TPC engines in one program, one credit, both destinations filled" ;;
+        mix24_pdma) echo "CELL=pdma_sig, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29 -- MME + 24 TPC engines + a signal_to_cg PDMA packet, two credits, all three destinations filled" ;;
+        mix24_rep4) echo "CELL=mix, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29, REPS=4 -- four back-to-back mixed launches in one scal session, each one credit, both destinations filled" ;;
     esac
 }
 
@@ -248,8 +274,35 @@ ladder4() {
     exit 0
 }
 
+ladder5() {
+    local arm rc verdict
+    for arm in mix1 mix24 mix24_pdma mix24_rep4; do
+        echo "h1222 ladder5 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary2 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER5 STOP after $arm ($ARM_STATE)" >&2
+            exit 2
+        fi
+        verdict="$(grep -m1 'VERDICT cell=' "$ARM_LOG" | sed 's/.*-> //')"
+        if [ -z "$verdict" ]; then
+            echo "h1222 LADDER5 STOP after $arm (no VERDICT)" >&2
+            exit 2
+        fi
+        if [ "$verdict" != RETIRES ]; then
+            echo "h1222 LADDER5 STOP after $arm (verdict $verdict, want RETIRES)" >&2
+            exit 2
+        fi
+    done
+    echo "h1222 LADDER5 COMPLETE"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
@@ -257,7 +310,8 @@ case "$LADDER" in
     ladder2) ladder2 ;;
     ladder3) ladder3 ;;
     ladder4) ladder4 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|ladder|ladder2|ladder3|ladder4>" >&2; exit 2 ;;
+    ladder5) ladder5 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|ladder|ladder2|ladder3|ladder4|ladder5>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
