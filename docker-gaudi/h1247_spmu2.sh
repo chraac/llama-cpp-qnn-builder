@@ -139,9 +139,16 @@ run() {
     md5=$(md5sum "$path/$OBJ" 2>/dev/null | awk '{print $1}')
     luts=$(md5sum "$path/tpc_func_lut.bin" "$path/tpc_func_lut32.bin" 2>/dev/null | awk '{printf "%s ", substr($1, 1, 8)}')
     # the kernel path and every knob are set HERE, inside the in-container command
+    # h1247 item 3-correction: this knob is TWO different lookups in the fixture.
+    # The raw-name override writes it verbatim into the descriptor (the launcher
+    # resolves it), but probe_body_by_kernel() (the PB_BLK128 test that gates
+    # GAUDI_Q4X_XDIP) matches the table's KERNEL column, which is the ggml_-
+    # prefixed name. The first run passed the bare form, so blk128 was false and
+    # every xdip=1 arm was refused ("needs the blk128 packed plane") -- 68 NOCARD
+    # faults and a VOID xp arm. The prefixed form satisfies both lookups.
     env GAUDI_Q4X_NOSCHECK=1 \
         GGML_GAUDI_KERNEL_PATH="$path" \
-        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=gemv_q4_0_blk128shuf \
+        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_blk128shuf \
         GAUDI_Q4X_K="$k" GAUDI_Q4X_N="$n" GAUDI_Q4X_PARTS="$parts" GAUDI_Q4X_MASK="$mask" GAUDI_Q4X_XDIP="$xdip" \
         GAUDI_SPMU_RUNS="$runs" GAUDI_SPMU_SWEEP="$sweep" GAUDI_SPMU_WARMUP="$warm" \
         GGML_GAUDI_Q8_TRACE="$trace" \
