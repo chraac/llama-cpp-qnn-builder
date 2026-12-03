@@ -15,11 +15,24 @@
 #   t3      T3 -- T2 with the switch-terminated register program (FORM=1)
 #   ladder  a0, t1, t2; then t3 only if t2 filled the destination without a credit
 #
+# The seven ladder2 arms separate the four suspects of §11.179 A (a program too
+# big for a static list, a form only the QMAN decoder accepts, an opcode the
+# TPC block refuses, and the engine count):
+#   tnop    FORM=2 NOP16, CPUS=1, TARGET=25 -- NO credit, bar_wait=-2, no fault
+#   tnop2   FORM=2 NOP16, CPUS=1, TARGET=2  -- credit, no fault; destination not written
+#   twreg   FORM=3 WREG_BULK, CPUS=1, TARGET=2 -- credit, no fault; destination not written
+#   t1b     FORM=1, CPUS=1, TARGET=2        -- credit, destination 256/256
+#   t1pad   FORM=1, CPUS=1, PAD=1600, TARGET=2 -- credit, destination 256/256
+#   t3n     FORM=1, CPUS=24, TARGET=25      -- credit, destination filled
+#   t3x     FORM=1, CPUS=24, TARGET=577     -- NO credit, bar_wait=-2, no fault
+#
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|ladder>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
-#   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order)
+#   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
+#                 it applies only to the pre-existing arms (a0|t1|t2|t3) -- a
+#                 ladder2 arm's own target always wins
 set -u
 
 LADDER="${1:-}"
@@ -34,24 +47,34 @@ echo "h1222 rev=$REV out=$OUT arm=$LADDER"
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|sei_intr'
 
 run_arm() { # $1 = arm ; returns the bringup rc
-    local arm="$1" opcode=4 cpus=1 form=0
+    local arm="$1" opcode=4 cpus=1 form=0 pad=0 target=""
     case "$arm" in
         a0) ;;
         t1) opcode=5 ;;
         t2) opcode=5; cpus=24 ;;
         t3) opcode=5; cpus=24; form=1 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|ladder>" >&2; return 2 ;;
+        tnop)  opcode=5; cpus=1;  form=2; target=25 ;;
+        tnop2) opcode=5; cpus=1;  form=2; target=2 ;;
+        twreg) opcode=5; cpus=1;  form=3; target=2 ;;
+        t1b)   opcode=5; cpus=1;  form=1; target=2 ;;
+        t1pad) opcode=5; cpus=1;  form=1; pad=1600; target=2 ;;
+        t3n)   opcode=5; cpus=24; form=1; target=25 ;;
+        t3x)   opcode=5; cpus=24; form=1; target=577 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>" >&2; return 2 ;;
     esac
+    # an arm's own target wins; H1222_TARGET only applies where the arm has none
+    [ -n "$target" ] || target="${H1222_TARGET:-25}"
     local LOG="$OUT/h1222_${arm}.${REV}.log"
-    echo "--- gaudi-bringup h696_mixed cell=tpc opcode=$opcode cpus=$cpus form=$form ---"
+    echo "--- gaudi-bringup h696_mixed cell=tpc opcode=$opcode cpus=$cpus form=$form pad=$pad target=$target ---"
     env GAUDI_H696_CELL=tpc \
         GAUDI_MCARR_IMAGE="${H1222_IMAGE:-h383_base.bin}" \
         GAUDI_MCARR_SETTLE_MS="${GAUDI_MCARR_SETTLE_MS:-1000}" \
         GAUDI_H696_ABN=1 \
-        GAUDI_H696_TARGET="${H1222_TARGET:-25}" \
+        GAUDI_H696_TARGET="$target" \
         GAUDI_H696_TPC_OPCODE="$opcode" \
         GAUDI_H696_TPC_CPUS="$cpus" \
         GAUDI_H696_TPC_FORM="$form" \
+        GAUDI_H696_TPC_PAD="$pad" \
         ./gaudi-bringup h696_mixed >"$LOG" 2>&1
     local rc=$?
     echo "  rc=$rc log=$LOG"
@@ -77,13 +100,55 @@ summary() { # $1 = arm
     echo "h1222 $1: fill=$ARM_FILL credit=$ARM_CREDIT verdict=$verdict"
 }
 
+summary2() { # $1 = arm, $2 = rc
+    local verdict
+    verdict="$(grep -m1 'VERDICT cell=' "$ARM_LOG" | sed 's/.*-> //')"
+    [ -n "$verdict" ] || verdict="<none>"
+    echo "h1222 $1: fill=$ARM_FILL credit=$ARM_CREDIT rc=$2 verdict=$verdict"
+}
+
+expect_for() { # $1 = ladder2 arm
+    case "$1" in
+        tnop)  echo "FORM=2 NOP16, CPUS=1, OPCODE=5, TARGET=25 -- NO credit, bar_wait=-2, no fault (one engine cannot reach 25)" ;;
+        tnop2) echo "FORM=2 NOP16, CPUS=1, OPCODE=5, TARGET=2 -- credit, no fault; destination not written" ;;
+        twreg) echo "FORM=3 WREG_BULK, CPUS=1, OPCODE=5, TARGET=2 -- credit, no fault; destination not written" ;;
+        t1b)   echo "FORM=1, CPUS=1, OPCODE=5, TARGET=2 -- credit, destination 256/256" ;;
+        t1pad) echo "FORM=1, CPUS=1, OPCODE=5, PAD=1600, TARGET=2 -- credit, destination 256/256" ;;
+        t3n)   echo "FORM=1, CPUS=24, OPCODE=5, TARGET=25 -- credit, destination filled" ;;
+        t3x)   echo "FORM=1, CPUS=24, OPCODE=5, TARGET=577 -- NO credit, bar_wait=-2, no fault" ;;
+    esac
+}
+
+ladder2() {
+    local arm rc
+    for arm in tnop tnop2 twreg t1b t1pad t3n t3x; do
+        echo "h1222 ladder2 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary2 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER2 STOP after $arm ($ARM_STATE)" >&2
+            exit 2
+        fi
+        if ! grep -q 'VERDICT cell=' "$ARM_LOG"; then
+            echo "h1222 LADDER2 STOP after $arm (no VERDICT)" >&2
+            exit 2
+        fi
+    done
+    echo "h1222 LADDER2 COMPLETE"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
     ladder) ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|ladder>" >&2; exit 2 ;;
+    ladder2) ladder2 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
