@@ -73,8 +73,11 @@
 #   B14 GGML_GAUDI_MIN_ITEMS_PER_PART=0
 #
 # Stop rules (item 2): any fault string or MOCK line stops the block and
-# records the arm; a bracketing default outside 17.63 +/- 0.7 % stops the
-# block for re-attestation (hl-smi numeric, no foreign container); B4/B5 with
+# records the arm; a bracketing default outside H1251_BASELINE (default 17.63)
+# +/- 0.7 % stops the block for re-attestation (hl-smi numeric, no foreign
+# container). H1251_BASELINE re-bases ONLY the stop gate -- the charted deltas
+# are always vs the in-session bracketing defaults, so an absolute offset
+# cancels; B4/B5 with
 # no timing row are recorded "not a valid configuration" and the block
 # continues.  The formal delta is item 3's: the summary line carries tg64, the
 # last L10 census, the LAST pass-cache FINAL line, the build stamp and rev, so
@@ -103,7 +106,7 @@ set -u
 PFX=h1251
 M27=models/Qwen3.8-27B-q4.gguf
 LM=248320                                  # the 27B LM head's N (h1241)
-BASELINE=17.63                             # h1249 flagless 27B tg64 mean
+BASELINE="${H1251_BASELINE:-17.63}"          # h1249 flagless 27B tg64 mean; H1251_BASELINE re-bases the STOP gate only (deltas stay vs in-session defaults)
 TOL_PCT=0.7                                # the plan's re-attest band
 ACCOUNT_BENCH_ARGS='-p 512 -n 64 -r 3 -ngl 99 -lm dio'
 LADDER_BENCH_ARGS='-n 64 -r 5 -ngl 99 -lm dio'
