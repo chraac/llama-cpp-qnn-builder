@@ -264,9 +264,16 @@ if [ "${GAUDI_CTEST:-0}" -eq 1 ]; then
     echo "h93: running the kernel gate selftests under ctest"
     # h354: capture the block verbatim for the round log, and keep its exit
     # status (a pipe alone would test tee, not ctest).
+    # h1243: `spill_gate` is the REAL spill gate (check_spill_counts.cmake
+    # over the built *.spill.txt, unmodified budgets) -- until h1243 this
+    # regex named only its budget-1 self-test, so "h354 ctest 6/6" never ran
+    # the gate. The POST_BUILD arm stops this script at `cmake --build`
+    # above (set -e); this arm is the one that runs after the WHOLE build
+    # and the one a log can name. `(_selftest)?` keeps the h93 row: -R is a
+    # substring match, so a bare `spill_gate` would already match both.
     ctest --test-dir "${LOCAL_BUILD_DIR}/ggml/src/ggml-gaudi/kernels" \
           --no-tests=error \
-          -R "vlm_gate_selftest|spill_gate_selftest|elf_manifest_drift|fd_globals_gate|word_count_gate|ecb_bytes_gate" --output-on-failure \
+          -R "vlm_gate_selftest|spill_gate(_selftest)?|elf_manifest_drift|fd_globals_gate|word_count_gate|ecb_bytes_gate" --output-on-failure \
           2>&1 | tee "$OUTPUT_DIR/logs/h354-ctest.log"
     _ctest_rc=${PIPESTATUS[0]}
     if [ "$_ctest_rc" -ne 0 ]; then

@@ -27,6 +27,11 @@
 #                                      (h491): 433.19 / 1411.87 / 2555.40 /
 #                                      4921.66 ms inside their bands; a
 #                                      perturbed point exits 2
+#   staged spill reports (h1243)       check_spill_counts.cmake -- the REAL spill
+#                                      gate -- re-run card-free over the staged
+#                                      build_gaudi/kernels/*.spill.txt: every
+#                                      report within budget; a re-created stale
+#                                      report exits 1, no reports exits 2
 #
 # The pin's own selftest plants a changed failure message and a claim without a
 # grant; either passing the gate is a failure of the gate.  The two instruments
@@ -758,6 +763,118 @@ LOG
     return "$ok"
 }
 
+# ── h1243: the staged spill reports (the REAL spill gate, re-run card-free) ───
+#
+# check_spill_counts.cmake is the spill gate itself: build_in_container.sh runs
+# it as a POST_BUILD of the kernel glue (under set -e, so a red one ends the
+# build at `cmake --build`) and, since h1243, as the ctest `spill_gate` in the
+# h354 block. The copy-out (rsync, never --delete) then stages every
+# *.spill.txt into build_gaudi/kernels, where a report nothing gated any more
+# sits beside the shipped ones: a hand-built probe copied in, an unregistered
+# ELF, a build whose gate did not run. h1234 found 13 of them OVER budget
+# there and nothing card-free read them. This row re-runs the SAME script with
+# the SAME budgets over the staged reports, so an over-budget report in the
+# staged tree fails here whatever wrote it (the h251 trap: the wrapper's exit
+# code alone is not evidence). Exit 2 = could not run (no cmake, no script, no
+# staged report from this tree) -- never a silent pass. Override the directory
+# with SPILL_REPORT_DIR=<dir>.
+_spill_report_dir="${SPILL_REPORT_DIR:-$_builder/build_gaudi/kernels}"
+_spill_check="$_dev/ggml/src/ggml-gaudi/kernels/check_spill_counts.cmake"
+_spill_budgets="$_dev/ggml/src/ggml-gaudi/kernels/spill_budgets.cmake"
+
+_staged_spill_gate() { # <report dir> -> 0 within budget, 1 over budget, 2 could not run
+    local dir="$1" rc=0 out
+    if ! command -v cmake >/dev/null 2>&1; then
+        echo "  MISSING cmake on PATH (check_spill_counts.cmake is a cmake -P script)"
+        return 2
+    fi
+    if [ ! -f "$_spill_check" ] || [ ! -f "$_spill_budgets" ]; then
+        echo "  MISSING $_spill_check or $_spill_budgets"
+        return 2
+    fi
+    if [ ! -d "$dir" ] || ! ls "$dir"/*.spill.txt >/dev/null 2>&1; then
+        echo "  MISSING staged spill reports: $dir/*.spill.txt"
+        echo "          (run: bash docker-gaudi/docker_compose_compile.sh --ctest)"
+        return 2
+    fi
+    out=$(cmake -DBUILD_DIR="$dir" -DBUDGETS="$_spill_budgets" -P "$_spill_check" 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        printf '  OK      staged spill reports: %s\n' \
+            "$(printf '%s\n' "$out" | sed -nE 's/^.*check_spill_counts: ([0-9]+ objects within budget).*$/\1/p' | tail -1)"
+        return 0
+    fi
+    if printf '%s\n' "$out" | grep -q 'objects over budget'; then
+        echo "  FAIL    staged spill reports over budget (check_spill_counts.cmake rc=$rc):"
+        printf '%s\n' "$out" | grep -E 'check_spill_counts: [A-Za-z0-9_]+: ' | sed 's/^/          /'
+        return 1
+    fi
+    # a FATAL that is not a budget verdict (no reports, a report without
+    # 'SLM used', a bad budget row) -- the gate could not run
+    printf '  FAIL    check_spill_counts.cmake could not give a verdict (rc=%s):\n' "$rc"
+    printf '%s\n' "$out" | sed 's/^/          /'
+    return 2
+}
+
+# The gate must still bite: one stale artefact re-created in a SCRATCH COPY of
+# the staged reports (the live dir is never written) MUST fail by name, the
+# unmodified copy MUST pass (so the red is the plant, not the tree), and an
+# empty dir MUST be "could not run" (2), never a pass.
+_staged_spill_selftest() {
+    local tmp rc ok=0
+    tmp=$(mktemp -d 2>/dev/null) \
+        || { echo "  FAIL    staged-spill selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/copy" "$tmp/plant" "$tmp/empty"
+    cp "$_spill_report_dir"/*.spill.txt "$tmp/copy/" 2>/dev/null
+
+    # baseline: the scratch copy passes
+    rc=0; _staged_spill_gate "$tmp/copy" > "$tmp/base.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        echo "  OK      unmodified scratch copy of the staged reports passes"
+    else
+        echo "  FAIL    unmodified scratch copy did not pass (exit $rc); the plant cannot be isolated"
+        sed 's/^/    /' "$tmp/base.out"; ok=1
+    fi
+
+    # the plant: h1066's gemv_q4_0_blk128look report, verbatim -- one of the 13
+    # stale over-budget reports h1243 deleted from build_gaudi/kernels (41
+    # printed VRF / 512 B VLM, no budget row, no source, no manifest entry)
+    cp "$tmp/copy"/*.spill.txt "$tmp/plant/"
+    cat > "$tmp/plant/gemv_q4_0_blk128look_gaudi2.spill.txt" <<'STALE'
+SLM used: 0 bytes
+Spill SLM used: 0 bytes
+VLM used: 0 bytes
+Spill VLM used: gemv_q4_0_blk128look_gaudi2.c: 512 bytes
+41 VRF registers used: %V0 %V1 %V2 %V3 %V4 %V5 %V6 %V7 %V8 %V9 %V10 %V11 %V12 %V13 %V14 %V15 %V16 %V17 %V18 %V19 %V20 %V21 %V22 %V23 %V24 %V25 %V26 %V27 %V28 %V29 %V30 %V31 %V32 %V33 %V34 %V35 %V36 %V37 %V38 %V39 %V_LANE_ID_8
+14 SRF registers used: %S0 %S1 %S2 %S3 %S4 %S5 %S6 %S7 %S8 %S9 %S32 %S33 %S34 %S35
+2 SPRF registers used: %SPRF_TRUE %SP1
+18 IRF registers used: %I0 %I1 %I2 %I3 %I4 %I5 %I6 %I7 %I8 %I9 %I10 %I11 %I12 %I13 %I14 %I15 %I16 %I17
+2 ADRF registers used: %AD0 %AD1
+STALE
+    rc=0; _staged_spill_gate "$tmp/plant" > "$tmp/plant.out" 2>&1 || rc=$?
+    sed 's/^/    /' "$tmp/plant.out"
+    if [ "$rc" -eq 1 ] && grep -q 'gemv_q4_0_blk128look' "$tmp/plant.out"; then
+        echo "  OK      a re-created stale over-budget report fails the gate by name"
+    else
+        echo "  FAIL    the re-created stale report did not fail the gate by name (exit $rc)"; ok=1
+    fi
+
+    # a dir with no reports is "could not run" (2), never a silent pass
+    rc=0; _staged_spill_gate "$tmp/empty" > "$tmp/empty.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 2 ]; then
+        echo "  OK      a report dir with no reports exits 2 (could not run, not a pass)"
+    else
+        echo "  FAIL    an empty report dir exited $rc (expected 2)"; ok=1
+    fi
+
+    rm -rf "$tmp"
+    if [ "$ok" -ne 0 ]; then
+        echo "STAGED SPILL SELFTEST FAIL: the staged-spill row no longer bites"
+        return 1
+    fi
+    echo "STAGED SPILL SELFTEST OK: a re-created stale report fails by name; an empty dir is not a pass"
+    return 0
+}
+
 # ── the pre-card decode gate (h1167): the decode analogue of the Amdahl gate ──
 #
 # decode_gate.py reads the ladder from the single source docker-gaudi/
@@ -974,6 +1091,15 @@ _sim_ctest_gate "$_sim_ctest_log" || _grc=$?
 if [ "$_grc" -eq 0 ]; then
     echo "== gate: sim ctest gate self-test (planted 0-match + failing log) =="
     _sim_ctest_selftest || _grc=$?
+fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: staged spill reports within budget (h1243: the real spill gate, re-run) =="
+_grc=0
+_staged_spill_gate "$_spill_report_dir" || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: staged spill self-test (re-created stale report + empty dir) =="
+    _staged_spill_selftest || _grc=$?
 fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
