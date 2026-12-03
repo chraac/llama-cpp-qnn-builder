@@ -22,17 +22,33 @@
 #   tnop2   FORM=2 NOP16, CPUS=1, TARGET=2  -- credit, no fault; destination not written
 #   twreg   FORM=3 WREG_BULK, CPUS=1, TARGET=2 -- credit, no fault; destination not written
 #   t1b     FORM=1, CPUS=1, TARGET=2        -- credit, destination 256/256
-#   t1pad   FORM=1, CPUS=1, PAD=1600, TARGET=2 -- credit, destination 256/256
-#   t3n     FORM=1, CPUS=24, TARGET=25      -- credit, destination filled
-#   t3x     FORM=1, CPUS=24, TARGET=577     -- NO credit, bar_wait=-2, no fault
+#   t1pad   FORM=1, CPUS=1, PAD=1600, CMD=0x0F, TARGET=2 -- credit, destination 256/256
+#   t3n     FORM=1, CPUS=24, CMD=0x0F, TARGET=25 -- credit, destination filled
+#   t3x     FORM=1, CPUS=24, CMD=0x0F, TARGET=577 -- NO credit, bar_wait=-2, no fault
+#
+# t1b is the hybrid kept for reproducibility: form 1 with NO icache-base write
+# and CMD unset (0x1F), so its bit 4 asks for icache_prefetch_64kb; it faulted
+# on 2026-12-03 (tpc_hbw_rresp_err + PMMU page fault va 0x4000).
+#
+# The five ladder3 arms change only tpc_cmd: the vendor's exec form writes 0x0F
+# (queue_command.cpp:1405-1415) while the launcher's 0x1F pairs with an
+# icache-base write that form 1 never programs (gaudi-tpc-desc.h:307,318,327):
+#   t1c     FORM=1, CPUS=1, CMD=0x0F, TARGET=2 -- credit, destination 256/256, no fault
+#   t1pad   FORM=1, CPUS=1, CMD=0x0F, PAD=1600, TARGET=2 -- credit, destination 256/256
+#   t3n     FORM=1, CPUS=24, CMD=0x0F, TARGET=25 -- credit, destination filled
+#   t3x     FORM=1, CPUS=24, CMD=0x0F, TARGET=577 -- NO credit, bar_wait=-2, no fault
+#   t1c2    identical to t1c (the repeat check; its own log name)
+#
+# All arms that predate ladder3 (a0, t1, t2, t3, tnop, tnop2, twreg, t1b) leave
+# GAUDI_H696_TPC_CMD unset (0x1F), so their bytes stay reproducible.
 #
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1pad|t3n|t3x|ladder|ladder2|ladder3>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
 #                 it applies only to the pre-existing arms (a0|t1|t2|t3) -- a
-#                 ladder2 arm's own target always wins
+#                 ladder2/ladder3 arm's own target always wins
 set -u
 
 LADDER="${1:-}"
@@ -47,7 +63,7 @@ echo "h1222 rev=$REV out=$OUT arm=$LADDER"
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|sei_intr'
 
 run_arm() { # $1 = arm ; returns the bringup rc
-    local arm="$1" opcode=4 cpus=1 form=0 pad=0 target=""
+    local arm="$1" opcode=4 cpus=1 form=0 pad=0 target="" cmd=""
     case "$arm" in
         a0) ;;
         t1) opcode=5 ;;
@@ -57,15 +73,18 @@ run_arm() { # $1 = arm ; returns the bringup rc
         tnop2) opcode=5; cpus=1;  form=2; target=2 ;;
         twreg) opcode=5; cpus=1;  form=3; target=2 ;;
         t1b)   opcode=5; cpus=1;  form=1; target=2 ;;
-        t1pad) opcode=5; cpus=1;  form=1; pad=1600; target=2 ;;
-        t3n)   opcode=5; cpus=24; form=1; target=25 ;;
-        t3x)   opcode=5; cpus=24; form=1; target=577 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>" >&2; return 2 ;;
+        t1c)   opcode=5; cpus=1;  form=1; cmd=0x0F; target=2 ;;
+        t1c2)  opcode=5; cpus=1;  form=1; cmd=0x0F; target=2 ;;
+        t1pad) opcode=5; cpus=1;  form=1; pad=1600; cmd=0x0F; target=2 ;;
+        t3n)   opcode=5; cpus=24; form=1; cmd=0x0F; target=25 ;;
+        t3x)   opcode=5; cpus=24; form=1; cmd=0x0F; target=577 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1pad|t3n|t3x|ladder|ladder2|ladder3>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
     local LOG="$OUT/h1222_${arm}.${REV}.log"
-    echo "--- gaudi-bringup h696_mixed cell=tpc opcode=$opcode cpus=$cpus form=$form pad=$pad target=$target ---"
+    # cmd empty = GAUDI_H696_TPC_CMD unset = the rung's 0x1F default
+    echo "--- gaudi-bringup h696_mixed cell=tpc opcode=$opcode cpus=$cpus form=$form pad=$pad cmd=${cmd:-0x1F(default)} target=$target ---"
     env GAUDI_H696_CELL=tpc \
         GAUDI_MCARR_IMAGE="${H1222_IMAGE:-h383_base.bin}" \
         GAUDI_MCARR_SETTLE_MS="${GAUDI_MCARR_SETTLE_MS:-1000}" \
@@ -75,6 +94,7 @@ run_arm() { # $1 = arm ; returns the bringup rc
         GAUDI_H696_TPC_CPUS="$cpus" \
         GAUDI_H696_TPC_FORM="$form" \
         GAUDI_H696_TPC_PAD="$pad" \
+        GAUDI_H696_TPC_CMD="$cmd" \
         ./gaudi-bringup h696_mixed >"$LOG" 2>&1
     local rc=$?
     echo "  rc=$rc log=$LOG"
@@ -107,15 +127,17 @@ summary2() { # $1 = arm, $2 = rc
     echo "h1222 $1: fill=$ARM_FILL credit=$ARM_CREDIT rc=$2 verdict=$verdict"
 }
 
-expect_for() { # $1 = ladder2 arm
+expect_for() { # $1 = ladder2/ladder3 arm
     case "$1" in
         tnop)  echo "FORM=2 NOP16, CPUS=1, OPCODE=5, TARGET=25 -- NO credit, bar_wait=-2, no fault (one engine cannot reach 25)" ;;
         tnop2) echo "FORM=2 NOP16, CPUS=1, OPCODE=5, TARGET=2 -- credit, no fault; destination not written" ;;
         twreg) echo "FORM=3 WREG_BULK, CPUS=1, OPCODE=5, TARGET=2 -- credit, no fault; destination not written" ;;
         t1b)   echo "FORM=1, CPUS=1, OPCODE=5, TARGET=2 -- credit, destination 256/256" ;;
-        t1pad) echo "FORM=1, CPUS=1, OPCODE=5, PAD=1600, TARGET=2 -- credit, destination 256/256" ;;
-        t3n)   echo "FORM=1, CPUS=24, OPCODE=5, TARGET=25 -- credit, destination filled" ;;
-        t3x)   echo "FORM=1, CPUS=24, OPCODE=5, TARGET=577 -- NO credit, bar_wait=-2, no fault" ;;
+        t1c)   echo "FORM=1, CPUS=1, OPCODE=5, CMD=0x0F, TARGET=2 -- credit, destination 256/256, no fault" ;;
+        t1c2)  echo "FORM=1, CPUS=1, OPCODE=5, CMD=0x0F, TARGET=2 -- credit, destination 256/256, no fault (repeat)" ;;
+        t1pad) echo "FORM=1, CPUS=1, OPCODE=5, CMD=0x0F, PAD=1600, TARGET=2 -- credit, destination 256/256" ;;
+        t3n)   echo "FORM=1, CPUS=24, OPCODE=5, CMD=0x0F, TARGET=25 -- credit, destination filled" ;;
+        t3x)   echo "FORM=1, CPUS=24, OPCODE=5, CMD=0x0F, TARGET=577 -- NO credit, bar_wait=-2, no fault" ;;
     esac
 }
 
@@ -141,14 +163,37 @@ ladder2() {
     exit 0
 }
 
+ladder3() {
+    local arm rc
+    for arm in t1c t1pad t3n t3x t1c2; do
+        echo "h1222 ladder3 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary2 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER3 STOP after $arm ($ARM_STATE)" >&2
+            exit 2
+        fi
+        if ! grep -q 'VERDICT cell=' "$ARM_LOG"; then
+            echo "h1222 LADDER3 STOP after $arm (no VERDICT)" >&2
+            exit 2
+        fi
+    done
+    echo "h1222 LADDER3 COMPLETE"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1pad|t3n|t3x)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
     ladder) ;;
     ladder2) ladder2 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1pad|t3n|t3x|ladder|ladder2>" >&2; exit 2 ;;
+    ladder3) ladder3 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1pad|t3n|t3x|ladder|ladder2|ladder3>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
