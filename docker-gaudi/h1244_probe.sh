@@ -143,9 +143,11 @@ note "== h1244 $PART  rev=$REV (expected prefix $EXPECT_REV)  $(date -u +%Y-%m-%
 VER_OK=1
 for b in llama-server llama-bench llama-cli; do
     [ -x "$b" ] || { echo "h1244: REFUSE: $b missing from the build tree" >&2; exit 1; }
-    v="$(./"$b" --version 2>&1 | tr '\n' ' ' | cut -c1-90)"
+    # h1244 fix: llama-bench prints its device-info line FIRST on --version, so
+    # the commit stamp sits past char 90 -- test the FULL string, display a cut one.
+    v="$(./"$b" --version 2>&1 | tr '\n' ' ')"
     case "$v" in *"$REV"*) ;; *) VER_OK=0 ;; esac
-    note "  binary $b: ${v:-<no output>}"
+    note "  binary $b: $(printf '%s' "${v:-<no output>}" | cut -c1-90)"
 done
 [ "$VER_OK" = 1 ] || { echo "h1244: REFUSE: a binary does not report build_rev $REV on --version" >&2; note "  !! SAME-BUILD GATE FAIL"; exit 1; }
 note "  same-build gate: PASS (server, bench, cli report $REV); build_rev.txt mtime $(date -u -r build_rev.txt +%FT%TZ 2>/dev/null)"
