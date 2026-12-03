@@ -196,7 +196,7 @@ lists card-only — that is a *fourth* gate's rule.
 | `knob_inventory.py --check` | `python -I docker-gaudi/tools/knob_inventory.py --dev <llama.cpp> --builder . --check` | `OK: every runtime read is forwarded by both services or card-only; no dead row` | a knob read **only by a test/probe** is classified `probe-only` and may be forwarded by one service; a typo'd `setenv` is not a read |
 | `elf_manifest_check.py` | `python -I <llama.cpp>/ggml/src/ggml-gaudi/kernels/elf_manifest_check.py --kernels <llama.cpp>/ggml/src/ggml-gaudi/kernels --backend <llama.cpp>/ggml/src/ggml-gaudi --builder .` | `OK: the manifest and every available place agree` | place 9 rejects a knob both classified and forwarded; it does not compile the body |
 | `check_gates.sh` | `bash docker-gaudi/check_gates.sh` | `check_gates: all gate(s) passed` | it is the **composite** gate (probe registry, determinism recipe, regime preflight, known-failures pin, the two anchors); it owns the forwarded-but-card-only rule |
-| the spill gate | part of the build (`spill_budgets.cmake` + `check_spill_counts.cmake`) | the build's `h90: gating ...` step passes | it runs only on a build; a kernel not in `BUILD_TARGETS` is never checked |
+| the spill gate | part of the build (`spill_budgets.cmake` + `check_spill_counts.cmake`), and a named `spill_gate` ctest in the same block (h1243) | the build's `h90: gating ...` step passes; `ctest -R spill_gate` passes | it runs only on a build (the ctest reads whatever reports are staged and cannot tell a fresh report from a stale one); a kernel not in `BUILD_TARGETS` is never checked |
 
 Each gate has a **plant** that proves it can fail: `knob_inventory.py --selftest`
 plants one dead row, one missing row and one one-service row;

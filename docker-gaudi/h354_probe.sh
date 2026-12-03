@@ -75,13 +75,13 @@ harvest() {
     local vlm_log="$_LOGD/h354_vlm_gates.log"
     local guard_log="$_LOGD/h354_stub_guard.log"
 
-    echo "=== the ctest block (want 6/6) ==="
+    echo "=== the ctest block (want 7/7: the six h354 rows + spill_gate, h1243) ==="
     if [ -f "$ctest_log" ]; then
         sed -n '/Test project/,$p' "$ctest_log" | tail -n 20
         local n
         n=$(grep -cE '^ *[0-9]+/[0-9]+ Test +#.*Passed' "$ctest_log")
         echo "[h354] passed tests read from the ctest block: $n"
-        grep -q '100% tests passed, 0 tests failed out of 6' "$ctest_log" || { echo "[h354] FAIL: ctest is not 6/6"; bad=1; }
+        grep -q '100% tests passed, 0 tests failed out of 7' "$ctest_log" || { echo "[h354] FAIL: ctest is not 7/7"; bad=1; }
     else
         bad=1
     fi
@@ -111,7 +111,7 @@ harvest() {
     fi
 
     if [ "$bad" -eq 0 ]; then
-        echo "=== h354: PASS (ctest 6/6, 17 vlm gates, guard green + canary red) ==="
+        echo "=== h354: PASS (ctest 7/7, 17 vlm gates, guard green + canary red) ==="
     else
         echo "=== h354: FAIL — see the logs above ==="
     fi
