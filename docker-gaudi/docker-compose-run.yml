@@ -177,9 +177,10 @@ services:
       # shipped two-launch MUL_MAT -> ADD chain). Without this line
       # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
-      # h1005: the residual-ADD fusion on the blk128 plane (opt-in; empty =
-      # the shipped two-launch chain). Without this line
-      # --env GGML_GAUDI_GEMV_BIAS_BLK128=1 is silently dropped.
+      # h1250: the residual-ADD fusion on the blk128 plane. DEFAULT ON and WIDE
+      # for every Q4_0 model's residual pairs at n>=512 (empty/unset = wide);
+      # "1" keeps the 27B-only control list, "0" is the off arm. Without this
+      # line --env GGML_GAUDI_GEMV_BIAS_BLK128 is silently dropped.
       GGML_GAUDI_GEMV_BIAS_BLK128: ${GGML_GAUDI_GEMV_BIAS_BLK128:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
@@ -724,9 +725,10 @@ services:
       # shipped two-launch MUL_MAT -> ADD chain). Without this line
       # --env GGML_GAUDI_GEMV_BIAS=1 is silently dropped.
       GGML_GAUDI_GEMV_BIAS: ${GGML_GAUDI_GEMV_BIAS:-}
-      # h1005: the residual-ADD fusion on the blk128 plane (opt-in; empty =
-      # the shipped two-launch chain). Without this line
-      # --env GGML_GAUDI_GEMV_BIAS_BLK128=1 is silently dropped.
+      # h1250: the residual-ADD fusion on the blk128 plane. DEFAULT ON and WIDE
+      # for every Q4_0 model's residual pairs at n>=512 (empty/unset = wide);
+      # "1" keeps the 27B-only control list, "0" is the off arm. Without this
+      # line --env GGML_GAUDI_GEMV_BIAS_BLK128 is silently dropped.
       GGML_GAUDI_GEMV_BIAS_BLK128: ${GGML_GAUDI_GEMV_BIAS_BLK128:-}
       # h971: the bias + softplus + scale epilogue probe (opt-in; empty = off)
       GGML_GAUDI_GEMV_SP: ${GGML_GAUDI_GEMV_SP:-}
