@@ -19,6 +19,22 @@
 # default arm = flagless: every inherited GGML_GAUDI_* is unset and the harness
 # re-adds only the product env (KERNEL_PATH/REQUIRE_LUTS/LAUNCH/PASS_CACHE).
 # all arm    = the literal "all" in-container (never through compose).
+#
+# Verdict (after the logs are fetched into run_logs/gaudi/device/; this driver
+# only records, the gate decides):
+#   D=run_logs/gaudi/device
+#   bash docker-gaudi/ship_gate.sh --logs "$D" --prefix h1250 --baseline def \
+#        --candidate all --rev <rev> --orders A:B --battery-prefix h1250_battery \
+#        --bench-file "A=$D/h1250_bench_A1_def.<rev>.log,$D/h1250_bench_A2_all.<rev>.log" \
+#        --bench-file "B=$D/h1250_bench_B2_def.<rev>.log,$D/h1250_bench_B1_all.<rev>.log" \
+#        --cli-baseline "$D/h1250_text_def_p1.<rev>.log" \
+#        --cli-candidate "$D/h1250_text_all_p1.<rev>.log"
+#   Container pairing: each order is TWO one-arm containers (A1 def -> A2 all;
+#   B1 all -> B2 def), so order A is the --bench-file pair (baseline log,
+#   candidate log) and order B the reversed pair -- NOT the default per-container
+#   A/B. Text: prompt 1 is the gate's pair (p2/p3 stay the driver's extra checks).
+#   Recorded: SHIP at fd17540b94 (+4.23 / +4.41 % tg64, battery 1237/1237,
+#   text identical).
 set -u
 
 WANT_REV="${1:-}"; PART="${2:-}"

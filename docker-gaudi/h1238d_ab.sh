@@ -12,6 +12,20 @@
 #   bench: llama-bench -p 512 -n 64 -r 5 -ngl 99 -lm dio   (no -nkvo)
 #   cli:   llama-cli -m $M27 -c 512 -p "The capital of France is" -n 64
 #          --ignore-eos -ngl 99 --temp 0 -st              (no -nkvo)
+#
+# Verdict (after the logs are fetched into run_logs/gaudi/device/; this driver
+# only records, the gate decides):
+#   D=run_logs/gaudi/device
+#   bash docker-gaudi/ship_gate.sh --logs "$D" --prefix h1238d --baseline def \
+#        --candidate p18 --rev <rev> --orders A,A2:B,B2 \
+#        --cli-baseline "$D/h1234_g3_cli_on.102644a76b.log" \
+#        --cli-candidate "$D/h1238d_cli_p18.<rev>.log"
+#   Container pairing: order 1 = A,A2 (def -> p18), order 2 = B,B2 (p18 -> def).
+#   C only ran the candidate, so the text baseline is the stored flagless-default
+#   cli log (reported: a baseline at another rev). There is no battery part, so
+#   the gate reports battery NOT MEASURED -- a note on EQUAL/NO-SHIP, a FAIL on a
+#   SHIP claim. Recorded: EQUAL at 9b8728e16d (+0.28 / -0.03 % tg64, battery not
+#   taken, text identical).
 set -u
 [ -d /mnt/build_gaudi ] || { echo "h1238d: not in the device container" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1
