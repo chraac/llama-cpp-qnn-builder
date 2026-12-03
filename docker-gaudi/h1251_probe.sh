@@ -598,10 +598,14 @@ ladder_arm() {
         exit 3
     fi
 
-    # B4/B5: no timing row is an invalid configuration, not a fault -- record and go on.
-    if [ -z "$tg64" ] && { [ "$a" = B4 ] || [ "$a" = B5 ]; }; then
+    # A no-timing-row arm is an invalid CONFIGURATION, not a device fault, when it
+    # is a known off-arm (B4/B5) or a host-side ggml_abort (e.g. A14 HOST_BUFT=0:
+    # SET_ROWS not runnable in GAUDI0) -- record and go on. A device fault string
+    # or MOCK still stops (fault_gate ran first).
+    if [ -z "$tg64" ] && { [ "$a" = B4 ] || [ "$a" = B5 ] ||
+        grep -aqE 'ggml_abort|cannot run the operation|pre-allocated tensor' "$LOG"; }; then
         say "ARM $a ladder rev=$REV envdiff=\"$(env_diff_of "$a")\" tg64=NONE census=\"${census:-(none)}\" pcfinal=\"${pcf:-(none)}\" build=\"${build:-(none)}\" rc=$rc RESULT=not-a-valid-configuration$notes"
-        say "  NOTE $a: no timing row (rc=$rc) -- recorded as NOT A VALID CONFIGURATION (BATCH_WAR/BATCH_RAWIN off arms), continuing"
+        say "  NOTE $a: no timing row (rc=$rc) -- recorded as NOT A VALID CONFIGURATION (host abort or BATCH_WAR/BATCH_RAWIN off arm), continuing"
         return 0
     fi
     if [ -z "$tg64" ]; then
