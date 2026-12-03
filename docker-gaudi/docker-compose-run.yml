@@ -75,10 +75,10 @@ services:
       # off arm (the pre-h1234 blk128 body and plane); empty/unset = ON. Prefill
       # never reaches it.
       GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
-      # h1239 item 3: the FUSED residual body's reader-only x_d form, DEFAULT OFF.
-      # Only the literal "1" opts in (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=1); the EMPTY
-      # value an unset host variable arrives as is OFF. Decode only (n_tok == 1),
-      # the blk128 residual family only.
+      # h1239 item 3/4: the FUSED residual body's reader-only x_d form, DEFAULT ON.
+      # The literal "0" opts out (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 restores the
+      # shipped per-block scalar load); the EMPTY value an unset host variable
+      # arrives as is ON. Decode only (n_tok == 1), the blk128 residual family only.
       GGML_GAUDI_Q4_XD_IN_PLANE_BIAS: ${GGML_GAUDI_Q4_XD_IN_PLANE_BIAS:-}
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.
@@ -619,10 +619,10 @@ services:
       # off arm (the pre-h1234 blk128 body and plane); empty/unset = ON. Prefill
       # never reaches it.
       GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
-      # h1239 item 3: the FUSED residual body's reader-only x_d form, DEFAULT OFF.
-      # Only the literal "1" opts in (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=1); the EMPTY
-      # value an unset host variable arrives as is OFF. Decode only (n_tok == 1),
-      # the blk128 residual family only.
+      # h1239 item 3/4: the FUSED residual body's reader-only x_d form, DEFAULT ON.
+      # The literal "0" opts out (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 restores the
+      # shipped per-block scalar load); the EMPTY value an unset host variable
+      # arrives as is ON. Decode only (n_tok == 1), the blk128 residual family only.
       GGML_GAUDI_Q4_XD_IN_PLANE_BIAS: ${GGML_GAUDI_Q4_XD_IN_PLANE_BIAS:-}
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.

@@ -7,6 +7,13 @@
 # GGML_GAUDI_Q4_XD_IN_PLANE_BIAS, DEFAULT OFF (only the literal "1" is on).
 # This driver only records; the verdict is docker-gaudi/ship_gate.sh (h1243).
 #
+# SUPERSEDED by the flip (2026-12-03): the gate at dev ac0e1b7319 SHIPPED
+# (tg64 +4.66 % A / +3.78 % B outside the 2.00 % band, pp +0.24/+0.69 %,
+# battery 1237/1237 both, text d7a04dbe... identical), and the knob now
+# defaults ON -- the literal "0" is the off arm. This script's "def" arm is
+# therefore the xr body and its "bias" arm duplicates it. Run it only against a
+# pre-flip build; the pre-flip gate logs are the record.
+#
 #   baseline arm def  = the flagless default. The knob is left exactly as the
 #                       compose transport hands it over -- an UNSET host
 #                       variable arrives EMPTY, and the default-OFF parse must

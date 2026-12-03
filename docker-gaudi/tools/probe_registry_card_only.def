@@ -290,8 +290,8 @@ KERNEL gemv_q4_0_bias_sp | optin | env-gated A/B variant or diagnostic body; not
 KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_blk128bias | shipped | dispatch default; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
-KERNEL gemv_q4_0_blk128bias_xr | optin | h1239 item 3: the FUSED residual body's reader-only x_d elimination (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=1, only the literal 1, DEFAULT OFF; not the default; reads the plain x_d tensor so the producer is unchanged); kernel bite: kernels/tests/gemv_q4_0_blk128bias_xr_test.cpp
+KERNEL gemv_q4_0_blk128bias | optin | the pre-h1239 fused residual body, now the A/B control (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 restores it); kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
+KERNEL gemv_q4_0_blk128bias_xr | shipped | dispatch default since the h1239 item-4 flip (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 opts out): the FUSED residual body's reader-only x_d elimination, tg64 +4.66/+3.78 % at 2.00 %; reads the plain x_d tensor so the producer is unchanged; kernel bite: kernels/tests/gemv_q4_0_blk128bias_xr_test.cpp
 KERNEL gemv_q4_0_blk128half | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128shuf_rot | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128shuf_xp | shipped | dispatch default since dev c7fe10a43 (GGML_GAUDI_Q4_XD_IN_PLANE=0 opts out); kernel bite: kernels/tests/gemv_q4_0_blk128shuf_xp_test.cpp
