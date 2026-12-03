@@ -25,11 +25,15 @@
 #   and FIRST, at 1 TPC (parts=1 mask=0x1, K=14336 N=4096 = h1226's shape, the item-1 arms):
 #   p1_prefix / p1_stage4 / p1_const (xdip=0) and p1_xp (xdip=1 = real scales)
 #
-# Anchors and the void rule (pre-registered):
-#   (a) p1_prefix and p1_stage4 within 2 % of h1226's walls 640.30 / 640.19 us
-#       -- the fixture's planes, the substitution and this build's default path
-#       are intact; else STOP (nothing else runs)
-#   (b1) p1_xp wall <= 640 us -- item 1's deferred gate (b), now on a non-void arm
+# Anchors and the void rule (pre-registered; anchors RE-BASED by h1258):
+#   (a) p1_prefix and p1_stage4 within 2 % of the CORRECTED 1-TPC reference
+#       344.72 / 344.12 us (h1247 item 2 run 2, bced337dc4, prefixed name).
+#       h1226's 640.30 / 640.19 / 629.75 are INVALID (they ran the bare-name
+#       body, h1247 item 2). The fixture's planes, the substitution and this
+#       build's default path are intact; else STOP (nothing else runs)
+#   (b1) p1_xp wall <= the prefixed-name p1_prefix wall -- item 1's deferred
+#       gate (b), now on a non-void arm (the old 640 ceiling came from the
+#       invalid bare-name body)
 #   (g)  the distinct `built N chunk(s)` at 10 TPCs is 10; a different count STOPs
 #   (c)  prefix (xdip=1) vs prefix_x0 (xdip=0) within 2 % -- the stuffing touched
 #       only dead bytes (h1233 G1's analog); else the xp arm is VOID
@@ -38,8 +42,11 @@
 # Reference, NOT a gate (the STAGE rung on synthetic planes, h1230 / h1233):
 #   shipped@P 129.1 us, in-plane (formB) 90.0, const 85.3 at 10 TPCs, k=17408.
 #
-# Every arm: GAUDI_Q4X_NOSCHECK=1 (the fixture's blk128 spot reference is
-# stale, h1246), GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3
+# Every arm: GAUDI_Q4X_NOSCHECK=1. AUDIT (h1258): the 8/8 spot FAIL was NOT a
+# stale reference (h1246's premise); it was the bare-name misresolution. With
+# the prefixed name (pinned below, h1247 item 2) the shipped/stage4/xp bodies
+# PASS 0/8; NOSCHECK is retained because the const twin is wrong-arithmetic by
+# design. GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3
 # (h1247's event sweep and wall clock); wall = the sweep-0 batch's median
 # launch us, the four batch medians printed beside it. Substitution per file:
 # GGML_GAUDI_KERNEL_PATH set INSIDE the in-container command, both LUT blobs
@@ -120,7 +127,7 @@ declare -A WALL MEDS OBJM GEOM GEOMD VER
 declare -a P10 S10 X10 C10 X0 P1 C1 X1 S1
 
 echo "== h1247 item 2 -- SPMU sweep at the 10-TPC production point (K=17408, 10 items, p=10, STAGED plane xdip=1): prefix / stage4 / xp / const, with the 1-TPC item-1 arms first, rev=$REV tag=${TAG:-none} rounds=$ROUNDS ==" | tee -a "$LOG"
-echo "h1226 reference (rev 22998edb4d, 1 TPC, K=14336 N=4096): shipped 640.30 / stage4 640.19 / const 629.75 us; h1247 item 1 (r2): xp with garbage scales 646.71 -> VOID" | tee -a "$LOG"
+echo "corrected 1-TPC reference (h1247 item 2 run 2, bced337dc4, prefixed name; K=14336 N=4096): p1_prefix 344.72 / p1_stage4 344.12 / p1_const 333.75 / p1_xp 343.93 us; h1226's 640.30 / 640.19 / 629.75 are INVALIDATED (bare-name body, rev 22998edb4d)" | tee -a "$LOG"
 echo "STAGE-rung reference at 10 TPCs k=17408 (h1230/h1233, synthetic planes; NOT a gate): shipped@P 129.1 / in-plane 90.0 / const 85.3 us" | tee -a "$LOG"
 echo "objects: xp=$XP_M (pinned) stage4=$STAGE4_M (pinned) const=$CONST_M (pinned) prefix(./kernels)=$PREFIX_M (recorded $PREFIX_SEEN at 68a99fab73$([ "$PREFIX_M" = "$PREFIX_SEEN" ] && echo "" || echo " -- MOVED, the tree was rebuilt: the 1-TPC anchor (a) decides"))" | tee -a "$LOG"
 for d in ./kernels kernels_h126/stage4 "$SCRATCH/xp" kernels_h126/const; do
@@ -228,15 +235,15 @@ if [ "${GEOMD[geom10]}" != none ] && [ "${GEOMD[geom10]}" != "10 " ]; then
     exit 5
 fi
 
-# ---- (a) the 1-TPC anchors: h1226's two walls must reproduce in this build, else stop ----
+# ---- (a) the 1-TPC anchors: the corrected prefixed-name walls must reproduce in this build, else stop ----
 echo "-- 1 TPC (parts=1 mask=0x1, K=14336 N=4096): the item-1 arms --" | tee -a "$LOG"
 run p1_prefix ./kernels        14336 4096 1 0x1 0 100 3 24 ""
 run p1_stage4 kernels_h126/stage4 14336 4096 1 0x1 0 100 3 24 ""
 run p1_const  kernels_h126/const  14336 4096 1 0x1 0 100 3 24 ""
 run p1_xp     "$SCRATCH/xp"    14336 4096 1 0x1 1 100 3 24 ""
-echo "-- gate (a): the 1-TPC anchors within 2 % of h1226's walls --" | tee -a "$LOG"
+echo "-- gate (a): the 1-TPC anchors within 2 % of the corrected prefixed-name walls 344.72 / 344.12 us --" | tee -a "$LOG"
 # the verdict is matched with `case`: POSIX [ ] compares "*PASS" literally (h1247 r1)
-GA="$(within "${WALL[p1_prefix]}" 640.30 2)"; GB="$(within "${WALL[p1_stage4]}" 640.19 2)"
+GA="$(within "${WALL[p1_prefix]}" 344.72 2)"; GB="$(within "${WALL[p1_stage4]}" 344.12 2)"
 GA_OK=0; GB_OK=0
 case "$GA" in *PASS) GA_OK=1 ;; esac
 case "$GB" in *PASS) GB_OK=1 ;; esac
@@ -246,7 +253,7 @@ if [ "$GA_OK" != 1 ] || [ "$GB_OK" != 1 ]; then
     echo "[h1247_spmu2] STOP: anchor gate (a) failed -- the substitution/descriptor did not take, or this build's default fixture path moved; no 10-TPC arm run" | tee -a "$LOG"
     exit 5
 fi
-echo "(b1) p1_xp (real scales) ${WALL[p1_xp]} us: $(awk -v v="${WALL[p1_xp]}" 'BEGIN { printf "%s", (v + 0 > 0 && v <= 640.0) ? "PASS (<= 640: the deferred gate (b) of item 1)" : "FAIL (> 640, or no wall)" }'); verify: ${VER[p1_xp]}" | tee -a "$LOG"
+echo "(b1) p1_xp (real scales) ${WALL[p1_xp]} us: $(awk -v v="${WALL[p1_xp]}" -v p="${WALL[p1_prefix]}" 'BEGIN { printf "%s", (v + 0 > 0 && p + 0 > 0 && v <= p) ? "PASS (<= the prefixed-name p1_prefix wall: the deferred gate (b) of item 1)" : "FAIL (> the p1_prefix wall, or no wall)" }'); verify: ${VER[p1_xp]}" | tee -a "$LOG"
 
 # ---- the 10-TPC production regime, interleaved ----
 echo "-- 10 TPCs (parts=10 mask=0xF, K=17408 N=5120, xdip=1): the fingerprint arms, interleaved --" | tee -a "$LOG"

@@ -3,6 +3,13 @@
 # pre-fix body, one TPC, zero build. Clone of h1226_probe.sh (the stage-ladder
 # sweep); the arms are replaced and the anchors run FIRST:
 #
+# SUPERSEDED by h1247_spmu2.sh (h1258). This driver passed the BARE
+# GAUDI_SPMU_Q4X_KERNEL name; the fixture's PB_BLK128 lookup matches only the
+# ggml_-prefixed KERNEL column, so the bare form ran a DIFFERENT body (h1247
+# item 2, bced337dc4). The h1226 walls it anchors on (640.30 / 640.19 / 629.75)
+# are INVALID; the corrected 1-TPC reference is 344.72 / 344.12 / 333.75 us.
+# Bare -> prefixed and the anchors are refreshed below; kept for the record.
+#
 #   prefix  ./kernels                 the `shuf`-name object of this tree =
 #                                    gemv_q4_0_blk128shuf = the pre-h1234 body
 #                                    (one v_f32_ld_g of x_d per block); the
@@ -22,8 +29,9 @@
 #                                    per 64 blocks on the ordinary x_d plane
 #   xp_b    kernels_h1247/xp          the xp repeat (within-session noise)
 #
-# Every arm: GAUDI_Q4X_NOSCHECK=1 (the fixture's blk128 spot reference is
-# stale, h1226), K=14336 N=4096, 100 launches x 4 batches of 6 event ids.
+# Every arm: GAUDI_Q4X_NOSCHECK=1 (h1258 audit: NOT a stale reference -- the
+# 8/8 FAIL was the bare-name misresolved body; the wrong-arithmetic arms still
+# need NOSCHECK), K=14336 N=4096, 100 launches x 4 batches of 6 event ids.
 # Wall = the sweep-0 batch's median launch us (h1226's convention); the four
 # batch medians are printed beside it.
 #
@@ -49,7 +57,7 @@ ARMS=""
 declare -A WALL MEDS OBJM
 
 echo "== h1247 item 1 -- SPMU sweep: shipped in-plane (xp) vs pre-fix vs const, one TPC, q4x stimulus, rev=$REV tag=${TAG:-none} ==" | tee -a "$LOG"
-echo "h1226 reference (rev 22998edb4d): shipped 640.30 / stage4 640.19 / const 629.75 us" | tee -a "$LOG"
+echo "corrected 1-TPC reference (h1247 item 2 run 2, bced337dc4, prefixed name): p1_prefix 344.72 / p1_stage4 344.12 / p1_const 333.75 / p1_xp 343.93 us; h1226's 640.30 / 640.19 / 629.75 are INVALIDATED (bare-name body, rev 22998edb4d)" | tee -a "$LOG"
 for d in ./kernels kernels_h126/stage4 kernels_h126/const "$SCRATCH"/xp "$SCRATCH"/xr; do
     # ./kernels holds every ELF of the tree: list only this rung's object + LUTs there
     echo "  $d: $(ls "$d" | grep -E '^(gemv_q4_0_blk128shuf_gaudi2\.o|tpc_func_lut.*\.bin)$' | tr '\n' ' ')" | tee -a "$LOG"
@@ -69,7 +77,7 @@ run() {
     luts=$(md5sum "$path/tpc_func_lut.bin" "$path/tpc_func_lut32.bin" 2>/dev/null | awk '{printf "%s ", substr($1, 1, 8)}')
     env GAUDI_Q4X_NOSCHECK=1 \
         GGML_GAUDI_KERNEL_PATH="$path" \
-        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=gemv_q4_0_blk128shuf \
+        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_blk128shuf \
         GAUDI_Q4X_K=14336 GAUDI_Q4X_N=4096 \
         GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3 \
         ./gaudi-bringup spmu_probe > "$log" 2>&1
@@ -111,14 +119,14 @@ within() {  # <label> <value> <reference> <pct> -> "delta% PASS|FAIL"
     }'
 }
 
-# ---- the anchors first: h1226's two walls must reproduce, else stop ----
+# ---- the anchors first: the corrected prefixed-name walls must reproduce, else stop ----
 run prefix ./kernels
 run stage4 kernels_h126/stage4
-echo "-- gate (a): anchors within 2 % of h1226's walls --" | tee -a "$LOG"
+echo "-- gate (a): anchors within 2 % of the corrected prefixed-name walls 344.72 / 344.12 us --" | tee -a "$LOG"
 # the verdict is matched with `case`: POSIX [ ] compares "*PASS" literally
 # (the first card run of this script stopped on two PASSing anchors, h1247 r1)
 GA_OK=0; GB_OK=0
-GA="$(within pre-fix "${WALL[prefix]}" 640.30 2)"; GB="$(within stage4 "${WALL[stage4]}" 640.19 2)"
+GA="$(within pre-fix "${WALL[prefix]}" 344.72 2)"; GB="$(within stage4 "${WALL[stage4]}" 344.12 2)"
 case "$GA" in *PASS) GA_OK=1 ;; esac
 case "$GB" in *PASS) GB_OK=1 ;; esac
 echo "(a) pre-fix ${WALL[prefix]} us: $GA" | tee -a "$LOG"
@@ -134,8 +142,8 @@ run const kernels_h126/const
 run xr    "$SCRATCH/xr"
 run xp_b  "$SCRATCH/xp"
 
-echo "-- gate (b): the xp arm's wall <= 640 us (trap: above the shipped band = void) --" | tee -a "$LOG"
-echo "(b) xp ${WALL[xp]} us: $(awk -v v="${WALL[xp]}" 'BEGIN { printf "%s", (v <= 640.0) ? "PASS" : "FAIL" }'); xp_b ${WALL[xp_b]} us: $(awk -v v="${WALL[xp_b]}" 'BEGIN { printf "%s", (v <= 640.0) ? "PASS" : "FAIL" }')" | tee -a "$LOG"
+echo "-- gate (b): the xp arm's wall <= the prefixed-name pre-fix wall (trap: above that band = void) --" | tee -a "$LOG"
+echo "(b) xp ${WALL[xp]} us: $(awk -v v="${WALL[xp]}" -v p="${WALL[prefix]}" 'BEGIN { printf "%s", (v + 0 > 0 && p + 0 > 0 && v <= p) ? "PASS" : "FAIL" }'); xp_b ${WALL[xp_b]} us: $(awk -v v="${WALL[xp_b]}" -v p="${WALL[prefix]}" 'BEGIN { printf "%s", (v + 0 > 0 && p + 0 > 0 && v <= p) ? "PASS" : "FAIL" }')" | tee -a "$LOG"
 
 # matrix 1: event id x arm, delta/launch (delta/cycle in parens) -- h1226's form
 {
