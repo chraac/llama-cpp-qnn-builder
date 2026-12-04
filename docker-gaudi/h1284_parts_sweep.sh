@@ -50,8 +50,9 @@
 # and tells the caller to pass a fresh H1284_TAG.
 #
 # TEST SEAM (defaults keep the card behaviour): H1284_TREE=/mnt/build_gaudi,
-# H1284_OUT=${RUN_LOG_PATH:-/mnt/run_logs}/gaudi. The card run sets neither;
-# the card-free dry run points both at a stub tree.
+# H1284_OUT=${RUN_LOG_PATH:-/mnt/run_logs}/gaudi, H1284_NO_WAIT=1 (skip the
+# host-quiet wait). The card run sets none of them; the card-free dry run
+# points the paths at a stub tree and skips the wait.
 #
 # Usage: ./h1284_parts_sweep.sh <rev> A1|A2|A3|B1|B2|B3|T
 #   (copy this file into build_gaudi/ first: run_device.sh ships build_gaudi/ only.)
@@ -145,7 +146,7 @@ CLI_CMD=(./llama-cli -m "$M27" -c 512 -p "$CLI_PROMPT" -n "$TEXT_N" \
 note() { echo "$@" | tee -a "$LOG"; }
 load1() { awk '{print $1}' /proc/loadavg; }
 stamp() { echo "host: load $(load1) (5m $(awk '{print $2}' /proc/loadavg) 15m $(awk '{print $3}' /proc/loadavg))  $(grep MemAvailable /proc/meminfo)"; }
-wait_clean() { local i=0 max="${1:-24}" l; while [ "$i" -lt "$max" ]; do l=$(load1); awk "BEGIN{exit !($l < 1.0)}" && return 0; sleep 5; i=$((i+1)); done; return 1; }
+wait_clean() { [ "${H1284_NO_WAIT:-0}" = 1 ] && return 0; local i=0 max="${1:-24}" l; while [ "$i" -lt "$max" ]; do l=$(load1); awk "BEGIN{exit !($l < 1.0)}" && return 0; sleep 5; i=$((i+1)); done; return 1; }
 md5of() { md5sum "$1" 2>/dev/null | awk '{print $1}'; }
 size_of() { stat -c %s "$1" 2>/dev/null || echo MISSING; }
 strip_ansi() { sed -E 's/\x1b\[[0-9;]*m//g' "$1"; }
@@ -200,7 +201,7 @@ header() {
     note "   bench regime  = ./llama-bench -m $M27 ${BENCH_ARGS[*]}  (pass cache ON = compose default)"
     note "   text regime   = ./llama-cli -m $M27 -c 512 -p \"$CLI_PROMPT\" -n $TEXT_N --ignore-eos -ngl 99 --temp 0 -st"
     note "   harness env   = GGML_GAUDI_KERNEL_PATH=$TREE/kernels GGML_GAUDI_REQUIRE_LUTS=1 GGML_GAUDI_LAUNCH=hlthunk GGML_GAUDI_PASS_CACHE=1 (product, not an arm diff)"
-    note "   inherited GGML_GAUDI_* removed: $(printf '%s\n' "${UNSET_ARGS[@]}" | grep -c '^-u$') vars (+GAUDI_SUBMIT)"
+    note "   inherited GGML_GAUDI_* removed: $(( $(printf '%s\n' "${UNSET_ARGS[@]}" | grep -c '^-u$') - 1 )) vars (+GAUDI_SUBMIT)"
     note "   orders        A = default 8 12 16 18 24 | B = 24 18 16 12 8 default"
     case "$PART" in
         A1|A2|A3|B1|B2|B3) note "   this part     $PART = ${ARMS[*]} (order ${PART:0:1}, container ${PART:1}/3)" ;;
@@ -227,7 +228,7 @@ bench_arm() {   # <arm>: ONE 27B load
     if [ -z "$tg" ]; then stop_dump "$log" "no tg64 row (rc=0)"; return 1; fi
     mean="${tg%% *}"; sd="${tg##* }"; ms="$(token_ms "$mean")"
     note "ARM $arm part=$PART rev=$REV envdiff=\"$(arm_envdiff "$arm")\" tg64=\"$tg\" t/s token_ms=$ms cmd=\"env ${RUN_ENV[*]} ${BENCH_CMD[*]}\" log=$(basename "$log")"
-    note "   build: $(strip_ansi "$log" | grep -am1 '^build:' || echo '(none)')"
+    note "   $(strip_ansi "$log" | grep -am1 '^build:' || echo 'build: (none)')"
     note "   census: $(grep -am1 '\[gaudi-timing\] --- L10 census:' "$log" | sed 's/.*submitted/submitted/;s/ ---//' || true)"
     return 0
 }
@@ -278,16 +279,18 @@ cli_arm() {     # <arm>: ONE 27B load (greedy text)
 }
 
 text_part() {
-    local sha_d chars_d sha_p chars_p ref
+    local sha_d chars_d sha_p chars_p ref out
     command -v python3 >/dev/null 2>&1 \
         || { note "!! h1284: python3 missing in the container (the text filter) -- refusing before any load"; exit 2; }
     cli_arm default || exit 1
-    read -r sha_d chars_d < <(text_sha "$OUT/h1284_cli_default.$REV$TAGSUF.log")
+    out="$(text_sha "$OUT/h1284_cli_default.$REV$TAGSUF.log")"
+    read -r sha_d chars_d <<< "$out"
     if [ -z "${chars_d:-}" ] || [ "$chars_d" -le 0 ]; then
         note "!! h1284 STOP: default text is EMPTY -- refusing to hash it (sha256(\"\") is a constant)"; exit 1
     fi
     cli_arm p24 || exit 1
-    read -r sha_p chars_p < <(text_sha "$OUT/h1284_cli_p24.$REV$TAGSUF.log")
+    out="$(text_sha "$OUT/h1284_cli_p24.$REV$TAGSUF.log")"
+    read -r sha_p chars_p <<< "$out"
     if [ -z "${chars_p:-}" ] || [ "$chars_p" -le 0 ]; then
         note "!! h1284 STOP: p24 text is EMPTY -- refusing to hash it"; exit 1
     fi
