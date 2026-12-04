@@ -84,6 +84,19 @@
 #   mix24_rep4_vl  CELL=mix, H2D=1, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29, REPS=4, LIFECYCLE=1 -- the ladder6 4-rep mixed form under the vendor lifecycle
 #   mix24_rep4_chk CELL=mix, H2D=1, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29, REPS=4, LIFECYCLE=0, REP_ALIGN=1 -- the E1 lifecycle with every rep's program at a fresh 256-B scheduler chunk (ladder6's rep-2 program landed at +0x5c, inside rep 1's 256-B chunk); the secondary discriminator
 #
+# The three ladder8 arms test the ALLOC_BARRIER_V2 back-to-back fence bit
+# (gaudi2_arc_sched_packets.h:616-619, sched_arc_cmd_alloc_barrier_v2_t bit 25
+# b2b_exec_with_no_fence: "0: Default: B2B List Execution is FENCED via SM for
+# all-Engine idleness; 1: B2B List Execution will happen with no FENCE") under
+# the vendor lifecycle. Ladder7 showed a second launch in one scal_init session
+# credits and the MME re-runs, but the 24-engine TPC static ECB list does not
+# execute a second time (rep 2: TPC destination still sentinel). GAUDI_H696_B2B=1
+# sets the bit on the LEADING alloc barrier only. The TPC-only control is the
+# informative arm; a CLOSE is a result here, not a failure:
+#   t24_rep2_vl       CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1 -- TPC-only re-dispatch control, B2B=0
+#   t24_rep2_vl_b2b   the same + B2B=1 -- does the no-fence bit let the TPC static list execute on rep 2?
+#   mix24_rep2_vl_b2b CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, TARGET=29, REPS=2, H2D=1, LIFECYCLE=1, B2B=1 -- the mixed form under the no-fence bit
+#
 # Arms that predate this phase (a0 t1 t2 t3 tnop tnop2 twreg t1b t1c t1c2)
 # leave GAUDI_H696_TPC_SO_INDEX and _SO_MSG EMPTY (both 0), so their descriptor
 # bytes stay reproducible.
@@ -91,7 +104,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -111,7 +124,7 @@ echo "h1222 rev=$REV out=$OUT arm=$LADDER"
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|sei_intr'
 
 run_arm() { # $1 = arm ; returns the bringup rc
-    local arm="$1" cell=tpc abn=1 reps="" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg="" h2d=0 lifecycle=0 rep_align=0
+    local arm="$1" cell=tpc abn=1 reps="" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg="" h2d=0 lifecycle=0 rep_align=0 b2b=0
     case "$arm" in
         a0) ;;
         t1) opcode=5 ;;
@@ -139,13 +152,16 @@ run_arm() { # $1 = arm ; returns the bringup rc
         mme_vl)         cell=mme;     abn=1; h2d=1; lifecycle=1; target=5 ;;
         mix24_rep4_vl)  cell=mix;     abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29; reps=4; h2d=1; lifecycle=1 ;;
         mix24_rep4_chk) cell=mix;     abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29; reps=4; h2d=1; lifecycle=0; rep_align=1 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7>" >&2; return 2 ;;
+        t24_rep2_vl)       cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25; reps=2; h2d=1; lifecycle=1 ;;
+        t24_rep2_vl_b2b)   cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25; reps=2; h2d=1; lifecycle=1; b2b=1 ;;
+        mix24_rep2_vl_b2b) cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29; reps=2; h2d=1; lifecycle=1; b2b=1 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
     local LOG="$OUT/h1222_${arm}.${REV}.log"
     # cmd/so_*/reps empty = unset = the rung's defaults (0x1F / 0 / 0 / 1)
-    echo "--- gaudi-bringup h696_mixed cell=$cell abn=$abn reps=${reps:-1(default)} opcode=$opcode cpus=$cpus form=$form pad=$pad h2d=$h2d lifecycle=$lifecycle rep_align=$rep_align cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
+    echo "--- gaudi-bringup h696_mixed cell=$cell abn=$abn reps=${reps:-1(default)} opcode=$opcode cpus=$cpus form=$form pad=$pad h2d=$h2d lifecycle=$lifecycle rep_align=$rep_align b2b=$b2b cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
     env GAUDI_H696_CELL="$cell" \
         GAUDI_MCARR_IMAGE="${H1222_IMAGE:-h383_base.bin}" \
         GAUDI_MCARR_SETTLE_MS="${GAUDI_MCARR_SETTLE_MS:-1000}" \
@@ -154,6 +170,7 @@ run_arm() { # $1 = arm ; returns the bringup rc
         GAUDI_H696_H2D="$h2d" \
         GAUDI_H696_LIFECYCLE="$lifecycle" \
         GAUDI_H696_REP_ALIGN="$rep_align" \
+        GAUDI_H696_B2B="$b2b" \
         GAUDI_H696_TARGET="$target" \
         GAUDI_H696_TPC_OPCODE="$opcode" \
         GAUDI_H696_TPC_CPUS="$cpus" \
@@ -243,6 +260,9 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         mme_vl)         echo "CELL=mme, H2D=1, ABN=1, TARGET=5, LIFECYCLE=1 -- single-launch control under the vendor per-launch lifecycle (leading alloc(1,1), no trailing release): does the FIRST launch retire at all?" ;;
         mix24_rep4_vl)  echo "CELL=mix, H2D=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29, REPS=4, LIFECYCLE=1 -- four back-to-back mixed launches under the vendor per-launch lifecycle, each one credit, both destinations filled" ;;
         mix24_rep4_chk) echo "CELL=mix, H2D=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, ABN=2, TARGET=29, REPS=4, LIFECYCLE=0, REP_ALIGN=1 -- E1 lifecycle with every rep's program at a fresh 256-B scheduler chunk (the secondary discriminator); each one credit, both destinations filled" ;;
+        t24_rep2_vl)       echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, B2B=0 -- TPC-only re-dispatch control under the vendor lifecycle: does the 24-engine static list execute on rep 2 without the no-fence bit?" ;;
+        t24_rep2_vl_b2b)   echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, B2B=1 -- the same with b2b_exec_with_no_fence on the leading alloc barrier: does rep 2's TPC list execute?" ;;
+        mix24_rep2_vl_b2b) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, TARGET=29, REPS=2, H2D=1, LIFECYCLE=1, B2B=1 -- MME + 24 TPC engines with the no-fence bit; expect RETIRES, and rep 2's TPC destination is the discriminator" ;;
     esac
 }
 
@@ -399,8 +419,43 @@ ladder7() {
     exit 0
 }
 
+ladder8() {
+    local arm rc verdict reps_ok
+    # A CLOSE is NOT a stop here: the TPC-only control is expected to be the
+    # informative arm. Only a device FAULT (ARM_STATE != DONE) or a missing
+    # VERDICT line ends the ladder. PASS as soon as an arm RETIRES with BOTH
+    # `[H1222] rep [12]/2: ... bar_wait=0 ... mme_ok=1 tpc_ok=1` lines -- i.e.
+    # the second launch's TPC static list executed.
+    for arm in t24_rep2_vl t24_rep2_vl_b2b mix24_rep2_vl_b2b; do
+        echo "h1222 ladder8 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary2 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER8 STOP after $arm ($ARM_STATE)" >&2
+            exit 2
+        fi
+        verdict="$(grep -m1 'VERDICT cell=' "$ARM_LOG" | sed 's/.*-> //')"
+        if [ -z "$verdict" ]; then
+            echo "h1222 LADDER8 STOP after $arm (no VERDICT)" >&2
+            exit 2
+        fi
+        if [ "$verdict" = RETIRES ]; then
+            reps_ok="$(grep -cE '^\[H1222\] rep [12]/2: bar_wait=0 .*mme_ok=1 tpc_ok=1' "$ARM_LOG")"
+            if [ "${reps_ok:-0}" -eq 2 ]; then
+                echo "h1222 LADDER8 PASS ($arm)"
+                exit 0
+            fi
+        fi
+    done
+    echo "h1222 LADDER8 COMPLETE"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
@@ -411,7 +466,8 @@ case "$LADDER" in
     ladder5) ladder5 ;;
     ladder6) ladder6 ;;
     ladder7) ladder7 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7>" >&2; exit 2 ;;
+    ladder8) ladder8 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
