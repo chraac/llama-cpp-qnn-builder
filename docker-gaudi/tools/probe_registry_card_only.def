@@ -104,6 +104,7 @@ GAUDI_Q4X_MASK | spmu q4x fixture (h1247 item 2): the launch's 4-bit DCORE mask 
 GAUDI_Q4X_NOSCHECK | q4x spot-check skip for perf-only ablations; ad-hoc
 GAUDI_Q4X_PARTS | spmu q4x fixture (h1247 item 2): the launch's partition count (default 1 = one TPC), pinned through GGML_GAUDI_TPC_PARTS so the 10-TPC production regime is reachable; read by gaudi-bringup only, set in the in-container command line (the h1247_spmu2.sh form); no shipped-backend reader
 GAUDI_Q4X_XDIP | spmu q4x fixture (h1247 item 2): 1 = stage each block's real x_d into the packed activation plane's dead bytes (the h1233 rung_stage_probe form) so the in-plane body runs under real scales; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
+GAUDI_Q6K_DUMP | spmu q6k fixture (h1254): path for a raw f32 dump of the open-launch output, so the C-form probe can `cmp` the shipped and C arms for bit-exactness; read by gaudi-bringup only, set in the in-container command line (the h1254_probe.sh form); unset/empty = no file
 GAUDI_Q6K_K | spmu q6k stimulus shape; ad-hoc
 GAUDI_Q6K_MASK | spmu q6k fixture (h1240 item 1): the launch's 4-bit DCORE mask (default 0x1 = dcore0), forwarded to the launcher as GGML_GAUDI_TPC_DCORE_MASK; read by gaudi-bringup only, set in the in-container command line (the h1240_lmhead.sh form); no shipped-backend reader
 GAUDI_Q6K_N | spmu q6k stimulus shape; ad-hoc
