@@ -105,9 +105,11 @@
 # GAUDI_H696_WAIT=1 waits on the descriptor's dcore-0 SOB instead of the completion
 # group, so there is no CG credit to count; a device FAULT ends the ladder and a
 # rep2 arm PASSES when its log RETIRES with two `rep [12]/2 ... bar_wait=0` lines:
-#   t1_rep1_nb  CELL=tpc, OPCODE=5, CPUS=1,  FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=0, WAIT=1 -- single-launch control: does a barrier-less dispatch execute and does the SOB wait see 1?
+#   t1_rep1_nb  CELL=tpc, OPCODE=5, CPUS=1,  FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1 -- single-launch control: does a barrier-less dispatch execute and does the SOB wait see 1?
 #   t1_rep2_nb  the same + REPS=2 -- does the TPC static list execute a SECOND time without barriers? (SOB should advance by 2)
 #   t24_rep2_nb CPUS=24, REPS=2 -- 24 engines, two launches (SOB should advance by 12)
+# The first ladder9 run (builder 6197125e) passed BARRIERS=0 by mistake, which is
+# the WITH-barrier form; those three logs are the with-barrier negative, not this test.
 #
 # Arms that predate this phase (a0 t1 t2 t3 tnop tnop2 twreg t1b t1c t1c2)
 # leave GAUDI_H696_TPC_SO_INDEX and _SO_MSG EMPTY (both 0), so their descriptor
@@ -167,9 +169,9 @@ run_arm() { # $1 = arm ; returns the bringup rc
         t24_rep2_vl)       cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25; reps=2; h2d=1; lifecycle=1 ;;
         t24_rep2_vl_b2b)   cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25; reps=2; h2d=1; lifecycle=1; b2b=1 ;;
         mix24_rep2_vl_b2b) cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; target=29; reps=2; h2d=1; lifecycle=1; b2b=1 ;;
-        t1_rep1_nb)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=0; wait=1 ;;
-        t1_rep2_nb)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=0; wait=1 ;;
-        t24_rep2_nb)  cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=0; wait=1 ;;
+        t1_rep1_nb)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1 ;;
+        t1_rep2_nb)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=1; wait=1 ;;
+        t24_rep2_nb)  cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=1; wait=1 ;;
         *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
@@ -280,9 +282,9 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         t24_rep2_vl)       echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, B2B=0 -- TPC-only re-dispatch control under the vendor lifecycle: does the 24-engine static list execute on rep 2 without the no-fence bit?" ;;
         t24_rep2_vl_b2b)   echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, B2B=1 -- the same with b2b_exec_with_no_fence on the leading alloc barrier: does rep 2's TPC list execute?" ;;
         mix24_rep2_vl_b2b) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, TARGET=29, REPS=2, H2D=1, LIFECYCLE=1, B2B=1 -- MME + 24 TPC engines with the no-fence bit; expect RETIRES, and rep 2's TPC destination is the discriminator" ;;
-        t1_rep1_nb)  echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=0, WAIT=1 -- barrier-less Direct form, single launch: does the TPC static list execute and does the SOB wait see 1?" ;;
-        t1_rep2_nb)  echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=0, WAIT=1 -- barrier-less, two launches: does the TPC static list execute a SECOND time? (SOB should advance by 2)" ;;
-        t24_rep2_nb) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=0, WAIT=1 -- barrier-less, 24 engines, two launches (SOB should advance by 12)" ;;
+        t1_rep1_nb)  echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1 -- barrier-less Direct form, single launch: does the TPC static list execute and does the SOB wait see 1?" ;;
+        t1_rep2_nb)  echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=1, WAIT=1 -- barrier-less, two launches: does the TPC static list execute a SECOND time? (SOB should advance by 2)" ;;
+        t24_rep2_nb) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=1, WAIT=1 -- barrier-less, 24 engines, two launches (SOB should advance by 12)" ;;
     esac
 }
 
