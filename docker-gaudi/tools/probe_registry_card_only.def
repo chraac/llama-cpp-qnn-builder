@@ -109,6 +109,10 @@ GAUDI_Q6K_K | spmu q6k stimulus shape; ad-hoc
 GAUDI_Q6K_MASK | spmu q6k fixture (h1240 item 1): the launch's 4-bit DCORE mask (default 0x1 = dcore0), forwarded to the launcher as GGML_GAUDI_TPC_DCORE_MASK; read by gaudi-bringup only, set in the in-container command line (the h1240_lmhead.sh form); no shipped-backend reader
 GAUDI_Q6K_N | spmu q6k stimulus shape; ad-hoc
 GAUDI_Q6K_PARTS | spmu q6k fixture (h1240 item 1): the launch's partition count (default 1 = one TPC), pinned through GGML_GAUDI_TPC_PARTS so the LM head's 24-TPC price is reachable; read by gaudi-bringup only, set in the in-container command line (the h1240_lmhead.sh form); no shipped-backend reader
+GAUDI_Q8_CONST | spmu q8 fixture (h1264 item 0): 1 = launch the const-x timing control (xs = 1.0, no x_d load) instead of the shipped body; read by gaudi-bringup only, set in the in-container command line (the h1264_probe.sh form); no shipped-backend reader
+GAUDI_Q8_MASK | spmu q8 fixture (h1264 item 0): the launch's 4-bit DCORE mask (default 0x1 = dcore0), forwarded to the launcher as GGML_GAUDI_TPC_DCORE_MASK; read by gaudi-bringup only, set in the in-container command line (the h1264_probe.sh form); no shipped-backend reader
+GAUDI_Q8_PARTS | spmu q8 fixture (h1264 item 0): the launch's partition count (default 1 = one TPC), pinned through GGML_GAUDI_TPC_PARTS so the 16-partition wall regime is reachable; read by gaudi-bringup only, set in the in-container command line (the h1264_probe.sh form); no shipped-backend reader
+GAUDI_SPMU_Q8_BODY | spmu q8 fixture (h1264 item 2): a PF_SPMU_Q8 body alias to launch (the prefixed C name ggml_gemv_q8_0_lanes_c included); resolved against the probe table so a typo refuses instead of falling back; read by gaudi-bringup only, set in the in-container command line; unset/empty = the shipped lanes body
 GAUDI_QUANT_BASE_DIR | quant_probe host-side fixture directory; ad-hoc
 GAUDI_QUANT_K | quant_probe shape; ad-hoc
 GAUDI_QUANT_N | quant_probe shape; ad-hoc
