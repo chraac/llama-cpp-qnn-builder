@@ -14,26 +14,31 @@
 # the other three bodies (h1233 G1), so every 10-TPC arm runs xdip=1 and the
 # prefix_x0 control proves it.
 #
-#   prefix     ./kernels              the pre-fix body (this tree's `shuf` object)
-#   stage4     kernels_h126/stage4    h1226's substitution anchor
-#   xp         kernels_h1247/xp       the tree's in-plane object under the `shuf` name, NOW with real scales
+#   prefix     ./kernels              the reader-only `_xr` body (the pre-fix
+#                                       replacement for the retired plain shuf
+#                                       body; h1253)
+#   stage4     kernels_h126/stage4    h1226's substitution anchor (object renamed
+#                                       to the `_xr` descriptor spelling)
+#   xp         kernels_h1247/xp       the SHIPPED in-plane `_xp` body, NOW with real scales
 #   const      kernels_h126/const     the const twin (no scale loads at all)
 #               -> INTERLEAVED prefix stage4 xp const prefix_x0 x ROUNDS (H1247_ROUNDS, default 3)
 #   prefix_x0  ./kernels, GAUDI_Q4X_XDIP=0: the dead-bytes control (c)
 #   geom10     2-launch trace arm (GGML_GAUDI_Q8_TRACE=1): the launcher's own
 #              `built 10 chunk(s)` proves the regime (the fixture prints what it ASKED for)
 #   and FIRST, at 1 TPC (parts=1 mask=0x1, K=14336 N=4096 = h1226's shape, the item-1 arms):
-#   p1_prefix / p1_stage4 / p1_const (xdip=0) and p1_xp (xdip=1 = real scales)
+#   p1_prefix / p1_prefix_b / p1_stage4 / p1_const (xdip=0) and p1_xp (xdip=1 = real scales)
 #
-# Anchors and the void rule (pre-registered; anchors RE-BASED by h1258):
-#   (a) p1_prefix and p1_stage4 within 2 % of the CORRECTED 1-TPC reference
-#       344.72 / 344.12 us (h1247 item 2 run 2, bced337dc4, prefixed name).
-#       h1226's 640.30 / 640.19 / 629.75 are INVALID (they ran the bare-name
-#       body, h1247 item 2). The fixture's planes, the substitution and this
-#       build's default path are intact; else STOP (nothing else runs)
-#   (b1) p1_xp wall <= the prefixed-name p1_prefix wall -- item 1's deferred
-#       gate (b), now on a non-void arm (the old 640 ceiling came from the
-#       invalid bare-name body)
+# Anchors and the void rule (RE-BASED by h1268 onto the `_xr` body):
+#   (a) p1_prefix runs TWICE on the reader-only `_xr` body at K=14336 / N=4096,
+#       1 TPC; the repeat must reproduce the first wall within 2 % -- the build
+#       reproduces its OWN `_xr` wall, not h1226's. h1226's 640.30 / 640.19 /
+#       629.75 are INVALID (bare-name body, h1247 item 2); h1247's 344.72 /
+#       344.12 are BODY-SPECIFIC to the retired plain `shuf` object and do NOT
+#       anchor `_xr`; the 91.96 us SPMU arm (h1253 item 4(h)) is SHAPE-UNKNOWN
+#       and not comparable. (a2) the substitution anchor: stage4 (the complete
+#       inner loop, object renamed to the `_xr` spelling) within 5 % of p1_prefix.
+#   (b1) p1_xp wall <= the p1_prefix (`_xr`) wall -- item 1's deferred
+#       gate (b), now on a non-void arm
 #   (g)  the distinct `built N chunk(s)` at 10 TPCs is 10; a different count STOPs
 #   (c)  prefix (xdip=1) vs prefix_x0 (xdip=0) within 2 % -- the stuffing touched
 #       only dead bytes (h1233 G1's analog); else the xp arm is VOID
@@ -44,9 +49,10 @@
 #
 # Every arm: GAUDI_Q4X_NOSCHECK=1. AUDIT (h1258): the 8/8 spot FAIL was NOT a
 # stale reference (h1246's premise); it was the bare-name misresolution. With
-# the prefixed name (pinned below, h1247 item 2) the shipped/stage4/xp bodies
-# PASS 0/8; NOSCHECK is retained because the const twin is wrong-arithmetic by
-# design. GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3
+# the prefixed fixed-body name (h1268: `_xr` for the reader/stage/const arms,
+# `_xp` for the in-plane arm) the shipped/stage4/xp bodies PASS 0/8; NOSCHECK is
+# retained because the const twin is wrong-arithmetic by design.
+# GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3
 # (h1247's event sweep and wall clock); wall = the sweep-0 batch's median
 # launch us, the four batch medians printed beside it. Substitution per file:
 # GGML_GAUDI_KERNEL_PATH set INSIDE the in-container command, both LUT blobs
@@ -93,20 +99,21 @@ for f in "$OUT"/h1247_spmu2_*."$SUF".*; do
 done
 : > "$LOG"
 SCRATCH=/mnt/build_gaudi/kernels_h1247
-OBJ=gemv_q4_0_blk128shuf_gaudi2.o
+OBJ_XR=gemv_q4_0_blk128shuf_xr_gaudi2.o   # the descriptor spelling every non-xp arm launches
+OBJ_XP=gemv_q4_0_blk128shuf_xp_gaudi2.o   # the in-plane arm's own spelling
 
-# ---- the objects: the three copied dirs are pinned (refuse a moved file), the tree's is logged ----
-XP_PIN=c9a0816cfafd315b34d44ad854ecf14d        # kernels_h1247/xp    (h1247 item 1 record)
-STAGE4_PIN=612c1b2b378ce524ff711704cda3c595    # kernels_h126/stage4 (h1247 item 1 record)
-CONST_PIN=93427af497b650ff2488d3401288ecf0     # kernels_h126/const  (h1247 item 1 record)
-PREFIX_SEEN=d03435f3d763b9cd99bc0ca7d7fd349e   # ./kernels at dev 68a99fab73 (rebuilt per build: logged, warned only)
-check_obj() {  # <dir> <pin|-> <what> -> prints the object's md5; a pinned dir refuses a moved object
-    local d=$1 pin=$2 what=$3 m l
-    [ -f "$d/$OBJ" ] || { echo "h1247_spmu2: $what missing: $d/$OBJ" >&2; exit 1; }
+# ---- the objects: the copied dirs are pinned (refuse a moved file), the tree's is logged ----
+XP_PIN=c9a0816cfafd315b34d44ad854ecf14d        # kernels_h1247/xp gemv_q4_0_blk128shuf_xp_gaudi2.o (content pin; h1247 item 1 record)
+STAGE4_PIN=612c1b2b378ce524ff711704cda3c595    # kernels_h126/stage4 gemv_q4_0_blk128shuf_xr_gaudi2.o (renamed content; h1247 item 1 record)
+CONST_PIN=93427af497b650ff2488d3401288ecf0     # kernels_h126/const gemv_q4_0_blk128shuf_xr_gaudi2.o (renamed content; h1247 item 1 record)
+PREFIX_SEEN=80c91c4351f4b41665b9ed12fe899f7d   # ./kernels gemv_q4_0_blk128shuf_xr_gaudi2.o at 408fdf9aae (rebuilt per build: logged, warned only)
+check_obj() {  # <dir> <objname> <pin|-> <what> -> prints the object's md5; a pinned dir refuses a moved object
+    local d=$1 objname=$2 pin=$3 what=$4 m l
+    [ -f "$d/$objname" ] || { echo "h1247_spmu2: $what missing: $d/$objname" >&2; exit 1; }
     for l in tpc_func_lut.bin tpc_func_lut32.bin; do
         [ -f "$d/$l" ] || { echo "h1247_spmu2: $d/$l missing (the kernel loads its LUTs per file from GGML_GAUDI_KERNEL_PATH)" >&2; exit 1; }
     done
-    m="$(md5sum "$d/$OBJ" | awk '{print $1}')"
+    m="$(md5sum "$d/$objname" | awk '{print $1}')"
     if [ "$pin" != "-" ] && [ "$m" != "$pin" ]; then
         echo "h1247_spmu2: $what md5 $m != pinned $pin -- refuse (re-stage $d)" >&2
         exit 1
@@ -114,10 +121,10 @@ check_obj() {  # <dir> <pin|-> <what> -> prints the object's md5; a pinned dir r
     echo "$m"
 }
 # a refusal inside check_obj exits only the command substitution: propagate it
-XP_M="$(check_obj "$SCRATCH/xp" "$XP_PIN" "the xp object")" || exit 1
-STAGE4_M="$(check_obj kernels_h126/stage4 "$STAGE4_PIN" "the stage4 anchor object")" || exit 1
-CONST_M="$(check_obj kernels_h126/const "$CONST_PIN" "the const twin object")" || exit 1
-PREFIX_M="$(check_obj ./kernels "-" "the tree's shuf object (prefix)")" || exit 1
+XP_M="$(check_obj "$SCRATCH/xp" "$OBJ_XP" "$XP_PIN" "the xp object")" || exit 1
+STAGE4_M="$(check_obj kernels_h126/stage4 "$OBJ_XR" "$STAGE4_PIN" "the stage4 anchor object")" || exit 1
+CONST_M="$(check_obj kernels_h126/const "$OBJ_XR" "$CONST_PIN" "the const twin object")" || exit 1
+PREFIX_M="$(check_obj ./kernels "$OBJ_XR" "-" "the tree's xr object (prefix)")" || exit 1
 
 FAULT_RE='spills to VLM|tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no pass snapshot|exceeds LUT cache|\[SPMU FAIL\]|kernel ELF not found'
 FAULTS=0
@@ -129,33 +136,32 @@ declare -a P10 S10 X10 C10 X0 P1 C1 X1 S1
 echo "== h1247 item 2 -- SPMU sweep at the 10-TPC production point (K=17408, 10 items, p=10, STAGED plane xdip=1): prefix / stage4 / xp / const, with the 1-TPC item-1 arms first, rev=$REV tag=${TAG:-none} rounds=$ROUNDS ==" | tee -a "$LOG"
 echo "corrected 1-TPC reference (h1247 item 2 run 2, bced337dc4, prefixed name; K=14336 N=4096): p1_prefix 344.72 / p1_stage4 344.12 / p1_const 333.75 / p1_xp 343.93 us; h1226's 640.30 / 640.19 / 629.75 are INVALIDATED (bare-name body, rev 22998edb4d)" | tee -a "$LOG"
 echo "STAGE-rung reference at 10 TPCs k=17408 (h1230/h1233, synthetic planes; NOT a gate): shipped@P 129.1 / in-plane 90.0 / const 85.3 us" | tee -a "$LOG"
-echo "objects: xp=$XP_M (pinned) stage4=$STAGE4_M (pinned) const=$CONST_M (pinned) prefix(./kernels)=$PREFIX_M (recorded $PREFIX_SEEN at 68a99fab73$([ "$PREFIX_M" = "$PREFIX_SEEN" ] && echo "" || echo " -- MOVED, the tree was rebuilt: the 1-TPC anchor (a) decides"))" | tee -a "$LOG"
+echo "objects: xp=$XP_M (pinned) stage4=$STAGE4_M (pinned) const=$CONST_M (pinned) prefix(./kernels $OBJ_XR)=$PREFIX_M (recorded $PREFIX_SEEN at 408fdf9aae$([ "$PREFIX_M" = "$PREFIX_SEEN" ] && echo "" || echo " -- MOVED, the tree was rebuilt: gate (a) decides"))" | tee -a "$LOG"
 for d in ./kernels kernels_h126/stage4 "$SCRATCH/xp" kernels_h126/const; do
-    echo "  $d: $(ls "$d" | grep -E '^(gemv_q4_0_blk128shuf_gaudi2\.o|tpc_func_lut.*\.bin)$' | tr '\n' ' ')" | tee -a "$LOG"
+    echo "  $d: $(ls "$d" | grep -E '^gemv_q4_0_blk128shuf_(xp|xr)_gaudi2\.o$|^tpc_func_lut.*\.bin$' | tr '\n' ' ')" | tee -a "$LOG"
 done
 ./gaudi-bringup smoke > "$OUT/h1247_spmu2_smoke.$SUF.log" 2>&1
 grep -aqE 'card: HL2' "$OUT/h1247_spmu2_smoke.$SUF.log" || { echo "  !! smoke (no HL2 card)" | tee -a "$LOG"; exit 2; }
 echo "  smoke OK ($(grep -aoE 'card: HL[0-9]+' "$OUT/h1247_spmu2_smoke.$SUF.log" | head -1))" | tee -a "$LOG"
 
-# run <label> <kernel-path-dir> <k> <n> <parts> <mask> <xdip> <runs> <warm> <sweep|empty> <trace|empty>
+# run <label> <kernel-name> <kernel-path-dir> <k> <n> <parts> <mask> <xdip> <runs> <warm> <sweep|empty> <trace|empty>
 run() {
-    local label=$1 path=$2 k=$3 n=$4 parts=$5 mask=$6 xdip=$7 runs=$8 warm=$9 sweep=${10} trace=${11}
+    local label=$1 kname=$2 path=$3 k=$4 n=$5 parts=$6 mask=$7 xdip=$8 runs=$9 warm=${10} sweep=${11} trace=${12}
     local log="$OUT/h1247_spmu2_${label}.$SUF.log"
     local tsv="$OUT/h1247_spmu2_arm_${label}.$SUF.tsv"
+    local objname="${kname#ggml_}_gaudi2.o"
     local md5 luts rc spot card stim reg built distinct verify fault=""
-    md5=$(md5sum "$path/$OBJ" 2>/dev/null | awk '{print $1}')
+    md5=$(md5sum "$path/$objname" 2>/dev/null | awk '{print $1}')
     luts=$(md5sum "$path/tpc_func_lut.bin" "$path/tpc_func_lut32.bin" 2>/dev/null | awk '{printf "%s ", substr($1, 1, 8)}')
     # the kernel path and every knob are set HERE, inside the in-container command
-    # h1247 item 3-correction: this knob is TWO different lookups in the fixture.
-    # The raw-name override writes it verbatim into the descriptor (the launcher
-    # resolves it), but probe_body_by_kernel() (the PB_BLK128 test that gates
-    # GAUDI_Q4X_XDIP) matches the table's KERNEL column, which is the ggml_-
-    # prefixed name. The first run passed the bare form, so blk128 was false and
-    # every xdip=1 arm was refused ("needs the blk128 packed plane") -- 68 NOCARD
-    # faults and a VOID xp arm. The prefixed form satisfies both lookups.
+    # h1268: the prefixed fixed-body name is required twice -- the raw-name
+    # override writes it verbatim into the descriptor (the launcher resolves it),
+    # and the fixture's probe_body_for_fixture(PF_SPMU_Q4X, ...) resolves the
+    # PB_BLK128 gate through the PF_Q4X_VARIANT rows (xr / xp). A bare name
+    # resolves NOTHING (h1249 trap) and the xdip arms are refused.
     env GAUDI_Q4X_NOSCHECK=1 \
         GGML_GAUDI_KERNEL_PATH="$path" \
-        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_blk128shuf \
+        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL="$kname" \
         GAUDI_Q4X_K="$k" GAUDI_Q4X_N="$n" GAUDI_Q4X_PARTS="$parts" GAUDI_Q4X_MASK="$mask" GAUDI_Q4X_XDIP="$xdip" \
         GAUDI_SPMU_RUNS="$runs" GAUDI_SPMU_SWEEP="$sweep" GAUDI_SPMU_WARMUP="$warm" \
         GGML_GAUDI_Q8_TRACE="$trace" \
@@ -182,10 +188,11 @@ run() {
         WALL[$label]=""
         MEDS[$label]=""
     fi
-    # the verify line proves the arm it labels: "spot-check FAIL (8 bad of 8) parts=10 mask=0xf xdip=1"
-    verify=$(grep -aoE 'spot-check (PASS|FAIL) \([0-9]+ bad of [0-9]+\) parts=[0-9]+ mask=0x[0-9a-f]+ xdip=[01]' "$log" | head -1)
+    # the verify line proves the arm it labels, INCLUDING the body name:
+    # "[SPMU q4x ggml_gemv_q4_0_blk128shuf_xr] spot-check FAIL (8 bad of 8) parts=10 mask=0xf xdip=1"
+    verify=$(grep -aoE '\[SPMU q4x [^]]+\] spot-check (PASS|FAIL) \([0-9]+ bad of [0-9]+\) parts=[0-9]+ mask=0x[0-9a-f]+ xdip=[01]' "$log" | head -1)
     VER[$label]="${verify:-MISSING}"
-    spot=$(printf "%s" "$verify" | awk '{print $2}')
+    spot=$(printf "%s" "$verify" | awk '{print $5}')
     card=$(grep -aoE 'hlthunk launcher: card "[^"]*"' "$log" | head -1)
     stim=$(grep -aoE 'q4x stimulus: .*' "$log" | head -1)
     reg=$(grep -aoE '\[SPMU\] reg_idx .*' "$log" | head -1)
@@ -201,8 +208,8 @@ run() {
         [ "$(wc -l < "$tsv")" != 24 ] && { fault=ROWS; FAULTS=$((FAULTS + 1)); }
     fi
     case "$card" in *'card "HL2'*) ;; *) [ -n "$card" ] || { fault=NOCARD; FAULTS=$((FAULTS + 1)); } ;; esac
-    printf "%-10s obj=%s luts=[%s] spot=%-4s wall_us=%-8s batches=[%s] rows=%s geom=%s rc=%s %s\n" \
-        "$label" "${md5:-NA}" "$luts" "${spot:--}" "${WALL[$label]:--}" "${MEDS[$label]}" \
+    printf "%-10s obj=%s(%s) luts=[%s] spot=%-4s wall_us=%-8s batches=[%s] rows=%s geom=%s rc=%s %s\n" \
+        "$label" "${md5:-NA}" "$objname" "$luts" "${spot:--}" "${WALL[$label]:--}" "${MEDS[$label]}" \
         "$(wc -l < "$tsv")" "${GEOM[$label]}" "$rc" "$fault" | tee -a "$LOG"
     echo "           $card | $stim | $reg | verify: ${VER[$label]}" | tee -a "$LOG"
 }
@@ -228,41 +235,48 @@ evmed() {  # <base label> <field> <event> -> the median over the rounds r1..rN o
 
 # ---- geometry first: the launcher's own chunk count at 10 TPCs ----
 echo "-- geometry: GGML_GAUDI_Q8_TRACE=1, 2 launches (wall unused) --" | tee -a "$LOG"
-run geom10 ./kernels 17408 5120 10 0xF 1 2 1 "" 1
+run geom10 ggml_gemv_q4_0_blk128shuf_xr ./kernels 17408 5120 10 0xF 1 2 1 "" 1
 echo "(g) geom10 built [${GEOM[geom10]:-none}] -> the DISTINCT chunk count must be 10: $([ "${GEOMD[geom10]}" = "10 " ] && echo PASS || echo "NOT PROVEN (no trace line on this submit path, or a count that differs)")" | tee -a "$LOG"
 if [ "${GEOMD[geom10]}" != none ] && [ "${GEOMD[geom10]}" != "10 " ]; then
     echo "[h1247_spmu2] STOP: the launcher did not build 10 partitions -- the regime label would be false" | tee -a "$LOG"
     exit 5
 fi
 
-# ---- (a) the 1-TPC anchors: the corrected prefixed-name walls must reproduce in this build, else stop ----
-echo "-- 1 TPC (parts=1 mask=0x1, K=14336 N=4096): the item-1 arms --" | tee -a "$LOG"
-run p1_prefix ./kernels        14336 4096 1 0x1 0 100 3 24 ""
-run p1_stage4 kernels_h126/stage4 14336 4096 1 0x1 0 100 3 24 ""
-run p1_const  kernels_h126/const  14336 4096 1 0x1 0 100 3 24 ""
-run p1_xp     "$SCRATCH/xp"    14336 4096 1 0x1 1 100 3 24 ""
-echo "-- gate (a): the 1-TPC anchors within 2 % of the corrected prefixed-name walls 344.72 / 344.12 us --" | tee -a "$LOG"
+# ---- (a) the 1-TPC `_xr` self-consistency anchor + (a2) the substitution anchor ----
+echo "-- 1 TPC (parts=1 mask=0x1, K=14336 N=4096): the item-1 arms on the reader-only _xr body --" | tee -a "$LOG"
+run p1_prefix   ggml_gemv_q4_0_blk128shuf_xr ./kernels         14336 4096 1 0x1 0 100 3 24 ""
+run p1_prefix_b ggml_gemv_q4_0_blk128shuf_xr ./kernels         14336 4096 1 0x1 0 100 3 24 ""
+run p1_stage4   ggml_gemv_q4_0_blk128shuf_xr kernels_h126/stage4 14336 4096 1 0x1 0 100 3 24 ""
+run p1_const    ggml_gemv_q4_0_blk128shuf_xr kernels_h126/const  14336 4096 1 0x1 0 100 3 24 ""
+run p1_xp       ggml_gemv_q4_0_blk128shuf_xp "$SCRATCH/xp"    14336 4096 1 0x1 1 100 3 24 ""
+echo "-- gate (a): the _xr body reproduces its OWN 1-TPC wall (p1_prefix_b vs p1_prefix, <= 2 %) --" | tee -a "$LOG"
 # the verdict is matched with `case`: POSIX [ ] compares "*PASS" literally (h1247 r1)
-GA="$(within "${WALL[p1_prefix]}" 344.72 2)"; GB="$(within "${WALL[p1_stage4]}" 344.12 2)"
-GA_OK=0; GB_OK=0
+GA="$(within "${WALL[p1_prefix_b]}" "${WALL[p1_prefix]}" 2)"
+GA_OK=0
 case "$GA" in *PASS) GA_OK=1 ;; esac
-case "$GB" in *PASS) GB_OK=1 ;; esac
-echo "(a) p1_prefix ${WALL[p1_prefix]} us: $GA" | tee -a "$LOG"
-echo "(a) p1_stage4 ${WALL[p1_stage4]} us: $GB" | tee -a "$LOG"
-if [ "$GA_OK" != 1 ] || [ "$GB_OK" != 1 ]; then
-    echo "[h1247_spmu2] STOP: anchor gate (a) failed -- the substitution/descriptor did not take, or this build's default fixture path moved; no 10-TPC arm run" | tee -a "$LOG"
+echo "(a) p1_prefix ${WALL[p1_prefix]} us / p1_prefix_b ${WALL[p1_prefix_b]} us: $GA" | tee -a "$LOG"
+if [ "$GA_OK" != 1 ]; then
+    echo "[h1247_spmu2] STOP: anchor gate (a) failed -- this build did not reproduce its own _xr wall; no 10-TPC arm run" | tee -a "$LOG"
     exit 5
 fi
-echo "(b1) p1_xp (real scales) ${WALL[p1_xp]} us: $(awk -v v="${WALL[p1_xp]}" -v p="${WALL[p1_prefix]}" 'BEGIN { printf "%s", (v + 0 > 0 && p + 0 > 0 && v <= p) ? "PASS (<= the prefixed-name p1_prefix wall: the deferred gate (b) of item 1)" : "FAIL (> the p1_prefix wall, or no wall)" }'); verify: ${VER[p1_xp]}" | tee -a "$LOG"
+# (a2) h1226's substitution anchor: stage4 is the body's complete inner loop and
+# must read within 5 % of the real body (a substitution/descriptor failure).
+GA2="$(within "${WALL[p1_stage4]}" "${WALL[p1_prefix]}" 5)"
+echo "(a2) p1_stage4 ${WALL[p1_stage4]} us vs p1_prefix: $GA2 (the substitution anchor)" | tee -a "$LOG"
+case "$GA2" in *PASS) ;; *)
+    echo "[h1247_spmu2] STOP: anchor gate (a2) failed -- the substitution did not take; no 10-TPC arm run" | tee -a "$LOG"
+    exit 5 ;;
+esac
+echo "(b1) p1_xp (real scales) ${WALL[p1_xp]} us: $(awk -v v="${WALL[p1_xp]}" -v p="${WALL[p1_prefix]}" 'BEGIN { printf "%s", (v + 0 > 0 && p + 0 > 0 && v <= p) ? "PASS (<= the _xr p1_prefix wall: the deferred gate (b) of item 1)" : "FAIL (> the p1_prefix wall, or no wall)" }'); verify: ${VER[p1_xp]}" | tee -a "$LOG"
 
 # ---- the 10-TPC production regime, interleaved ----
 echo "-- 10 TPCs (parts=10 mask=0xF, K=17408 N=5120, xdip=1): the fingerprint arms, interleaved --" | tee -a "$LOG"
 for r in $(seq 1 "$ROUNDS"); do
-    run "prefix_r$r"    ./kernels              17408 5120 10 0xF 1 100 3 24 ""
-    run "stage4_r$r"    kernels_h126/stage4    17408 5120 10 0xF 1 100 3 24 ""
-    run "xp_r$r"        "$SCRATCH/xp"          17408 5120 10 0xF 1 100 3 24 ""
-    run "const_r$r"     kernels_h126/const     17408 5120 10 0xF 1 100 3 24 ""
-    run "prefix_x0_r$r" ./kernels              17408 5120 10 0xF 0 100 3 24 ""
+    run "prefix_r$r"    ggml_gemv_q4_0_blk128shuf_xr ./kernels              17408 5120 10 0xF 1 100 3 24 ""
+    run "stage4_r$r"    ggml_gemv_q4_0_blk128shuf_xr kernels_h126/stage4    17408 5120 10 0xF 1 100 3 24 ""
+    run "xp_r$r"        ggml_gemv_q4_0_blk128shuf_xp "$SCRATCH/xp"          17408 5120 10 0xF 1 100 3 24 ""
+    run "const_r$r"     ggml_gemv_q4_0_blk128shuf_xr kernels_h126/const     17408 5120 10 0xF 1 100 3 24 ""
+    run "prefix_x0_r$r" ggml_gemv_q4_0_blk128shuf_xr ./kernels              17408 5120 10 0xF 0 100 3 24 ""
 done
 P10=(); S10=(); X10=(); C10=(); X0=()
 XP_VERIFY_OK=1

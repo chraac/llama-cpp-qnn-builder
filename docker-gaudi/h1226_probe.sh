@@ -2,12 +2,14 @@
 # h1226 item 1 -- the SPMU event vocabulary on the blk128 stage ladder, zero build.
 #
 # SUPERSEDED by h1247_spmu2.sh (h1258). This driver passed the BARE
-# GAUDI_SPMU_Q4X_KERNEL name. probe_body_by_kernel() matches the table's KERNEL
-# column, which is ggml_-prefixed, so the bare form silently dispatched a
-# DIFFERENT body (h1247 item 2 run 1 vs run 2, rev bced337dc4). This driver's
-# 1-TPC walls 640.30 / 640.19 / 629.75 us are therefore INVALID (bare-name
-# body); the prefixed-name reference is 344.72 / 344.12 / 333.75 us
-# (p1_prefix / p1_stage4 / p1_const) and p1_xp 343.93 us. Kept for the record.
+# GAUDI_SPMU_Q4X_KERNEL name. The fixture matches the table's ggml_-prefixed
+# KERNEL column, so the bare form silently dispatched a DIFFERENT body (h1247
+# item 2 run 1 vs run 2, rev bced337dc4). This driver's 1-TPC walls 640.30 /
+# 640.19 / 629.75 us are therefore INVALID (bare-name body); the prefixed-name
+# reference 344.72 / 344.12 / 333.75 us is BODY-SPECIFIC to the retired plain
+# shuf object. h1268 retargets this driver to the reader-only `_xr` body (the
+# substitution objects in kernels_h126/* are renamed to that descriptor
+# spelling); its wall is a new datum, not 344 us. Kept for the record.
 #
 # The h108 differential join decoded 11 of 24 TPC-EML event ids into memory/stream
 # and compute families using stimuli with known static mixes (stream/gemv/q8/mx/fa)
@@ -24,17 +26,17 @@
 # so this fingerprints the body's own mix -- it does NOT see h1224's multi-TPC
 # contention curve. That limitation is part of the record.
 #
-# Validity anchors (pre-registered, amended after first contact; CORRECTED h1258):
-#   * the 8/8 blk128 spot FAIL was NOT a stale reference -- it was the
-#     misresolved body. This driver passed the BARE knob name, which the
-#     fixture's PB_BLK128 lookup does not match; with the ggml_-prefixed name
-#     the shipped and xp bodies PASS 0/8 (h1247 item 2 run 2, bced337dc4).
-#     The wrong-arithmetic stage arms below still run with
-#     GAUDI_Q4X_NOSCHECK=1 (a masking habit that is now understood; h1247
-#     correction 2). The substitution anchor is: shipped and
-#     stage 4 print the SAME spot values (they do) and read within ~5 % timing
-#     (stage 4 is the body's complete inner loop). If stage 4 diverges from
-#     shipped, the substitution/descriptor did not take: stop.
+# Validity anchors (pre-registered, amended after first contact; CORRECTED h1258,
+# RE-BASED h1268):
+#   * h1226's 640.30 / 640.19 / 629.75 us walls are INVALID (bare-name body).
+#     The 344.72 / 344.12 / 333.75 / 343.93 us prefixed-name walls are
+#     BODY-SPECIFIC to the retired plain `shuf` object. h1253 deleted that body,
+#     so this driver now runs the reader-only `_xr` body; its 1-TPC wall is a NEW
+#     datum, not 344 us. The 91.96 us SPMU arm (h1253 item 4(h)) is SHAPE-UNKNOWN
+#     and not comparable. The substitution anchor stays: stage4 (the body's
+#     complete inner loop) must read within ~5 % of the shipped `_xr` arm.
+#     If stage 4 diverges from the prefix, the substitution/descriptor did not
+#     take: stop.
 #   * stage 3/5/9/7/const are wrong-arithmetic BY DESIGN -> NOSCHECK too.
 set -u
 [ -d /mnt/build_gaudi ] || { echo "h1226: not in the device container" >&2; exit 1; }
@@ -62,7 +64,7 @@ run() {
     [ "$noscheck" = 1 ] && nosenv="GAUDI_Q4X_NOSCHECK=1"
     env $nosenv \
         GGML_GAUDI_KERNEL_PATH="$path" \
-        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_blk128shuf \
+        GAUDI_SPMU_STIM=q4x GAUDI_SPMU_Q4X_KERNEL=ggml_gemv_q4_0_blk128shuf_xr \
         GAUDI_Q4X_K=14336 GAUDI_Q4X_N=4096 \
         GAUDI_SPMU_RUNS=100 GAUDI_SPMU_SWEEP=24 GAUDI_SPMU_WARMUP=3 \
         ./gaudi-bringup spmu_probe > "$log" 2>&1
