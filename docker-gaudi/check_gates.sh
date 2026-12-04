@@ -32,6 +32,12 @@
 #                                      build_gaudi/kernels/*.spill.txt: every
 #                                      report within budget; a re-created stale
 #                                      report exits 1, no reports exits 2
+#   decode_guard.sh --selftest (h1270) the decode guard's six rows (6/6: 1B/27B
+#                                      PASS, census plant 3, text plant 1,
+#                                      missing row 2, MOCK 1), the one-character
+#                                      text plant repeated here, and -- when the
+#                                      flagless 1B/27B pair is in run_logs -- the
+#                                      real census + tg64 (mode equal) + text run
 #
 # The pin's own selftest plants a changed failure message and a claim without a
 # grant; either passing the gate is a failure of the gate.  The two instruments
@@ -996,6 +1002,71 @@ _decode_gate_selftest() {
     return 0
 }
 
+# ── h1270: the decode guard (census + tg64 + text, ONE exit code) ────────────
+#
+# The guard chains launch_census.py (no ORIGINAL blk128 body at n_tok==1),
+# ship_gate_eval.py's tg64 band and cli_text_diff.py, and returns one code
+# (0 PASS / 1 FAIL / 2 NOT MEASURED / 3 ORIGINAL body). This step always runs
+# its six-row selftest (6/6 pins the one-character text plant at exit 1, the
+# census plant at 3, a missing row at 2, MOCK at 1), repeats the text plant on
+# a temp copy HERE so a guard gone quiet cannot pass, and, when run_logs holds
+# the flagless 1B/27B pair, runs the real triple with --mode equal (the flip is
+# neutral on the 27B). A missing pair is NOT MEASURED, never a pass.
+_decode_guard() {
+    local g="$_builder/docker-gaudi/tools/decode_guard.sh"
+    local L="$_builder/run_logs/gaudi/device" rc=0 out prc=0 tmp
+    local T1="$L/h1250_flagless_1b_stderr.c16ecb4711.log"
+    local B1="$L/h1249_base_1b.430216faf6.log"
+    local C1="$L/h1250_flagless_bench1b.c16ecb4711.log"
+    local X1="$L/h1249_text_xp.6811c6316b.log"
+    local X2="$L/h1249_text_default.6811c6316b.log"
+    local T27="$L/h1250_flagless_27b_stderr.c16ecb4711.log"
+    local B27="$L/h1249_base_27b.430216faf6.log"
+    local C27="$L/h1250_bench_27B_all.fd17540b94.log"
+    local Y1="$L/h1237_i4_cli_def.ebcf9fa8d1.log"
+    local Y2="$L/h1237_i4_cli_xr.ebcf9fa8d1.log"
+    [ -f "$g" ] || { echo "  FAIL    decode_guard.sh not found: $g"; return 1; }
+
+    rc=0; out="$(bash "$g" --selftest --logs "$L" 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep -q 'selftest: PASS (6/6 rows'; then
+        printf '%s\n' "$out" | tail -8 | sed 's/^/    /'
+        echo "  FAIL    decode_guard selftest did not print 'selftest: PASS (6/6 rows' (exit $rc)"
+        return 1
+    fi
+
+    if [ -f "$T1" ] && [ -f "$B1" ] && [ -f "$C1" ] && [ -f "$X1" ] && [ -f "$X2" ]; then
+        tmp="$(mktemp -d "${TMPDIR:-/tmp}/decode_guard_plant.XXXXXX")" || { echo "  FAIL    mktemp failed"; return 2; }
+        cp "$X2" "$tmp/cli_plant.log"
+        sed -i 's/Paris\./Parsi./' "$tmp/cli_plant.log"
+        prc=0; bash "$g" --logs "$L" --trace "$T1" --bench "$B1,$C1" --cli "$X1,$tmp/cli_plant.log" >/dev/null 2>&1 || prc=$?
+        rm -rf "$tmp"
+        if [ "$prc" -ne 1 ]; then
+            echo "  FAIL    a one-character text plant did not exit 1 (exit $prc) -- the guard is vacuous"
+            return 1
+        fi
+    else
+        echo "  NOTE    no flagless 1B fixture pair: the text plant and the real run are NOT MEASURED"
+        return 0
+    fi
+
+    if [ -f "$T27" ] && [ -f "$B27" ] && [ -f "$C27" ] && [ -f "$Y1" ] && [ -f "$Y2" ]; then
+        rc=0
+        out="$(bash "$g" --logs "$L" --mode equal \
+            --trace "$T27" --trace "$T1" \
+            --bench "$B27,$C27" --bench "$B1,$C1" \
+            --cli "$Y1,$Y2" --cli "$X1,$X2" 2>&1)" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | tail -8 | sed 's/^/    /'
+            echo "  FAIL    decode_guard on the flagless 1B/27B pair exited $rc"
+            return "$rc"
+        fi
+        echo "  OK      decode_guard: selftest 6/6, one-character text plant exits 1, 1B/27B flagless pair PASS"
+    else
+        echo "  OK      decode_guard: selftest 6/6, one-character text plant exits 1 (27B pair absent: NOT MEASURED)"
+    fi
+    return 0
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -1110,6 +1181,11 @@ if [ "$_grc" -eq 0 ]; then
     echo "== gate: decode gate self-test (planted drift + flat ladder + missing log) =="
     _decode_gate_selftest || _grc=$?
 fi
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: decode guard (census + tg64 + text, one exit code; h1270) =="
+_grc=0
+_decode_guard || _grc=$?
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
 if [ "$_status" -ne 0 ]; then

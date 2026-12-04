@@ -14,6 +14,19 @@
 #
 # The 24 arm sets the knob; the default arm removes it (env -u) so the
 # launcher's graph-size policy runs (16 for the 27B decode graphs).
+#
+# Verdict (after the logs are fetched into run_logs/gaudi/device/; this driver
+# only records, the gate decides -- h1270 replaced the hand-rolled comparison
+# the h1238 record did offline):
+#   D=run_logs/gaudi/device
+#   bash docker-gaudi/ship_gate.sh --logs "$D" --prefix h1238_ab --baseline def \
+#        --candidate p24 --rev <rev>
+#   A and B are the two orders (A: def -> p24, B: p24 -> def); C ran BOTH cli
+#   arms, so the default cli prefix pair h1238_ab_cli_{def,p24}.<rev>.log is the
+#   text dimension. There is no battery part, so the gate reports battery
+#   NOT MEASURED -- a note on NO-SHIP / EQUAL, a FAIL on a SHIP claim.
+#   Recorded: NO-SHIP at c7fe10a43c (tg64 -2.00 / -1.89 %, pp512 order 2
+#   -1.23 % below the guard, battery not taken, text identical).
 set -u
 [ -d /mnt/build_gaudi ] || { echo "h1238ab: not in the device container" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1

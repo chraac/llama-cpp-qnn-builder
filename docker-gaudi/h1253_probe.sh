@@ -22,14 +22,22 @@
 #   knobs    (f) the removed values refuse (rc!=0, ERROR naming h1253) and the
 #            accepted Q4_KERNEL spellings give xp 121 on the 1B.  (8 x 1B)
 #   battery  (c) full test-backend-ops test -b GAUDI0.             (0 model loads)
+#   guard    (i) decode_guard.sh over the census / bench / text logs above:
+#            census (no ORIGINAL blk128 body at n_tok==1), tg64 band (mode
+#            equal), text identical -- ONE exit code, which is this driver's.
+#            Needs census + bench to have run (their logs are in $OUT) and the
+#            stored flagless references (h1250/h1249/h1237 logs) on the card.
+#                                                                    (0 model loads)
 #
 # The 27B goes LAST within a part (it is the load that can wedge a 14 GB host).
-# Census tooling is copied into build_gaudi/h1253_tools/ by the caller.
+# Census + guard tooling is copied into build_gaudi/h1253_tools/ by the caller:
+# launch_census.py, cli_text_diff.py and decode_guard.sh (the guard expects the
+# two python tools beside itself).
 set -u
 
 WANT_REV="${1:-}"; PART="${2:-}"
-[ -n "$WANT_REV" ] || { echo "usage: $0 <rev> mdfree|census|bench|knobs|battery" >&2; exit 1; }
-case "$PART" in mdfree|census|bench|knobs|battery) ;; *) echo "bad part '$PART'" >&2; exit 2 ;; esac
+[ -n "$WANT_REV" ] || { echo "usage: $0 <rev> mdfree|census|bench|knobs|battery|guard" >&2; exit 1; }
+case "$PART" in mdfree|census|bench|knobs|battery|guard) ;; *) echo "bad part '$PART'" >&2; exit 2 ;; esac
 
 [ -d /mnt/build_gaudi ] || { echo "h1253_probe: not in the device container" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1
@@ -194,6 +202,10 @@ census27b() {
     census "$se"; note "  27B census rc=$?"
     note "== (e) 27B greedy text (from the traced stdout; cli_text_diff strips chatter)"
     python3 -I h1253_tools/cli_text_diff.py "$so" "$so" --show 2>&1 | head -3 | tee -a "$LOG"
+    # ONE log carrying both the stderr attestation and the generated text: the
+    # guard's text dimension rejects a log without the card attestation, and the
+    # traced run splits stdout/stderr (h1270).
+    cat "$se" "$so" > "$OUT/h1253_c27b_text.$REV.log"
 }
 
 # ----------------------------------------------------------------- bench -----
@@ -262,6 +274,34 @@ battery() {
     else note "  !! battery NOT green"; grep -aA12 'Failing tests:' "$log" | head -14 | sed 's/^/   /' | tee -a "$LOG"; exit 1; fi
 }
 
+# ------------------------------------------------------------------ guard ----
+# The stored flagless references the guard compares the proof arms against (the
+# card's /mnt/run_logs carries the earlier rounds' logs). A missing one is
+# named and the guard reports NOT MEASURED -- never a pass (h1262 trap).
+ref_log() { ls -1 "$OUT"/$1 2>/dev/null | head -1; }
+
+guard_proof() {
+    local g="$PWD/h1253_tools/decode_guard.sh" rc b1b b27 t1r t27r
+    [ -f "$g" ] || { note "  !! h1253_tools/decode_guard.sh not found -- guard NOT MEASURED (copy it with the census tooling)"; exit 2; }
+    b1b="$(ref_log 'h1250_flagless_bench1b.*.log')"
+    b27="$(ref_log 'h1249_base_27b.*.log')"
+    t1r="$(ref_log 'h1249_text_default.*.log')"
+    t27r="$(ref_log 'h1237_i4_cli_def.*.log')"
+    note "== (i) decode_guard: census + tg64 (mode equal) + text, ONE exit code $(stamp)"
+    note "  refs: 1B bench=${b1b:-MISSING} 27B bench=${b27:-MISSING} 1B text=${t1r:-MISSING} 27B text=${t27r:-MISSING}"
+    bash "$g" --logs "$OUT" --mode equal \
+        --trace "h1253_c1b_stderr.$REV.log" \
+        --trace "h1253_c27b_stderr.$REV.log" \
+        --bench "${b1b:-MISSING_1b_bench.log},h1253_bench_1b.$REV.log" \
+        --bench "${b27:-MISSING_27b_bench.log},h1253_bench_27b.$REV.log" \
+        --cli "${t1r:-MISSING_1b_text.log},h1253_text1b.$REV.log" \
+        --cli "${t27r:-MISSING_27b_text.log},h1253_c27b_text.$REV.log" \
+        2>&1 | tee -a "$LOG"
+    rc=${PIPESTATUS[0]}
+    note "  guard rc=$rc (0 PASS / 1 FAIL / 2 NOT MEASURED / 3 ORIGINAL body launched)"
+    exit "$rc"
+}
+
 lut_gate
 knob_view
 case "$PART" in
@@ -270,5 +310,6 @@ case "$PART" in
     bench)   bench 1b "$M1"; bench 27b "$M27" ;;
     knobs)   knobs ;;
     battery) battery ;;
+    guard)   guard_proof ;;
 esac
 note "[h1253_probe $PART] done"
