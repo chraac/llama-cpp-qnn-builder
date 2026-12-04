@@ -86,8 +86,12 @@ fi
 echo "h1222-s1 rev=$REV out=$OUT mode=$MODE qid=${H1222_S1_QID:-4} $SELECTOR"
 
 command -v gcc >/dev/null 2>&1 || { echo "h1222-s1: no gcc in this container -- cannot build the shim" >&2; exit 2; }
-gcc -O2 -Wall -shared -fPIC -o libh1222s1.so h1222_s1_preload.c || { echo "h1222-s1: shim build failed" >&2; exit 2; }
-ls -l libh1222s1.so
+[ -f h1222_s1_preload.c ] || { echo "h1222-s1: h1222_s1_preload.c not in $PWD -- copy it into build_gaudi/ first (run_device.sh ships build_gaudi/ only)" >&2; exit 2; }
+# the run service mounts /mnt/build_gaudi read-exec (:rx), so the .so goes to a writable dir
+BUILD_DIR="${H1222_S1_BUILD_DIR:-/tmp/h1222s1}"
+mkdir -p "$BUILD_DIR" || { echo "h1222-s1: cannot create build dir $BUILD_DIR" >&2; exit 2; }
+gcc -O2 -Wall -shared -fPIC -o "$BUILD_DIR/libh1222s1.so" h1222_s1_preload.c || { echo "h1222-s1: shim build failed" >&2; exit 2; }
+ls -l "$BUILD_DIR/libh1222s1.so"
 
 echo "--- gaudi-bringup h696_mixed cell=mme with the S1 shim preloaded ---"
 RUN_ENV=(GAUDI_H696_CELL=mme
@@ -100,7 +104,7 @@ RUN_ENV=(GAUDI_H696_CELL=mme
 if [ "$AFTER_SET" -eq 1 ]; then
     RUN_ENV+=(H1222_S1_AFTER="$H1222_S1_AFTER")
 fi
-RUN_ENV+=(LD_PRELOAD="$PWD/libh1222s1.so")
+RUN_ENV+=(LD_PRELOAD="$BUILD_DIR/libh1222s1.so")
 env "${RUN_ENV[@]}" ./gaudi-bringup h696_mixed >"$LOG" 2>&1
 RC=$?
 echo "  rc=$RC log=$LOG"
