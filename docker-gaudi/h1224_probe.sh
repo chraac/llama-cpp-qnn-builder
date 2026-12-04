@@ -1,6 +1,10 @@
 #!/bin/bash
 # h1224 item 1 -- stride vs items-per-chunk for the blk128 epilogue, zero build.
 #
+# SUPERSEDED by h1265 (2026-12-04): the stage-probe staged ELFs (stage3_blk128,
+# GAUDI_STAGE=3 with an empty body) were retired; the rung now REFUSES an empty
+# body. Kept for the round's log only.
+#
 # Settles h1220's verification question: the gate/up class (~3 items/chunk) reads
 # a HIGHER epilogue share (54 %) than the one-item-per-TPC production class
 # (47 %) -- is it the w_d scale stream's STRIDE (w_d rows are w_pad*2 apart:

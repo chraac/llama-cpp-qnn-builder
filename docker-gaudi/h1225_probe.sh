@@ -1,6 +1,10 @@
 #!/bin/bash
 # h1225 item 0 -- the same-stream twin of the shipped blk128 decode body.
 #
+# SUPERSEDED by h1265 (2026-12-04): the stage-probe staged ELFs (stage3_blk128,
+# GAUDI_STAGE=3 with an empty body) were retired; the rung now REFUSES an empty
+# body. Kept for the round's log only.
+#
 # QUESTION: the four per-block f16 scale loads (256 B each, w_d) cost the
 # epilogue ~70-80 ns/block at 10 TPCs (h1220/h1224). If those SAME loads, at the
 # SAME issue points, read instead from the weight plane (w_q) inside the block's

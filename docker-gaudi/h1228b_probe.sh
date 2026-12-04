@@ -1,5 +1,9 @@
 #!/bin/bash
 # h1228b -- the half body WITH the block-ahead scale prefetch (33 VRF/0 VLM) at 12/24 TPCs.
+#
+# SUPERSEDED by h1265 (2026-12-04): gemv_q4_0_blk128half and the stage-probe
+# GAUDI_STAGE_BODY=half arm were retired; the rung now REFUSES "half". Kept for
+# the round's log only.
 # Same plane comparisons: shuf@12 vs half@24 vs half+pf@24. Bitwise check on the side.
 set -u
 [ -d /mnt/build_gaudi ] || { echo "h1228b: not in the device container" >&2; exit 1; }

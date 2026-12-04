@@ -981,8 +981,10 @@ services:
       GAUDI_STAGE_RUNS: ${GAUDI_STAGE_RUNS:-}
       GAUDI_STAGE_WARMUP: ${GAUDI_STAGE_WARMUP:-}
       GAUDI_STAGE_DEBUG: ${GAUDI_STAGE_DEBUG:-}
-      # h1064: select the launched body (empty/stage = the staged probe ELFs;
-      # shuf = the shipped gemv_q4_0_blk128shuf; half = gemv_q4_0_blk128half).
+      # h1064/h1265: select the launched body. h1265 retired the staged probe
+      # ELFs and the half body -- only shuf (the shipped reader-only body), bias
+      # (the fused GEMV+ADD body) and xdrow (the h1237 witness) are accepted; the
+      # rung REFUSES empty/stage/half.
       GAUDI_STAGE_BODY: ${GAUDI_STAGE_BODY:-}
       # h1064: where to dump the f32 output for the off-line bitwise diff.
       GAUDI_STAGE_DUMPFILE: ${GAUDI_STAGE_DUMPFILE:-}

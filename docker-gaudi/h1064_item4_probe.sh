@@ -2,6 +2,10 @@
 # h1064 item 4 -- wire the HALF-item Q4_0 GEMV body (gemv_q4_0_blk128half) into
 # the production dispatch behind GGML_GAUDI_Q4_HALF, then price it.
 #
+# SUPERSEDED by h1265 (2026-12-04): gemv_q4_0_blk128half and the stage-probe
+# GAUDI_STAGE_BODY=half arm were retired; the rung now REFUSES "half". Kept for
+# the round's log only.
+#
 # The knob (empty/unset = OFF, any non-empty value = ON -- env_on) swaps the
 # shipped 512-row-item blk128 decode body for the 256-row-item body and the item
 # count w_pad/512 -> w_pad/256. Every other field -- the blk128 plane, the

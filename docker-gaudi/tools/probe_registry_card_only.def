@@ -292,7 +292,6 @@ KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; n
 KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128bias | test | h1253: the old fused body is DEMOTED to a SIMULATOR-ONLY bitwise reference (four sim tests compare against it); no dispatch name reaches it on the device; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
-KERNEL gemv_q4_0_blk128half | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
@@ -391,16 +390,8 @@ KERNEL shuf_probe | optin | env-gated A/B variant; kernel bite: kernels/tests/sh
 KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/tests/shuffle_transpose_f32_test.cpp
 KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
 KERNEL ssm_conv_f32 | optin | h1180: SSM_CONV body behind the CLAIM_EXTRA family with its own GGML_GAUDI_CLAIM_SSM_CONV sub-switch; bite: gaudi-bringup ssm_conv_probe + test-backend-ops -o SSM_CONV
-KERNEL stage0_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage10_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage1_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage2_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage3_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage4_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage5_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage6_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage7_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL stage9_blk128 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+# h1265: the staged blk128 probe ELFs (stage0..7/9/10_blk128) and the half body
+# were retired with their sources; their KERNEL rows were removed with them.
 KERNEL xdrow_blk128 | optin | h1237 item 1: the lane-order witness ELF for the form-A 256-B f32 tensor read, loaded by name from the stage_probe rung (GAUDI_STAGE_BODY=xdrow); card-only, no sim test by design
 KERNEL swiglu_f32 | shipped | dispatch default; kernel bite: kernels/tests/swiglu_f32_test.cpp
 KERNEL unary_sigmoid | shipped | dispatch default; kernel bite: kernels/tests/unary_f32_test.cpp
