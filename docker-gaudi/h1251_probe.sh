@@ -3,6 +3,11 @@
 # AUTHORING: this file builds nothing and runs nothing on its own; it is moved
 # into a build tree and run INSIDE the device container by the card worker.
 #
+# SUPERSEDED arms by h1253 (2026-12-04): A1 (GGML_GAUDI_Q4_XD_IN_PLANE=0, the
+# retired plain body) and A2 (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0, the retired old
+# fused-body knob) both REFUSE now (D3: ERROR naming h1253, non-zero exit at the
+# first decode dispatch). Run those two only against a pre-h1253 build.
+#
 # Two subcommands, one tree per invocation (the caller batches arms across
 # container invocations -- the 14 GB host allows <= 2 x 27B loads per call and
 # each arm is its OWN process, never two at once):

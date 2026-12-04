@@ -390,13 +390,20 @@ done
 if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggml/src/ggml-gaudi/kernels ]; then
     _kernels_dir="./ggml/src/ggml-gaudi/kernels"
     mkdir -p "$OUTPUT_DIR/kernels" "$OUTPUT_DIR/logs"
-    rsync -avcL "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
-    rsync -avcL "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    # h1253: the demoted FUSED body gemv_q4_0_blk128bias is still compiled for
+    # the SIMULATOR (four sim tests use it as their bitwise oracle) but it is
+    # NOT a device body any more -- the three retired names
+    # gemv_q4_0_blk128shuf / _blk128shuf_rot / _blk128bias must not load on the
+    # device. The blanket *_gaudi2.o below would stage it; exclude it (and its
+    # per-kernel companions) so a clean kernel tree truly lacks all three.
+    rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.o' \
+        "${_kernels_dir}"/*_gaudi2.o "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.tpcasm' "${_kernels_dir}"/*.tpcasm "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     # h39: the captured tpc-clang output. The LUT-cache overflow warning is the
     # only signal for that failure class, and the card probe reads it from here.
-    rsync -avcL "${_kernels_dir}"/*.compile.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.compile.txt' "${_kernels_dir}"/*.compile.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     # h90: tpc-clang's own register/spill report, one per kernel object
-    rsync -avcL "${_kernels_dir}"/*.spill.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.spill.txt' "${_kernels_dir}"/*.spill.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     if ls "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
         rsync -avL "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
     fi

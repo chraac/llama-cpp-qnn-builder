@@ -3,6 +3,12 @@
 #   bench <arm>   llama-bench tg128 with GGML_GAUDI_Q4_ROT empty (=OFF) or =1.
 # The body is a decode GEMV, so the stream_probe (which launches stream_load)
 # cannot test it -- the price must come from the model.
+#
+# SUPERSEDED by h1253 (2026-12-04): the rotated-load body
+# ggml_gemv_q4_0_blk128shuf_rot was RETIRED, and GGML_GAUDI_Q4_ROT now REFUSES
+# any NON-EMPTY value (D3: one ERROR naming h1253, then a non-zero exit at the
+# first decode dispatch). Run only against a pre-h1253 build; the h1013 gate
+# logs are the record.
 set -u
 [ -d /mnt/build_gaudi ] || { echo "h1013: not in the device container" >&2; exit 1; }
 cd /mnt/build_gaudi || exit 1

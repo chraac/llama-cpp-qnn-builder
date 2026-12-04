@@ -69,17 +69,23 @@ services:
       # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
       # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
       GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
-      # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
-      # load order (rb + k) % 4). Empty = OFF.
+      # h1013: the rotated-chunk blk128 body. REMOVED at h1253: the row STAYS
+      # (empty = compose's unset) only so a `--env` arm can reach the container;
+      # any NON-EMPTY value is REFUSED loudly (D3: one ERROR naming h1253, then
+      # a non-zero exit at the first decode dispatch). The rotated ELF is gone.
       GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
-      # h1234: decode-only x_d-in-plane body, DEFAULT ON. The literal "0" is the
-      # off arm (the pre-h1234 blk128 body and plane); empty/unset = ON. Prefill
-      # never reaches it.
+      # h1234/h1253: decode-only x_d-in-plane body, default ON (the _xp pair).
+      # Two-state since h1253: empty/unset = _xp; "xr" = the reader-only body.
+      # The old off arm "0" (the pre-h1234 plain body) was REMOVED and now
+      # REFUSES loudly (D3: ERROR naming h1253, non-zero exit). Prefill never
+      # reaches it.
       GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
-      # h1239 item 3/4: the FUSED residual body's reader-only x_d form, DEFAULT ON.
-      # The literal "0" opts out (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 restores the
-      # shipped per-block scalar load); the EMPTY value an unset host variable
-      # arrives as is ON. Decode only (n_tok == 1), the blk128 residual family only.
+      # h1239 item 3/4: the FUSED residual body's reader-only x_d form. RETIRED
+      # at h1253 with the old fused body; the SHIPPED residual body is now
+      # `_blk128bias_xr` behind the widened h1250 gate (no knob). The row STAYS
+      # (empty = compose's unset) only so a `--env` arm reaches the container;
+      # any NON-EMPTY value is REFUSED loudly (D3: ERROR naming h1253, exit
+      # non-zero at the first decode dispatch).
       GGML_GAUDI_Q4_XD_IN_PLANE_BIAS: ${GGML_GAUDI_Q4_XD_IN_PLANE_BIAS:-}
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.
@@ -435,7 +441,11 @@ services:
       # blk128-plane name (blk128shuf / _xp / _xr, bare or ggml_-prefixed)
       # keeps the blk128 decode dispatch and Q4_XD_IN_PLANE picks the body;
       # only empty / any other name opts out to the natural-plane gemv_q4_0_zp.
-      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
+      # h1253: the default is the neutral token `blk128` (the bodies
+      # gemv_q4_0_blk128shuf / _rot / blk128bias were RETIRED). The bare/ggml_-
+      # prefixed legacy spellings still select the gate; only the token is
+      # neutral so a default run no longer names a retired ELF.
+      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-blk128}
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
       GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
@@ -619,17 +629,23 @@ services:
       # h1014: the GDN l2-norm SCALE claim (the h966 96x8KiB d2h bucket's arm).
       # Empty = OFF (env_on: any non-empty, incl. "0", is ON).
       GGML_GAUDI_CLAIM_SCALE: ${GGML_GAUDI_CLAIM_SCALE:-}
-      # h1013: the rotated-chunk blk128 body (second ELF, same arithmetic,
-      # load order (rb + k) % 4). Empty = OFF.
+      # h1013: the rotated-chunk blk128 body. REMOVED at h1253: the row STAYS
+      # (empty = compose's unset) only so a `--env` arm can reach the container;
+      # any NON-EMPTY value is REFUSED loudly (D3: one ERROR naming h1253, then
+      # a non-zero exit at the first decode dispatch). The rotated ELF is gone.
       GGML_GAUDI_Q4_ROT: ${GGML_GAUDI_Q4_ROT:-}
-      # h1234: decode-only x_d-in-plane body, DEFAULT ON. The literal "0" is the
-      # off arm (the pre-h1234 blk128 body and plane); empty/unset = ON. Prefill
-      # never reaches it.
+      # h1234/h1253: decode-only x_d-in-plane body, default ON (the _xp pair).
+      # Two-state since h1253: empty/unset = _xp; "xr" = the reader-only body.
+      # The old off arm "0" (the pre-h1234 plain body) was REMOVED and now
+      # REFUSES loudly (D3: ERROR naming h1253, non-zero exit). Prefill never
+      # reaches it.
       GGML_GAUDI_Q4_XD_IN_PLANE: ${GGML_GAUDI_Q4_XD_IN_PLANE:-}
-      # h1239 item 3/4: the FUSED residual body's reader-only x_d form, DEFAULT ON.
-      # The literal "0" opts out (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0 restores the
-      # shipped per-block scalar load); the EMPTY value an unset host variable
-      # arrives as is ON. Decode only (n_tok == 1), the blk128 residual family only.
+      # h1239 item 3/4: the FUSED residual body's reader-only x_d form. RETIRED
+      # at h1253 with the old fused body; the SHIPPED residual body is now
+      # `_blk128bias_xr` behind the widened h1250 gate (no knob). The row STAYS
+      # (empty = compose's unset) only so a `--env` arm reaches the container;
+      # any NON-EMPTY value is REFUSED loudly (D3: ERROR naming h1253, exit
+      # non-zero at the first decode dispatch).
       GGML_GAUDI_Q4_XD_IN_PLANE_BIAS: ${GGML_GAUDI_Q4_XD_IN_PLANE_BIAS:-}
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.
@@ -1003,7 +1019,9 @@ services:
       # name (blk128shuf / _xp / _xr, either spelling) keeps the blk128 decode
       # dispatch and Q4_XD_IN_PLANE picks the body; empty or any other name
       # (e.g. ggml_gemv_q4_0_zp, the natural-plane body) opts out. A/B only.
-      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-ggml_gemv_q4_0_blk128shuf}
+      # h1253: default is the neutral token `blk128`; the plain/rot/fused
+      # bodies were RETIRED (the legacy spellings still select the gate).
+      GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-blk128}
       # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of

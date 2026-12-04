@@ -1,6 +1,12 @@
 #!/bin/bash
 # h1241 -- the tip's 27B decode token attributed per family (plan h1241).
 #
+# SUPERSEDED by h1253 (2026-12-04): arms tx0 / c / d select the RETIRED plain
+# body (GGML_GAUDI_Q4_XD_IN_PLANE=0) and the old fused-body knob
+# (GGML_GAUDI_Q4_XD_IN_PLANE_BIAS=0). Both now REFUSE (D3: ERROR naming h1253,
+# non-zero exit at the first decode dispatch). The remaining arms still run;
+# run tx0/c/d only against a pre-h1253 build. The h1241 logs are the record.
+#
 # Runs INSIDE the device container (cwd /mnt/build_gaudi) from the PROFILING tree
 # (build_gaudi_prof: -DGGML_GAUDI_PROFILING=on).  A release binary carries no
 # profiler (0 GGML_GAUDI_PERF_LOGGER strings in libggml-gaudi.so) and this script
