@@ -17,6 +17,11 @@
 #   S2  the today cells (the wide/today ratio needs them), 3 pairs each:
 #       gate/up 12x3, Qcur_full 12x2, qkv 10x2, the 1-TPC cell, the production
 #       point.
+#
+#   Cell tags are log-file names and are kept as they are: `qkv_*` is a MISNOMER for the 27B's
+#   delta in_proj class (K=5120, N=10240; the class map is docker-gaudi/tools/h1251_token_account.py
+#   :62-73), and `prod`/`tpc1` are the ffn_out fused geometry (K=17408, N=5120). `gateup_*` and
+#   `qcur_*` are correctly named. Comment-only, added after the run of 2026-12-04; nothing changed.
 #   G   geometry proof: every cell under Q8_TRACE, `built N chunk(s)`.
 #   D   dump identity + the negative control, 4 cells x {xr, xp, xp0}: xp0 is the
 #       in-plane object on an UNSTUFFED plane -- it must DIFFER from xr's dump
