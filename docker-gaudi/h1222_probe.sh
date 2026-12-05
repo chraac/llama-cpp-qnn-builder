@@ -148,7 +148,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -221,8 +221,9 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # 2 = cq_cfg0[4]); falsifier: if the TPC CS still stays BUSY with
         # cp_ext_switch read back as 0, cp_ext_switch=1 alone is not the gate.
         t1_pend_f1)    cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; force=1 ;;
+        t1_pend_f8)    cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; force=8 ;;
         t1_pend_f7)    cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; force=7 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>" >&2; return 2 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
@@ -350,6 +351,7 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         t24_rep2_d7) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=7 -- the all-reshapes form at 24 engines (SOB should advance by 12)" ;;
         t1_pend) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1 -- ladder9's barrier-less single launch, then ONE legacy hlthunk TPC CS on qid 20 left pending under scal_init: does the CS stay BUSY, does the descriptor SOB move (work ran), and what are cp_ext_switch / arc_cq_cfg0 / cq_cfg0[4] / TPC STATUS at that moment?" ;;
         t1_pend_f1) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=1 -- t1_pend plus ONE legacy register-write CB on qid 20 forcing cp_ext_switch to 0 BEFORE the legacy TPC CS: does the CS still stay BUSY (read the [H1222] FORCE verdict line)?" ;;
+        t1_pend_f8) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=8 -- t1_pend plus ONE legacy register-write CB on qid 20 writing scal's OWN resetQMANs values (cp_ext_switch=0 twice, arc_cq_cfg0=1, cq_cfg0[4]=1) BEFORE the legacy TPC CS: does the register-write submission itself complete (force_cs=), and does the TPC CS complete? (read the [H1222] FORCE verdict line)" ;;
         t1_pend_f7) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=7 -- t1_pend plus ONE legacy register-write CB on qid 20 forcing cp_ext_switch, arc_cq_cfg0 and cq_cfg0[4] all to 0 BEFORE the legacy TPC CS (read the [H1222] FORCE verdict line)" ;;
     esac
 }
@@ -695,7 +697,7 @@ ladder13() {
 }
 
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
@@ -712,7 +714,7 @@ case "$LADDER" in
     ladder11) ladder11 ;;
     ladder12) ladder12 ;;
     ladder13) ladder13 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>" >&2; exit 2 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
