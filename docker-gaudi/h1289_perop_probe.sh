@@ -1,7 +1,7 @@
 #!/bin/bash
 # h1289 -- per-MUL_MAT-signature device and host microseconds per op on the 27B
 # decode path, at the default fan-out and at 24 partitions (profiling build;
-# plan plans/h1289-perop-mulmat-signature-handover.md).  ZERO build, ZERO sync.
+# run as a Task-mode campaign, no hN plan file).  ZERO build, ZERO sync.
 # AUTHORING: this file builds nothing and runs nothing on its own; it is moved
 # into the card's profiling tree (~/gaudi-device/build_gaudi_prof) and run
 # INSIDE the device container (that tree is mounted read-only at
