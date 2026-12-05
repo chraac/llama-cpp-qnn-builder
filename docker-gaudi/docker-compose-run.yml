@@ -347,6 +347,7 @@ services:
       GGML_GAUDI_BATCH_TARGET: ${GGML_GAUDI_BATCH_TARGET:-}
       GGML_GAUDI_BATCH_TIMEOUT_US: ${GGML_GAUDI_BATCH_TIMEOUT_US:-}
       GGML_GAUDI_BATCH_WAIT: ${GGML_GAUDI_BATCH_WAIT:-}
+      GGML_GAUDI_MAILBOX_HOST: ${GGML_GAUDI_MAILBOX_HOST:-}
       GGML_GAUDI_BATCH_WAR: ${GGML_GAUDI_BATCH_WAR:-}
       GGML_GAUDI_CS_TIMEOUT_US: ${GGML_GAUDI_CS_TIMEOUT_US:-}
       # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
@@ -917,6 +918,9 @@ services:
       # wait the pass on the published words (=words) instead of the CS: the
       # words are the only completion a scal_init pass witnesses (h667)
       GGML_GAUDI_BATCH_WAIT: ${GGML_GAUDI_BATCH_WAIT:-}
+      # h1297: with =words, poll one host-page dword with a plain CPU load
+      # instead of a D2H copy CS per poll (the closer writes it; default off)
+      GGML_GAUDI_MAILBOX_HOST: ${GGML_GAUDI_MAILBOX_HOST:-}
       # launch/pass image slot granule (default 64 B); the image crosses PCIe
       GGML_GAUDI_IMG_SLOT: ${GGML_GAUDI_IMG_SLOT:-}
       # S13-B: durable, content-addressed CB arena (default on); =0 restores
