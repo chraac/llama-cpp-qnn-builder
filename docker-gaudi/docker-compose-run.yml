@@ -54,6 +54,8 @@ services:
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
+      # h1294: let the prepared pass coexist with BATCH_WAIT=words; off unless set
+      GGML_GAUDI_PASS_CACHE_WORDS: ${GGML_GAUDI_PASS_CACHE_WORDS:-}
       # h1191: bisect knobs for the host-KV L10 fault (default on; "0" = off)
       GGML_GAUDI_PASS_CACHE_MULTI: ${GGML_GAUDI_PASS_CACHE_MULTI:-}
       GGML_GAUDI_PASS_CACHE_FILL: ${GGML_GAUDI_PASS_CACHE_FILL:-}
@@ -113,6 +115,8 @@ services:
       GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
       GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
       GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
+      GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}
       GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
@@ -614,6 +618,8 @@ services:
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
       # Still gated inside the launcher: disabled if any per-pass-state knob is on.
       GGML_GAUDI_PASS_CACHE: ${GGML_GAUDI_PASS_CACHE-1}
+      # h1294: let the prepared pass coexist with BATCH_WAIT=words; off unless set
+      GGML_GAUDI_PASS_CACHE_WORDS: ${GGML_GAUDI_PASS_CACHE_WORDS:-}
       # h1191: bisect knobs for the host-KV L10 fault (default on; "0" = off)
       GGML_GAUDI_PASS_CACHE_MULTI: ${GGML_GAUDI_PASS_CACHE_MULTI:-}
       GGML_GAUDI_PASS_CACHE_FILL: ${GGML_GAUDI_PASS_CACHE_FILL:-}
@@ -673,6 +679,8 @@ services:
       GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
       GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
       GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
+      GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}
       GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
       # opt-in: the delta-net claim set (CPY + GATED_DELTA_NET, h21) -- measured
       # net-negative on the 27B; the seam for the fused-body experiments
