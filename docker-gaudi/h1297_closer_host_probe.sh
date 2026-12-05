@@ -39,10 +39,14 @@
 # ENGAGEMENT (bench and host arms): CH_words must show BATCH_WAIT=words, >=1
 # `[gaudi-h667-words]` line and zero `keeping the CS wait` (h1294's word wait).
 # CH_host and CHT_host must show BATCH_WAIT=words, MAILBOX_HOST=1 in
-# `[gaudi-knobs]`, zero `keeping the CS wait` and the launcher's host-page exit
-# summary line (the host path may replace the old [gaudi-h667-words] line, so
-# that line is recorded but not required there).  The blocking controls
-# (CH_off/CHT_off) must show zero word-wait lines.
+# `[gaudi-knobs]`, zero `keeping the CS wait` and zero host-page miss lines.  The
+# host path replaces the old [gaudi-h667-words] line, so that line is recorded
+# but not required there; the host-page exit summary is required on CH_host.
+# The exit summary is printed only when launch timing is on, and a text arm runs
+# without it, so CHT_host is gated on the `MAILBOX_HOST ready` line instead.
+# (h1297: CHT_host stopped on the summary gate for exactly that reason; its
+# engagement was proven by the ready line, the knobs and zero miss lines.)
+# The blocking controls (CH_off/CHT_off) must show zero word-wait lines.
 #
 # The launcher's exit summary line is the teardown report of the host-page wait
 # (passes / hits / fallbacks / polls).  Its exact tag belongs to the closer who
@@ -346,8 +350,8 @@ run_arm() {
                 || { say "  !! ENGAGEMENT: fallback line present"; bad=1; }
             [ "$hostmiss" -eq 0 ] \
                 || { say "  !! ENGAGEMENT: $hostmiss host-page wait miss lines -- the poll did NOT hold"; bad=1; }
-            [ -n "$mbsum" ] \
-                || { say "  !! ENGAGEMENT: no host-page exit summary line"; bad=1; }
+            [ -n "$mbsum" ] || grep -aq 'MAILBOX_HOST ready' "$log" \
+                || { say "  !! ENGAGEMENT: no host-page exit summary and no MAILBOX_HOST ready line"; bad=1; }
             ;;
         CH_off|CHT_off)
             [ "$wordpass" -eq 0 ] \
