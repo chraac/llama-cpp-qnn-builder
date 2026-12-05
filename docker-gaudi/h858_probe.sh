@@ -90,7 +90,7 @@ run_copy() {
 run_group() {
     local log="$OUT/h858_group_${CASE_ARM}.${REV}.log"
     local -a menv=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
-                    GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT= GGML_GAUDI_CCB_AREA=host_shared
+                    GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=cs GGML_GAUDI_CCB_AREA=host_shared
                     GGML_GAUDI_MME_STATIC_OPCODE=sfg
                     GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1
                     GGML_GAUDI_BATCH_TIMEOUT_US=8000 )

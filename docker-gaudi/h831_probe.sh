@@ -24,13 +24,13 @@ ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI'
 
 # the recorded claim env; R1 changes exactly TWO knobs:
-#   GGML_GAUDI_BATCH_WAIT   -> empty   (wait the CS, not the published words)
+#   GGML_GAUDI_BATCH_WAIT   -> cs      (wait the CS, not the published words)
 #   GGML_GAUDI_BATCH_TIMEOUT_US -> 15 s (detect a dead fence fast)
 # CS_TIMEOUT_S=900 widens the KMD per-CS submission watchdog (the abort).
 CLAIM_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
             GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_CCB_AREA=host_shared
             GGML_GAUDI_MME_STATIC_OPCODE=sfg
-            GGML_GAUDI_BATCH_WAIT=
+            GGML_GAUDI_BATCH_WAIT=cs
             GGML_GAUDI_BATCH_TIMEOUT_US=15000000
             GGML_GAUDI_CS_TIMEOUT_S=900 )
 

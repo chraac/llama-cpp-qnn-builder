@@ -18,7 +18,7 @@
 #                 flag ON, CS_TRACE=1 => does the run survive past 30 s, does
 #                 PASS(0/0) hold, what does [cs-live] show at exit, and (host
 #                 journal) does the fd-close reset remain?
-#      cswait   : same, but BATCH_WAIT= (empty => the launcher WAITS the group CS
+#      cswait   : same, but BATCH_WAIT=cs (the launcher WAITS the group CS
 #                 via hlthunk_wait_for_cs, BATCH_TIMEOUT_US=8000 bounds it). A
 #                 "CS N not completed" line / [cs-live] LIVE => the group CS does
 #                 NOT retire; absence => DRIVER-VISIBLE.
@@ -134,10 +134,10 @@ run_engine() {
     local log="$OUT/h849_engine_${mode}.${REV}.log"
     local -a menv=( "${CLAIM_ENV[@]}" GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1 )
     if [ "$mode" = cswait ]; then
-        # flip the wait target to the CS (BATCH_WAIT empty => default false) and
+        # flip the wait target to the CS (BATCH_WAIT=cs => the CS wait) and
         # bound the wait so a never-retiring CS does not hang the arm
         menv=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
-               GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT= GGML_GAUDI_CCB_AREA=host_shared
+               GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=cs GGML_GAUDI_CCB_AREA=host_shared
                GGML_GAUDI_MME_STATIC_OPCODE=sfg
                GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1
                GGML_GAUDI_BATCH_TIMEOUT_US=8000 )
