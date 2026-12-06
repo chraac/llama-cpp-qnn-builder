@@ -17,6 +17,13 @@
 #   PR_prof    PASS_CACHE=1                 + PROFILE, LAUNCH_TIMING, LPRE_SPLIT
 #   PR_nocache PASS_CACHE=0                 + PROFILE, LAUNCH_TIMING, LPRE_SPLIT
 #   PR_cache24 PASS_CACHE=1 DECODE_PARTS=24 + PROFILE, LAUNCH_TIMING, LPRE_SPLIT
+#   PR_both   PASS_CACHE=1 BATCH_WAIT=words PASS_CACHE_WORDS=1 MAILBOX_HOST=1
+#             Q4_DECODE_PARTS=24            + PROFILE, LAUNCH_TIMING, LPRE_SPLIT
+#             (h1305: the product configuration the release tree now runs by
+#             default -- both shipped defaults on. On a tree where those knobs
+#             are still default-off, as the profiling tree at c3405feeb6 is,
+#             they are set explicitly here; on a tree where they are the
+#             default the explicit values are the same values.)
 # No OP_TRACE, no Q8_TRACE and no PERF_LOGGER in any arm.
 #
 # A hard-fault string, a MOCK line, a missing card attestation, a non-zero rc,
@@ -32,13 +39,17 @@ TREE="${H1291_TREE:-/mnt/build_gaudi_prof}"
 M27="${H1291_MODEL:-/mnt/build_gaudi/models/Qwen3.8-27B-q4.gguf}"
 BENCH_ARGS='-p 0 -n 64 -r 3 -ngl 99 -lm dio'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no pass snapshot|exceeds LUT cache|no usable device|device reset|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|std::bad_alloc|Segmentation fault|Aborted \(core'
-ALL_ARMS='PR_bare PR_prof PR_nocache PR_cache24'
+ALL_ARMS='PR_bare PR_prof PR_nocache PR_cache24 PR_both'
 
 TREE_ABS=''
 OUT=''
 REV=''
 SUMLOG=''
 N=0
+# arms that reached the END of the gate block. A bash expansion error inside
+# run_arm aborts the function and the arm loop and then lets the script
+# continue at top level with rc 0 (h1303), so the DONE line counts this, not N.
+ARMS_DONE=0
 FAULTS=0
 
 usage() {
@@ -61,11 +72,12 @@ arm_knob() {
         PR_prof)    printf '%s\n' 'GGML_GAUDI_PASS_CACHE=1' ;;
         PR_nocache) printf '%s\n' 'GGML_GAUDI_PASS_CACHE=0' ;;
         PR_cache24) printf '%s\n' 'GGML_GAUDI_DECODE_PARTS=24 GGML_GAUDI_PASS_CACHE=1' ;;
+        PR_both)    printf '%s\n' 'GGML_GAUDI_PASS_CACHE=1 GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_PASS_CACHE_WORDS=1 GGML_GAUDI_MAILBOX_HOST=1 GGML_GAUDI_Q4_DECODE_PARTS=24' ;;
         *) return 1 ;;
     esac
 }
-# the three arms that write a profile CSV and an l_pre CSV
-is_prof_arm() { case "$1" in PR_prof|PR_nocache|PR_cache24) return 0 ;; *) return 1 ;; esac; }
+# the arms that write a profile CSV and an l_pre CSV
+is_prof_arm() { case "$1" in PR_prof|PR_nocache|PR_cache24|PR_both) return 0 ;; *) return 1 ;; esac; }
 
 lut_gate() {   # <kernels dir>
     [ "${H1291_NOLUT:-0}" = 1 ] && return 0
@@ -194,10 +206,12 @@ run_arm() {
 
     if [ "$bad" -ne 0 ]; then
         FAULTS=$((FAULTS + 1))
+        ARMS_DONE=$((ARMS_DONE + 1))
         say "ARM $a rev=$REV rc=$rc att=$att fault=$fault RESULT=fault"
         say "[$PFX arm $a] STOPPED faults=$FAULTS"
         return 1
     fi
+    ARMS_DONE=$((ARMS_DONE + 1))
     say "ARM $a rev=$REV rc=$rc att=ok fault=0 RESULT=ok"
     return 0
 }
@@ -236,5 +250,13 @@ say "  env at entry: $(env | grep -E '^(GGML_GAUDI_|GAUDI_)' | sort | tr '\n' ' 
 for _a in ${ARMS//,/ }; do
     run_arm "$_a" || exit 3
 done
-say "[$PFX $CMD $ARMS] DONE arms=$N faults=$FAULTS"
+# No silent partial run: every requested arm must have reached its gates.
+NREQ=0
+for _a in ${ARMS//,/ }; do NREQ=$((NREQ + 1)); done
+if [ "$ARMS_DONE" -ne "$NREQ" ]; then
+    say "!! INCOMPLETE: $ARMS_DONE of $NREQ arms reached their gates -- this invocation is NOT a result"
+    say "[$PFX $CMD $ARMS] FAILED arms_done=$ARMS_DONE arms_requested=$NREQ faults=$FAULTS"
+    exit 3
+fi
+say "[$PFX $CMD $ARMS] DONE arms=$ARMS_DONE faults=$FAULTS"
 exit 0
