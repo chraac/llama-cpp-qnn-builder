@@ -397,6 +397,12 @@ services:
       # scal_init has run. Behaviour-neutral while unset (the OFF path is the
       # untouched legacy CS).
       GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
+      # h1313: route a decode pass's TPC command buffers through the h1311 scal
+      # submit unit (per-launch static lists, program order, scal's compute0).
+      # OFF when unset/empty/exactly "0" (not env_on); the OFF path is the
+      # byte-identical legacy group CS. Completion stays the h667 published
+      # words; needs SCAL_OPERANDS on so scal_init has run.
+      GGML_GAUDI_SCAL_PASS: ${GGML_GAUDI_SCAL_PASS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -546,6 +552,12 @@ services:
       # scal_init has run. Behaviour-neutral while unset (the OFF path is the
       # untouched legacy CS).
       GGML_GAUDI_SCAL_COPY: ${GGML_GAUDI_SCAL_COPY:-}
+      # h1313: route a decode pass's TPC command buffers through the h1311 scal
+      # submit unit (per-launch static lists, program order, scal's compute0).
+      # OFF when unset/empty/exactly "0" (not env_on); the OFF path is the
+      # byte-identical legacy group CS. Completion stays the h667 published
+      # words; needs SCAL_OPERANDS on so scal_init has run.
+      GGML_GAUDI_SCAL_PASS: ${GGML_GAUDI_SCAL_PASS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
