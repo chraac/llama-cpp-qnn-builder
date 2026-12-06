@@ -141,6 +141,20 @@
 #   t1_rep2_d4  the same with LISTFORM=4 -- only the dynamic one-NOP
 #   t24_rep2_d7 LISTFORM=7 at CPUS=24 (SOB should advance by 12)
 #
+# The five ladder17 arms carry the ladder11 LISTFORM=1 result (the padding-only
+# static end is what lets a second launch re-run the TPC list; LISTFORM 2 faults
+# and LISTFORM 4 does not help) into the two shapes the backend's completion
+# would use. Ladder11's passing arms are BARRIER-LESS and wait on the TPC
+# descriptor's own sync object: there is no completion-group credit in them.
+#   t24_rep2_vl_d1   CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- ladder8's t24_rep2_vl control (which credited on rep 2 but left the TPC destination at its sentinel) plus ONLY the padding-only static end: does rep 2's TPC list execute AND credit the completion group?
+#   mix24_rep2_vl_d1 CELL=mix, ABN=2, ..., SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=2, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- the same question in the mixed MME + 24-TPC cell
+#   t24_rep4_d1      CELL=tpc, ABN=1, ..., REPS=4, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1 -- ladder11's passing t24_rep2_d1 with FOUR launches: does the static list re-dispatch on reps 3 and 4 (SOB should advance by 24)?
+#   mix24_rep4_d1    CELL=mix, ABN=2, ..., SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=4, H2D=1, LIFECYCLE=0, BARRIERS=1, WAIT=1, LISTFORM=1 -- four mixed launches with every H2D and every per-rep sentinel refill on pdma_tx0 (ladder6's fix); ladder5's rep-2 refill death is the thing this must not repeat
+#   mix24_rep4_vl_d1 CELL=mix, ABN=2, ..., REPS=4, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- four mixed launches under the vendor per-launch lifecycle with a completion-group credit each: the full backend shape
+# A CLOSE is a result, not a failure: ladder17 runs all five unless a device
+# FAULT or a missing VERDICT line stops it. Every arm's verdict is its per-rep
+# `rep N/4: ... mme_ok= tpc_ok= pdma_ok=` lines and destinations, never its exit code.
+#
 # Arms that predate this phase (a0 t1 t2 t3 tnop tnop2 twreg t1b t1c t1c2)
 # leave GAUDI_H696_TPC_SO_INDEX and _SO_MSG EMPTY (both 0), so their descriptor
 # bytes stay reproducible.
@@ -148,7 +162,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -215,6 +229,16 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # from mix24_rep2_y1's fields (no mix24_rep2_d7 arm exists).
         t24_rep2_d1)  cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=1; wait=1; listform=1 ;;
         mix24_rep2_d1) cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; so_msg=0x80000001; target=29; reps=2; h2d=1; lifecycle=0; barriers=1; wait=1; listform=1 ;;
+        # ladder17 (2026-12-06): the LISTFORM=1 result carried into the shapes the
+        # backend's completion would use -- the vendor per-launch lifecycle with a
+        # completion-group credit (t24_rep2_vl's exact fields plus LISTFORM=1, so
+        # SO_MSG stays unset), and more than two launches. LISTFORM is 1 everywhere;
+        # 2 faults and 4 does not help, so neither appears here.
+        t24_rep2_vl_d1)   cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; target=25; reps=2; h2d=1; lifecycle=1; barriers=0; wait=0; listform=1 ;;
+        mix24_rep2_vl_d1) cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; so_msg=0x80000001; target=29; reps=2; h2d=1; lifecycle=1; barriers=0; wait=0; listform=1 ;;
+        t24_rep4_d1)      cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=4; h2d=1; barriers=1; wait=1; listform=1 ;;
+        mix24_rep4_d1)    cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; so_msg=0x80000001; target=29; reps=4; h2d=1; lifecycle=0; barriers=1; wait=1; listform=1 ;;
+        mix24_rep4_vl_d1) cell=mix; abn=2; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x401; so_msg=0x80000001; target=29; reps=4; h2d=1; lifecycle=1; barriers=0; wait=0; listform=1 ;;
         # ladder12 (2026-12-04): ladder9's barrier-less single launch, then ONE
         # legacy hlthunk TPC CS on qid 20 left pending under scal_init and the
         # TPC0 QMAN handshake registers read at that moment. TPC-only cell so
@@ -238,7 +262,7 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # it, and while the legacy TPC CS is pending. One arm, one container,
         # reset-bearing by design.
         t1_pend_sob)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; pqcread=1; sobdump=1 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16>" >&2; return 2 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
@@ -368,6 +392,11 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         t24_rep2_d7) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=7 -- the all-reshapes form at 24 engines (SOB should advance by 12)" ;;
         t24_rep2_d1) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=2, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1 -- only the static end becomes ONE padding NOP, at 24 engines (SOB should advance by 12)" ;;
         mix24_rep2_d1) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=2, H2D=1, LIFECYCLE=0, BARRIERS=1, WAIT=1, LISTFORM=1 -- the mixed cell with only the padding-only static end reshaped: does the TPC static list execute on rep 2 (and does the MME re-run)?" ;;
+        t24_rep2_vl_d1) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, TARGET=25, REPS=2, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- ladder8's t24_rep2_vl control (rep 2 credited but the TPC destination stayed at its sentinel) plus ONLY the padding-only static end: does rep 2's TPC list execute AND credit the completion group? the verdict is the two `rep [12]/2:` lines' tpc_ok and the `TPC to:` line" ;;
+        mix24_rep2_vl_d1) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=2, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- the same question in the mixed MME + 24-TPC cell under the vendor lifecycle: rep 2's `mme_ok= tpc_ok=` and both destinations" ;;
+        t24_rep4_d1) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=4, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1 -- ladder11's passing t24_rep2_d1 with FOUR launches: does the static list re-dispatch on reps 3 and 4? (the SOB should advance by 24; every `rep N/4:` line should carry bar_wait=0 tpc_ok=1)" ;;
+        mix24_rep4_d1) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=4, H2D=1, LIFECYCLE=0, BARRIERS=1, WAIT=1, LISTFORM=1 -- four mixed launches with every H2D and every per-rep sentinel refill on pdma_tx0: does every rep re-run both halves (ladder5's rep-2 refill death must not repeat)?" ;;
+        mix24_rep4_vl_d1) echo "CELL=mix, ABN=2, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x401, SO_MSG=0x80000001, TARGET=29, REPS=4, H2D=1, LIFECYCLE=1, BARRIERS=0, WAIT=0, LISTFORM=1 -- four mixed launches under the vendor per-launch lifecycle with a completion-group credit each: the full backend shape; every `rep N/4:` line should carry bar_wait=0 mme_ok=1 tpc_ok=1 pdma_ok=1" ;;
         t1_pend) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1 -- ladder9's barrier-less single launch, then ONE legacy hlthunk TPC CS on qid 20 left pending under scal_init: does the CS stay BUSY, does the descriptor SOB move (work ran), and what are cp_ext_switch / arc_cq_cfg0 / cq_cfg0[4] / TPC STATUS at that moment?" ;;
         t1_pend_f1) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=1 -- t1_pend plus ONE legacy register-write CB on qid 20 forcing cp_ext_switch to 0 BEFORE the legacy TPC CS: does the CS still stay BUSY (read the [H1222] FORCE verdict line)?" ;;
         t1_pend_f8) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=8 -- t1_pend plus ONE legacy register-write CB on qid 20 writing scal's OWN resetQMANs values (cp_ext_switch=0 twice, arc_cq_cfg0=1, cq_cfg0[4]=1) BEFORE the legacy TPC CS: does the register-write submission itself complete (force_cs=), and does the TPC CS complete? (read the [H1222] FORCE verdict line)" ;;
@@ -763,8 +792,44 @@ ladder16() {
     exit 0
 }
 
+# ---- ladder17: the backend shape (2026-12-06) -------------------------------
+# Five arms, each its own process/container. The padding-only static end
+# (LISTFORM=1) closed ladder11's repeat-launch gate in the BARRIER-LESS form,
+# which carries no completion-group credit. These arms ask the two questions the
+# backend wiring needs answered: (1) does it still re-dispatch under the vendor
+# per-launch lifecycle, where a CG credit exists (t24_rep2_vl_d1,
+# mix24_rep2_vl_d1); (2) does it re-dispatch more than twice, with every H2D and
+# every per-rep refill on pdma_tx0 (t24_rep4_d1, mix24_rep4_d1, mix24_rep4_vl_d1).
+# A CLOSE is a result, so the ladder runs all five unless a device FAULT or a
+# missing VERDICT line stops it. The verdict of an arm is its per-rep
+# `rep N/M: bar_wait= ... mme_ok= tpc_ok= pdma_ok=` lines, its destination
+# NONVACUOUS-MATCH lines and its SOB delta -- never this function's exit code.
+ladder17() {
+    local arm rc verdict
+    for arm in t24_rep2_vl_d1 mix24_rep2_vl_d1 t24_rep4_d1 mix24_rep4_d1 mix24_rep4_vl_d1; do
+        echo "h1222 ladder17 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary4 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER17 STOP after $arm ($ARM_STATE) -- read journalctl -k; do NOT retry" >&2
+            exit 2
+        fi
+        verdict="$(grep -m1 'VERDICT cell=' "$ARM_LOG" | sed 's/.*-> //')"
+        if [ -z "$verdict" ]; then
+            echo "h1222 LADDER17 STOP after $arm (no VERDICT) -- read $ARM_LOG" >&2
+            exit 2
+        fi
+        grep -E '^\[H1222\] rep [0-9]+/[0-9]+:' "$ARM_LOG" | sed "s/^/  $arm /"
+    done
+    echo "h1222 LADDER17 COMPLETE -- the verdict is the per-rep lines above and the destination lines in each log"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
@@ -783,7 +848,8 @@ case "$LADDER" in
     ladder13) ladder13 ;;
     ladder15) ladder15 ;;
     ladder16) ladder16 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16>" >&2; exit 2 ;;
+    ladder17) ladder17 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
