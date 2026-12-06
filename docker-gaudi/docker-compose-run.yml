@@ -417,6 +417,14 @@ services:
       # (compute0 = 0, the stream every proven TPC arm used). Forwarded so --env
       # reaches the container. A runtime-read knob: not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_STREAM: ${GGML_GAUDI_SCAL_PASS_STREAM:-}
+      # h1317: the scal pass's submit route. Unset/empty/exactly "0" = the raw
+      # ccb ring (register_ring + submit_packet, today's behaviour); "vendor" =
+      # the vendor's own scal_stream_submit on compute0, the card-proven route
+      # for a barrier-less TPC program (the raw ring does not deliver it). Same
+      # lists, program bytes, list home and SO wait; only the route changes.
+      # Forwarded so --env reaches the container. A runtime-read knob: not in the
+      # card-only registry.
+      GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -586,6 +594,14 @@ services:
       # (compute0 = 0, the stream every proven TPC arm used). Forwarded so --env
       # reaches the container. A runtime-read knob: not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_STREAM: ${GGML_GAUDI_SCAL_PASS_STREAM:-}
+      # h1317: the scal pass's submit route. Unset/empty/exactly "0" = the raw
+      # ccb ring (register_ring + submit_packet, today's behaviour); "vendor" =
+      # the vendor's own scal_stream_submit on compute0, the card-proven route
+      # for a barrier-less TPC program (the raw ring does not deliver it). Same
+      # lists, program bytes, list home and SO wait; only the route changes.
+      # Forwarded so --env reaches the container. A runtime-read knob: not in the
+      # card-only registry.
+      GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
