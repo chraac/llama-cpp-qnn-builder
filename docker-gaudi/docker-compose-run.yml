@@ -231,6 +231,9 @@ services:
       # h169: listed here too — it was gaudi-device-only, so the CI/stub block
       # could not A/B a shipped default-on arm.
       GGML_GAUDI_BATCH_RAWIN: ${GGML_GAUDI_BATCH_RAWIN:-}
+      # h1312: fold each partition's wait launch into its op launch (one CB per
+      # partition). Default OFF; empty keeps the two-chunk form.
+      GGML_GAUDI_BATCH_MERGE_WAIT: ${GGML_GAUDI_BATCH_MERGE_WAIT:-}
       # h172: these four are default-ON launch-path knobs that were
       # gaudi-device-only, so the CI/stub block could not A/B them (the
       # same class as BATCH_RAWIN above). Empty keeps the source default.
@@ -953,6 +956,9 @@ services:
       # range (RAW); default ON, =0 is the old every-overlap rule (the same-
       # binary A/B). Unlisted until h154, so the off arm was unreachable here.
       GGML_GAUDI_BATCH_RAWIN: ${GGML_GAUDI_BATCH_RAWIN:-}
+      # h1312: fold each partition's wait launch into its op launch (one CB per
+      # partition). Default OFF; empty keeps the two-chunk form.
+      GGML_GAUDI_BATCH_MERGE_WAIT: ${GGML_GAUDI_BATCH_MERGE_WAIT:-}
       # S11 diagnostics: one op per pass, and a QMAN delay between ops
       GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
       GGML_GAUDI_BATCH_OP_DELAY: ${GGML_GAUDI_BATCH_OP_DELAY:-}
