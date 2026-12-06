@@ -179,6 +179,31 @@
 # line, so the two list-shape questions are answered even if an SRAM arm faults.
 # LISTFORM is 1 everywhere; 2 faults and is never emitted.
 #
+# The four ladder19 arms are h1311 C1 ROUND 2 (2026-12-06): do two successive
+# dispatches to the TPC engine group execute in order with NO host round trip
+# between them? A pass is a sequence of per-launch lists, so a wait kernel that
+# started before its producer on the same engine would spin forever. All four
+# forms are TPC-only, 24 engines, LISTFORM=1, and build TWO static lists, each
+# with 24 descriptors (cpu_index = i) and each ending in the padding-only NOP
+# (ecb::build_static_ecb_list_2chunk_padend). List P is the rung's per-engine
+# producer command buffers (add_f32 writes 3.75 into engine i's slice of the
+# rung's destination `to`); list C reads that slice and writes it + 2.25 into a
+# second destination `to2`, so C is 6.0 when P ran first and 1.25 when it read
+# the -1 sentinel. GAUDI_H1222_B2B selects what ONE scheduler program carries:
+#   c2_b2b_p     B2B=3  P alone:    to=3.75, to2 stays -1 (control)
+#   c2_b2b_c     B2B=4  C alone:    to stays -1, to2=1.25 (what the consumer
+#                                   reads without a producer; control)
+#   c2_b2b       B2B=1  P then C:   to=3.75, to2=6.0 everywhere (the witness)
+#   c2_b2b_plant B2B=2  C then P:   the PLANT; if the scheduler preserves
+#                                   program order C reads the sentinel and
+#                                   to2=1.25, if to2 is still 6.0 the scheduler
+#                                   reorders/overlaps the two dispatches
+# The host waits ONCE at the end on the dcore-0 sync object (2 x 6 = 12 for
+# forms 1/2, 6 for the controls) and reads BOTH destinations. Each program is
+# asserted to fit in ONE 256-B scheduler chunk and its size is printed.
+# ladder19 runs them CONTROLS FIRST (p, c, b2b, plant) and stops only on a
+# device FAULT or a missing VERDICT line -- a CLOSE is a result.
+#
 # Arms that predate this phase (a0 t1 t2 t3 tnop tnop2 twreg t1b t1c t1c2)
 # leave GAUDI_H696_TPC_SO_INDEX and _SO_MSG EMPTY (both 0), so their descriptor
 # bytes stay reproducible.
@@ -186,7 +211,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -206,7 +231,7 @@ echo "h1222 rev=$REV out=$OUT arm=$LADDER"
 FAULT_RE='tpc_hbw_rresp_err|not completed|Going to reset|reset device|AXI|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|sei_intr'
 
 run_arm() { # $1 = arm ; returns the bringup rc
-    local arm="$1" cell=tpc abn=1 reps="" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg="" h2d=0 lifecycle=0 rep_align=0 b2b=0 barriers=0 wait=0 yield=0 listform=0 qmread=0 pending=0 pqcread=0 sobdump=0 force=0 cbhome=0 multidesc=0 pereng=0
+    local arm="$1" cell=tpc abn=1 reps="" opcode=4 cpus=1 form=0 pad=0 target="" cmd="" so_index="" so_msg="" h2d=0 lifecycle=0 rep_align=0 b2b=0 barriers=0 wait=0 yield=0 listform=0 qmread=0 pending=0 pqcread=0 sobdump=0 force=0 cbhome=0 multidesc=0 pereng=0 h1222_b2b=0
     case "$arm" in
         a0) ;;
         t1) opcode=5 ;;
@@ -285,6 +310,16 @@ run_arm() { # $1 = arm ; returns the bringup rc
         c1_sram_t)    cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=2; h2d=1; barriers=1; wait=1; listform=1; cbhome=1 ;;
         c1_multidesc) cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; multidesc=1 ;;
         c1_pereng)    cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; pereng=1 ;;
+        # ladder19 (h1311 C1 round 2, 2026-12-06): two successive dispatches to
+        # the TPC engine group with NO host wait between them -- P then C, the
+        # plant C then P, and the two single-dispatch controls. Two static lists,
+        # 24 descriptors each, padding-only ends; one 256-B scheduler program;
+        # the dcore-0 SOB wait (12 for forms 1/2, 6 for 3/4) and BOTH
+        # destinations are the verdict.
+        c2_b2b_p)     cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; h1222_b2b=3 ;;
+        c2_b2b_c)     cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; h1222_b2b=4 ;;
+        c2_b2b)       cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; h1222_b2b=1 ;;
+        c2_b2b_plant) cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps=1; h2d=1; barriers=1; wait=1; listform=1; h1222_b2b=2 ;;
         # ladder12 (2026-12-04): ladder9's barrier-less single launch, then ONE
         # legacy hlthunk TPC CS on qid 20 left pending under scal_init and the
         # TPC0 QMAN handshake registers read at that moment. TPC-only cell so
@@ -308,13 +343,13 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # it, and while the legacy TPC CS is pending. One arm, one container,
         # reset-bearing by design.
         t1_pend_sob)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; pqcread=1; sobdump=1 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18>" >&2; return 2 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
     local LOG="$OUT/h1222_${arm}.${REV}.log"
     # cmd/so_*/reps empty = unset = the rung's defaults (0x1F / 0 / 0 / 1)
-    echo "--- gaudi-bringup h696_mixed cell=$cell abn=$abn reps=${reps:-1(default)} opcode=$opcode cpus=$cpus form=$form pad=$pad h2d=$h2d lifecycle=$lifecycle rep_align=$rep_align b2b=$b2b barriers=$barriers wait=$wait yield=$yield listform=$listform qmread=$qmread pending=$pending pqcread=$pqcread sobdump=$sobdump force=$force cbhome=$cbhome multidesc=$multidesc pereng=$pereng cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
+    echo "--- gaudi-bringup h696_mixed cell=$cell abn=$abn reps=${reps:-1(default)} opcode=$opcode cpus=$cpus form=$form pad=$pad h2d=$h2d lifecycle=$lifecycle rep_align=$rep_align b2b=$b2b barriers=$barriers wait=$wait yield=$yield listform=$listform qmread=$qmread pending=$pending pqcread=$pqcread sobdump=$sobdump force=$force cbhome=$cbhome multidesc=$multidesc pereng=$pereng h1222_b2b=$h1222_b2b cmd=${cmd:-0x1F(default)} so_index=${so_index:-0(default)} so_msg=${so_msg:-0(default)} target=$target ---"
     env GAUDI_H696_CELL="$cell" \
         GAUDI_MCARR_IMAGE="${H1222_IMAGE:-h383_base.bin}" \
         GAUDI_MCARR_SETTLE_MS="${GAUDI_MCARR_SETTLE_MS:-1000}" \
@@ -336,6 +371,7 @@ run_arm() { # $1 = arm ; returns the bringup rc
         GAUDI_H1222_CBHOME="$cbhome" \
         GAUDI_H1222_MULTIDESC="$multidesc" \
         GAUDI_H1222_PERENG="$pereng" \
+        GAUDI_H1222_B2B="$h1222_b2b" \
         GAUDI_H696_TARGET="$target" \
         GAUDI_H696_TPC_OPCODE="$opcode" \
         GAUDI_H696_TPC_CPUS="$cpus" \
@@ -456,6 +492,10 @@ expect_for() { # $1 = ladder2/ladder3/ladder4 arm
         t1_pend_f7) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, FORCE_QMAN=7 -- t1_pend plus ONE legacy register-write CB on qid 20 forcing cp_ext_switch, arc_cq_cfg0 and cq_cfg0[4] all to 0 BEFORE the legacy TPC CS (read the [H1222] FORCE verdict line)" ;;
         t1_pend_pqc) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, PQCREAD=1 -- t1_pend plus the TPC0 QMAN PQC block and the DCORE0 sync-manager SOB/MON pair read before/after scal_init and at the pending moment: is PQC_CFG.en set, is PQC_PI advancing, does PQC_STS show a completion in flight, and does the reserved SOB equal the job count?" ;;
         t1_pend_sob) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=1, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, H2D=1, BARRIERS=1, WAIT=1, QMREAD=1, PENDING=1, PQCREAD=1, SOBDUMP=1 -- t1_pend plus the driver's 64 reserved completion sync objects read before/after scal_init and at the pending moment: does any object hold an increment (which index, and does it equal seq & 63) although the driver's monitor saw nothing?" ;;
+        c2_b2b)       echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=1, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1, B2B=1 -- ONE scheduler program with TWO dispatch packets, P then C, no host wait between them: is to2 6.0 on every element (P executed first), and does the dcore-0 SOB advance by 12?" ;;
+        c2_b2b_plant) echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=1, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1, B2B=2 -- the PLANT: the same two dispatches C then P; if the scheduler preserves program order C reads the -1 sentinel and to2 is 1.25, if to2 is still 6.0 the scheduler reorders/overlaps them" ;;
+        c2_b2b_p)     echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=1, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1, B2B=3 -- P alone (control): to is 3.75, to2 stays the -1 sentinel, dcore-0 SOB advances by 6" ;;
+        c2_b2b_c)     echo "CELL=tpc, ABN=1, OPCODE=5, CPUS=24, FORM=1, CMD=0x0F, SO_INDEX=0x400, SO_MSG=0x80000001, TARGET=25, REPS=1, H2D=1, BARRIERS=1, WAIT=1, LISTFORM=1, B2B=4 -- C alone (control): to stays the -1 sentinel, to2 is 1.25 (what the consumer reads without a producer), dcore-0 SOB advances by 6" ;;
     esac
 }
 
@@ -916,8 +956,41 @@ ladder18() {
     exit 0
 }
 
+# ---- ladder19: back-to-back TPC dispatches (h1311 C1 round 2, 2026-12-06) ---
+# Four arms, each its own process/container, CONTROLS FIRST: c2_b2b_p and
+# c2_b2b_c (one dispatch each), then c2_b2b (P then C, the witness) and
+# c2_b2b_plant (C then P, the plant that makes the witness meaningful). A CLOSE
+# is a result, so the ladder runs all four unless a device FAULT or a missing
+# VERDICT line stops it. The verdict of an arm is its `[H1222] b2b form=...`
+# line (both destinations tallied), its `[H1222] b2b program:` size line, its
+# `[H1222] TPC SOB ... delta` line and the VERDICT line -- never this
+# function's exit code.
+ladder19() {
+    local arm rc verdict
+    for arm in c2_b2b_p c2_b2b_c c2_b2b c2_b2b_plant; do
+        echo "h1222 ladder19 $arm expect: $(expect_for "$arm")"
+        ARM_FILL=no
+        ARM_CREDIT=no
+        ARM_STATE=DONE
+        run_arm "$arm"; rc=$?
+        summary4 "$arm" "$rc"
+        if [ "$ARM_STATE" != DONE ]; then
+            echo "h1222 LADDER19 STOP after $arm ($ARM_STATE) -- read journalctl -k; do NOT retry" >&2
+            exit 2
+        fi
+        verdict="$(grep -m1 'VERDICT cell=' "$ARM_LOG" | sed 's/.*-> //')"
+        if [ -z "$verdict" ]; then
+            echo "h1222 LADDER19 STOP after $arm (no VERDICT) -- read $ARM_LOG" >&2
+            exit 2
+        fi
+        grep -E '^\[H1222\] (b2b form=|b2b program:|TPC SOB )' "$ARM_LOG" | sed "s/^/  $arm /"
+    done
+    echo "h1222 LADDER19 COMPLETE -- P/C order, the plant and both controls ran; read each log's b2b lines"
+    exit 0
+}
+
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c)
         run_arm "$LADDER"; summary "$LADDER"
         [ "$ARM_STATE" = DONE ] || { echo "  !! $ARM_STATE in $ARM_LOG -- read journalctl -k first" >&2; exit 2; }
         exit 0 ;;
@@ -938,7 +1011,8 @@ case "$LADDER" in
     ladder16) ladder16 ;;
     ladder17) ladder17 ;;
     ladder18) ladder18 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18>" >&2; exit 2 ;;
+    ladder19) ladder19 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
