@@ -411,6 +411,12 @@ services:
       # list there is never executed). Forwarded so --env reaches the container.
       # A runtime-read knob: not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_LIST_HOME: ${GGML_GAUDI_SCAL_PASS_LIST_HOME:-}
+      # h1317 Item 3: the stream id the pass ring is registered at. Unset/empty
+      # = CCB_DEFAULT_STREAM_ID (31, today's behaviour, outside every configured
+      # compute set); an integer 0..31 follows a configured compute stream
+      # (compute0 = 0, the stream every proven TPC arm used). Forwarded so --env
+      # reaches the container. A runtime-read knob: not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_STREAM: ${GGML_GAUDI_SCAL_PASS_STREAM:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -574,6 +580,12 @@ services:
       # list there is never executed). Forwarded so --env reaches the container.
       # A runtime-read knob: not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_LIST_HOME: ${GGML_GAUDI_SCAL_PASS_LIST_HOME:-}
+      # h1317 Item 3: the stream id the pass ring is registered at. Unset/empty
+      # = CCB_DEFAULT_STREAM_ID (31, today's behaviour, outside every configured
+      # compute set); an integer 0..31 follows a configured compute stream
+      # (compute0 = 0, the stream every proven TPC arm used). Forwarded so --env
+      # reaches the container. A runtime-read knob: not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_STREAM: ${GGML_GAUDI_SCAL_PASS_STREAM:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
