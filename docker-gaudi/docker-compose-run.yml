@@ -403,6 +403,14 @@ services:
       # byte-identical legacy group CS. Completion stays the h667 published
       # words; needs SCAL_OPERANDS on so scal_init has run.
       GGML_GAUDI_SCAL_PASS: ${GGML_GAUDI_SCAL_PASS:-}
+      # h1317 Item 2: where the scal pass's TPC static lists live. Unset/empty/
+      # exactly "0" = scal_dram (the card-proven home: a 64 KiB scal hbm_shared
+      # (region 5) buffer — global_hbm is not addressable by the cores — staged
+      # by the scal PDMA copy before the submit); "ecb" = the stream's ECB area,
+      # the pre-h1317 form and the same-binary failing control (a TPC static
+      # list there is never executed). Forwarded so --env reaches the container.
+      # A runtime-read knob: not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_LIST_HOME: ${GGML_GAUDI_SCAL_PASS_LIST_HOME:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -558,6 +566,14 @@ services:
       # byte-identical legacy group CS. Completion stays the h667 published
       # words; needs SCAL_OPERANDS on so scal_init has run.
       GGML_GAUDI_SCAL_PASS: ${GGML_GAUDI_SCAL_PASS:-}
+      # h1317 Item 2: where the scal pass's TPC static lists live. Unset/empty/
+      # exactly "0" = scal_dram (the card-proven home: a 64 KiB scal hbm_shared
+      # (region 5) buffer — global_hbm is not addressable by the cores — staged
+      # by the scal PDMA copy before the submit); "ecb" = the stream's ECB area,
+      # the pre-h1317 form and the same-binary failing control (a TPC static
+      # list there is never executed). Forwarded so --env reaches the container.
+      # A runtime-read knob: not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_LIST_HOME: ${GGML_GAUDI_SCAL_PASS_LIST_HOME:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
