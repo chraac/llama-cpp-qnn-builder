@@ -425,6 +425,14 @@ services:
       # Forwarded so --env reaches the container. A runtime-read knob: not in the
       # card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
+      # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
+      # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
+      # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
+      # publishes the args-page word the TPC reads into a spare mailbox slot and
+      # has the host print it after a miss. Forwarded; runtime-read knobs, not in
+      # the card-only registry.
+      GGML_GAUDI_BATCH_SEQ_DEVICE: ${GGML_GAUDI_BATCH_SEQ_DEVICE:-}
+      GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -602,6 +610,14 @@ services:
       # Forwarded so --env reaches the container. A runtime-read knob: not in the
       # card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
+      # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
+      # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
+      # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
+      # publishes the args-page word the TPC reads into a spare mailbox slot and
+      # has the host print it after a miss. Forwarded; runtime-read knobs, not in
+      # the card-only registry.
+      GGML_GAUDI_BATCH_SEQ_DEVICE: ${GGML_GAUDI_BATCH_SEQ_DEVICE:-}
+      GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
