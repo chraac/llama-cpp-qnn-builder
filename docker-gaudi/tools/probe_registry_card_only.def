@@ -408,6 +408,8 @@ KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/te
 KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
 KERNEL signal_retry | optin | h1317 item 8: the tail-signal publish with a bounded retry on a zero read of the sequence word (its own ELF, selected by GGML_GAUDI_BATCH_SIGNAL_RETRY; card-only, no sim test by design)
 KERNEL signal_dual | optin | h1317 item 9: the tail-signal publish that also stores the same value into a spare word (its own ELF, selected by GGML_GAUDI_BATCH_SIGNAL_DUAL; card-only, no sim test by design)
+KERNEL signal_const | optin | h1317 item 10: the const-flag protocol's publish — no load, stores the constant 1 (its own ELF, selected by GGML_GAUDI_BATCH_PUBLISH_CONST for every mailbox-word publish; card-only, no sim test by design)
+KERNEL signal_sentinel | optin | h1317 item 10: the sentinel publish — the shipped load, value into slot 0 and op 0 slot 21, then 0x5A5A5A5A into op 0 slot 20 (its own ELF, selected by GGML_GAUDI_BATCH_SIGNAL_SENTINEL; card-only, no sim test by design)
 KERNEL ssm_conv_f32 | optin | h1180: SSM_CONV body behind the CLAIM_EXTRA family with its own GGML_GAUDI_CLAIM_SSM_CONV sub-switch; bite: gaudi-bringup ssm_conv_probe + test-backend-ops -o SSM_CONV
 # h1265: the staged blk128 probe ELFs (stage0..7/9/10_blk128) and the half body
 # were retired with their sources; their KERNEL rows were removed with them.
@@ -419,6 +421,7 @@ KERNEL unary_softplus | shipped | dispatch default; kernel bite: kernels/tests/u
 KERNEL unpack_probe | test | kernel/probe body; kernel bite: kernels/tests/unpack_probe_test.cpp
 KERNEL wait_idx | shipped | dispatch default; op bite: test-backend-ops
 KERNEL wait_idx_flush | optin | h1317 item 9: wait_idx that flushes before its invalidate, selected for the closer wait by GGML_GAUDI_BATCH_WAIT_FLUSH (own ELF; card-only, no sim test by design)
+KERNEL wait_idx_const | optin | h1317 item 10: wait_idx with the target read removed — the constant 1 is used for the publish-on-behalf prologue and the spin comparison, selected by GGML_GAUDI_BATCH_PUBLISH_CONST for every ordering wait (own ELF; card-only, no sim test by design)
 KERNEL wait_nop | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL wait_so | shipped | dispatch default; op bite: test-backend-ops
 KERNEL x2_probe | test | kernel/probe body; kernel bite: kernels/tests/x2_probe_test.cpp

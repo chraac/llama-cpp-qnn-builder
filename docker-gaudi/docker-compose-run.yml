@@ -437,6 +437,12 @@ services:
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
+      # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
+      # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
+      # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
+      # runtime-read knobs, not in the card-only registry.
+      GGML_GAUDI_BATCH_PUBLISH_CONST: ${GGML_GAUDI_BATCH_PUBLISH_CONST:-}
+      GGML_GAUDI_BATCH_SIGNAL_SENTINEL: ${GGML_GAUDI_BATCH_SIGNAL_SENTINEL:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -626,6 +632,12 @@ services:
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
+      # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
+      # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
+      # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
+      # runtime-read knobs, not in the card-only registry.
+      GGML_GAUDI_BATCH_PUBLISH_CONST: ${GGML_GAUDI_BATCH_PUBLISH_CONST:-}
+      GGML_GAUDI_BATCH_SIGNAL_SENTINEL: ${GGML_GAUDI_BATCH_SIGNAL_SENTINEL:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
