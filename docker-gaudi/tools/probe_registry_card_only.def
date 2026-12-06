@@ -381,6 +381,7 @@ KERNEL gemv_q8_0_splitk2 | dead | no dispatch or test reference (manifest + buil
 KERNEL gemv_q8_0_splitk4 | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL gemv_q8_0_splitk8 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL get_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/get_rows_f32_test.cpp
+KERNEL h1317_seqprobe | optin | h1317 item 7: the invalidate-then-load witness ELF for the tail signal's read hazard (the sequence word written externally between iterations, the read form selected by a mode tensor), loaded by name from the h696_mixed rung's GAUDI_H1222_UNIT 8..15 arms; card-only, no sim test by design
 KERNEL i8_pack_blk128 | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL imac_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL k35_probe | test | kernel/probe body; kernel bite: kernels/tests/k35_probe_test.cpp
