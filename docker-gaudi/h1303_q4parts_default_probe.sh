@@ -97,6 +97,10 @@ M27=''
 OUT=''
 SUMLOG=''
 N=0
+# arms that reached the END of the gate block (ok or fault). A bash expansion
+# error inside run_arm aborts the function and the arm loop and then lets the
+# script continue at top level with rc 0, so the DONE line counts this, not N.
+ARMS_DONE=0
 FAULTS=0
 BASE_ENV=()
 RUN_ENV=()
@@ -324,7 +328,7 @@ run_arm() {
     census="$(last_line "$log" 'L10 census:')"
     pcfinal="$(last_line "$log" 'L10 pass cache FINAL')"
     say "  Q4_FLAGLESS q4_decode_parts=$q4 (ABSENT = not resolved on the prefill graph; knob is read only on the decode GEMV; env passed with -u GGML_GAUDI_Q4_DECODE_PARTS)"
-    say "  HINT ${hint_line "$log"}"
+    say "  HINT $(hint_line "$log")"
     say "  ENG_WORDS host_miss_lines=$hostmiss cs_wait_lines=$fallback word_pass_lines=$wordpass"
     say "  CENSUS ${census:-NONE} (recorded; NEW-vs-OLD printed by compare, NOT gated)"
     say "  PCFINAL ${pcfinal:-NONE}"
@@ -383,10 +387,12 @@ run_arm() {
 
     if [ "$bad" -ne 0 ]; then
         FAULTS=$((FAULTS + 1))
+        ARMS_DONE=$((ARMS_DONE + 1))
         say "ARM $a tree=$tree rev=$rev rc=$rc att=$att fault=$fault RESULT=fault"
         say "[$PFX arm $a] STOPPED faults=$FAULTS"
         return 1
     fi
+    ARMS_DONE=$((ARMS_DONE + 1))
     say "ARM $a tree=$tree rev=$rev rc=$rc att=$att fault=0 RESULT=ok"
     return 0
 }
@@ -529,5 +535,14 @@ for _a in ${ARMS//,/ }; do
 done
 
 text_pair_gate
-say "[$PFX $CMD $ARMS] DONE arms=$N faults=$FAULTS"
+# No silent partial run: every requested arm must have reached the end of its
+# gate block. Anything less (an aborted function, a skipped arm) is a failure.
+NREQ=0
+for _a in ${ARMS//,/ }; do NREQ=$((NREQ + 1)); done
+if [ "$ARMS_DONE" -ne "$NREQ" ]; then
+    say "!! INCOMPLETE: $ARMS_DONE of $NREQ arms reached their gates -- this invocation is NOT a result"
+    say "[$PFX $CMD $ARMS] FAILED arms_done=$ARMS_DONE arms_requested=$NREQ faults=$FAULTS"
+    exit 3
+fi
+say "[$PFX $CMD $ARMS] DONE arms=$ARMS_DONE faults=$FAULTS"
 exit 0
