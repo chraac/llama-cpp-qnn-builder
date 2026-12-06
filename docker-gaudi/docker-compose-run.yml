@@ -443,6 +443,10 @@ services:
       # runtime-read knobs, not in the card-only registry.
       GGML_GAUDI_BATCH_PUBLISH_CONST: ${GGML_GAUDI_BATCH_PUBLISH_CONST:-}
       GGML_GAUDI_BATCH_SIGNAL_SENTINEL: ${GGML_GAUDI_BATCH_SIGNAL_SENTINEL:-}
+      # h1317 item 11: BATCH_SIGNAL_SELFWITNESS selects the self-witnessing
+      # publish (store into the word, invalidate + read it back, copy what was
+      # read into op 0 slot 21). Forwarded; a runtime-read knob.
+      GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS: ${GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -638,6 +642,10 @@ services:
       # runtime-read knobs, not in the card-only registry.
       GGML_GAUDI_BATCH_PUBLISH_CONST: ${GGML_GAUDI_BATCH_PUBLISH_CONST:-}
       GGML_GAUDI_BATCH_SIGNAL_SENTINEL: ${GGML_GAUDI_BATCH_SIGNAL_SENTINEL:-}
+      # h1317 item 11: BATCH_SIGNAL_SELFWITNESS selects the self-witnessing
+      # publish (store into the word, invalidate + read it back, copy what was
+      # read into op 0 slot 21). Forwarded; a runtime-read knob.
+      GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS: ${GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
