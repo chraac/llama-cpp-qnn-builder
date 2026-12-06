@@ -1,11 +1,13 @@
 #!/bin/bash
 # h1312 Part D -- token A/B of GGML_GAUDI_BATCH_MERGE_WAIT on the Gaudi2 card.
 #
-# The knob (default off) folds each partition's wait launch into its op launch,
-# so a decode pass submits one CB per partition instead of two.  Both arms run
-# the SAME binary (build_gaudi_merge, rev a0748a4db5, attributed by md5):
-#   OLD  the product configuration, knob absent
-#   NEW  the product configuration + GGML_GAUDI_BATCH_MERGE_WAIT=1
+# The knob folds each partition's wait launch into its op launch, so a decode
+# pass submits one CB per partition instead of two.  Both arms run the SAME
+# binary (build_gaudi_merge, attributed by md5).  H1312_MODE frames the arms:
+#   knob (default):  OLD = knob absent,  NEW = GGML_GAUDI_BATCH_MERGE_WAIT=1
+#   flip:            OLD = OFF (=0),     NEW = DEFAULT (knob unset)
+# The arm labels stay OLD/NEW in file names so round-1/round-2 logs remain
+# distinguishable; the summary states which label is OFF and which is DEFAULT.
 # Product configuration (BOTH arms): every inherited GGML_GAUDI_* variable is
 # unset inside the container, then
 #   GGML_GAUDI_KERNEL_PATH=<tree>/kernels GGML_GAUDI_REQUIRE_LUTS=1
@@ -40,12 +42,13 @@
 # GATES per process (first failure stops): container rc 0; >=1 card attestation
 # line; 0 `MOCK launcher`; 0 hard-fault strings (h1291 regex); 0 `mailbox host
 # wait missed`; the [gaudi-knobs] line present and GGML_GAUDI_BATCH_MERGE_WAIT
-# reads (unset) for OLD and 1 for NEW (anchor: absent); the four bench rows
-# (bench/anchor); >=1 `batch pass:` line (trace); a non-empty generation (text).
+# reads the mode's expected state (knob: OLD (unset), NEW 1; flip: OLD 0, NEW
+# (unset); anchor: absent); the four bench rows (bench/anchor); >=1 `batch pass:`
+# line (trace); a non-empty generation (text).
 # The incomplete-run guard prints `!! INCOMPLETE` and exits 3 if fewer arms than
 # requested reached their gates.
 #
-# Test seam: H1312_ROOT, H1312_OUT, H1312_OUT_CONT, H1312_MODEL_CONT,
+# Test seam: H1312_MODE, H1312_ROOT, H1312_OUT, H1312_OUT_CONT, H1312_MODEL_CONT,
 #            H1312_REV_MERGE, H1312_REV_ANCHOR, H1312_DOCKER, H1312_STUB,
 #            H1312_SUMDIR, H1312_SKIP_MD5.
 set -u
@@ -59,10 +62,11 @@ MODEL_DIR="$ROOT/build_gaudi/models"
 OUT="${H1312_OUT:-$ROOT/run_logs/gaudi/device}"
 OUT_CONT="${H1312_OUT_CONT:-/mnt/run_logs/gaudi/device}"
 MODEL_CONT="${H1312_MODEL_CONT:-/mnt/models}"
-REV_MERGE="${H1312_REV_MERGE:-8693d170cf}"
+REV_MERGE="${H1312_REV_MERGE:-5480eb2578}"
 REV_ANCHOR="${H1312_REV_ANCHOR:-07e4aafc28}"
 DOCKER="${H1312_DOCKER:-docker}"
 STUB="${H1312_STUB:-0}"
+MODE="${H1312_MODE:-knob}"
 SUMDIR="${H1312_SUMDIR:-$ROOT/run_logs/gaudi}"
 
 M27="$MODEL_DIR/Qwen3.8-27B-q4.gguf"
@@ -75,9 +79,9 @@ TRACE_ARGS='-p 0 -n 64 -r 1 -ngl 99 -lm dio -v'
 PROMPT='The capital of France is'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no pass snapshot|exceeds LUT cache|no usable device|device reset|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|std::bad_alloc|Segmentation fault|Aborted \(core'
 
-EXPECT_BRINGUP=28fc9749145a49ac230811e8a08a6179
-EXPECT_BENCH=33db132114e3dfa2a2b93e35b6adb7a5
-EXPECT_LIB=611223f511e6950267c1a885a75ed19e
+EXPECT_BRINGUP=eeb7bc0d864394ae0c00dca7f32b6215
+EXPECT_BENCH=ef118abc96ef58c591c43dd1b95c2a6b
+EXPECT_LIB=a9540ddfe8f9049f5d9514d3c9e37dde
 EXPECT_ANCHOR_BENCH=1b79380e75e7c8557bbe34565686aa79
 
 ARMS_DONE=0
@@ -93,9 +97,38 @@ usage() {
 }
 
 die() { echo "$PFX: $*" >&2; exit 1; }
+case "$MODE" in knob|flip) ;; *) die "H1312_MODE must be knob or flip (got '$MODE')" ;; esac
 md5of() { md5sum "$1" 2>/dev/null | awk '{print $1}'; }
 last_line() { grep -a -F -- "$2" "$1" 2>/dev/null | tail -1; }
 knob_val() { grep -a -o "$2=[^ ]*" "$1" 2>/dev/null | tail -1; }
+
+# The arm's knob assignment and the state its [gaudi-knobs] line must read.
+# knob mode: the fold is opt-in, so OLD sets nothing and NEW sets =1.
+# flip mode: the source default is ON, so OLD is the OFF arm (=0) and NEW is
+# the DEFAULT arm (nothing set).  Labels stay OLD/NEW on purpose.
+arm_extra() { # <OLD|NEW> -> env assignment words (may be empty)
+    case "$MODE:$1" in
+        knob:OLD) echo '' ;;
+        knob:NEW) echo 'GGML_GAUDI_BATCH_MERGE_WAIT=1' ;;
+        flip:OLD) echo 'GGML_GAUDI_BATCH_MERGE_WAIT=0' ;;
+        flip:NEW) echo '' ;;
+    esac
+}
+arm_expect() { # <OLD|NEW> -> expected knob value text
+    case "$MODE:$1" in
+        knob:OLD) echo '(unset)' ;;
+        knob:NEW) echo '1' ;;
+        flip:OLD) echo '0' ;;
+        flip:NEW) echo '(unset)' ;;
+    esac
+}
+mode_desc() {
+    if [ "$MODE" = flip ]; then
+        echo 'OLD=OFF (GGML_GAUDI_BATCH_MERGE_WAIT=0) NEW=DEFAULT (knob unset)'
+    else
+        echo 'OLD=knob absent NEW=GGML_GAUDI_BATCH_MERGE_WAIT=1'
+    fi
+}
 
 say() {
     echo "$@"
@@ -176,7 +209,7 @@ census_num() { # <log> <submitted|flushes>
 gate_proc() { # <logname> <arm> <rc> <kind>
     local logname=$1 arm=$2 rc=$3 kind=$4
     local path="$OUT/$logname"
-    local att mock fault hostmiss keep knobs mw cap bad=0 m
+    local att mock fault hostmiss keep knobs mw cap bad=0 m want
 
     say "  RUN rc=$rc log=$logname kind=$kind arm=$arm"
     if [ ! -s "$path" ]; then
@@ -226,12 +259,9 @@ gate_proc() { # <logname> <arm> <rc> <kind>
             [ -z "$mw" ] || { say "  !! anchor merge knob reads '$mw' (release tree must not know it)"; bad=1; }
             ;;
         *)
-            case "$arm" in
-                OLD) [ "$mw" = 'GGML_GAUDI_BATCH_MERGE_WAIT=(unset)' ] \
-                        || { say "  !! ENGAGEMENT: OLD merge knob reads '${mw:-ABSENT}', expected (unset)"; bad=1; } ;;
-                NEW) [ "$mw" = 'GGML_GAUDI_BATCH_MERGE_WAIT=1' ] \
-                        || { say "  !! ENGAGEMENT: NEW merge knob reads '${mw:-ABSENT}', expected 1"; bad=1; } ;;
-            esac
+            want="$(arm_expect "$arm")"
+            [ "$mw" = "GGML_GAUDI_BATCH_MERGE_WAIT=$want" ] \
+                || { say "  !! ENGAGEMENT: $arm merge knob reads '${mw:-ABSENT}', expected $want"; bad=1; }
             ;;
     esac
     case "$cap" in
@@ -356,7 +386,7 @@ run_bench_arm() { # <tag> <arm> <n>
     local tag=$1 arm=$2 n=$3
     local log extra=''
     log="${PFX}_${tag}_${arm}_${n}.${REV_MERGE}.log"
-    [ "$arm" = NEW ] && extra='GGML_GAUDI_BATCH_MERGE_WAIT=1'
+    extra="$(arm_extra "$arm")"
     CUR_LOG="$log"
     local inner
     inner="$(inner_bench /mnt/build_gaudi_merge "$(model_cont "$tag")" "$BENCH_ARGS" "$extra" "$OUT_CONT/$log")"
@@ -395,13 +425,14 @@ run_timing() { # <tag>
 
 # ---- traced engagement ----------------------------------------------------
 run_trace() { # <tag>
-    local tag=$1 arm extra log inner rc
+    local tag=$1 arm extra log inner rc ae
     begin_phase "trace_$tag"
     first_contact
     NREQ=2
     for arm in OLD NEW; do
         extra='GGML_GAUDI_BATCH_TRACE=1 GGML_GAUDI_LAUNCH_TIMING=1'
-        [ "$arm" = NEW ] && extra="$extra GGML_GAUDI_BATCH_MERGE_WAIT=1"
+        ae="$(arm_extra "$arm")"
+        [ -n "$ae" ] && extra="$extra $ae"
         log="${PFX}_trace_${tag}_${arm}.${REV_MERGE}.log"
         CUR_LOG="$log"
         inner="$(inner_bench /mnt/build_gaudi_merge "$(model_cont "$tag")" "$TRACE_ARGS" "$extra" "$OUT_CONT/$log")"
@@ -438,8 +469,7 @@ run_text() {
     first_contact
     NREQ=2
     for arm in OLD NEW; do
-        extra=''
-        [ "$arm" = NEW ] && extra='GGML_GAUDI_BATCH_MERGE_WAIT=1'
+        extra="$(arm_extra "$arm")"
         log="${PFX}_text_27b_${arm}.${REV_MERGE}.log"
         CUR_LOG="$log"
         inner="$(inner_text "$extra" "$OUT_CONT/$log")"
@@ -545,6 +575,7 @@ summary_model() { # <tag> <count>
     local tag=$1 cnt=$2 m arm vals mean
     say ""
     say "---- $tag (merge tree $REV_MERGE, $cnt processes per arm) ----"
+    say "  mode=$MODE: $(mode_desc)"
     for m in pp512 tg16 tg64 tg256; do
         local om nm
         om=$(mean_of $(arm_rows "$tag" OLD "$cnt" "$m"))
