@@ -435,6 +435,8 @@ services:
       GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_RETRY: ${GGML_GAUDI_BATCH_SIGNAL_RETRY:-}
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
+      GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
+      GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -622,6 +624,8 @@ services:
       GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_RETRY: ${GGML_GAUDI_BATCH_SIGNAL_RETRY:-}
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
+      GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
+      GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
