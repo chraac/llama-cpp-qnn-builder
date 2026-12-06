@@ -25,12 +25,10 @@
 #                     GGML_GAUDI_LAUNCH_TIMING=1 (the census/'chunks:' line is
 #                     gated on LAUNCH_TIMING, gaudi-launch-hlthunk.cpp:795/806),
 #                     -p 0 -n 64 -r 1 -v.
-#   text              one 27B llama-cli process per arm (OLD, NEW).  The merge
-#                     tree was built without llama-cli; the frontend and its
-#                     host libraries are taken from build_gaudi_new (same
-#                     libllama.so, same libggml.so, GGML_BACKEND_API_VERSION 3)
-#                     and the gaudi backend is the merge tree's, loaded from the
-#                     composed dir.  Engagement is proven by the [gaudi-knobs]
+#   text              one 27B llama-cli process per arm (OLD, NEW).  Both arms
+#                     run the merge tree's own llama-cli with the merge tree's
+#                     libraries (build_gaudi_merge), so every arm is the same
+#                     binary.  Engagement is proven by the [gaudi-knobs]
 #                     merge-knob line and the card attestation.
 #   anchor            one OLD process on build_gaudi_new (rev 07e4aafc28), same
 #                     product configuration and bench line (not a gate).
@@ -61,7 +59,7 @@ MODEL_DIR="$ROOT/build_gaudi/models"
 OUT="${H1312_OUT:-$ROOT/run_logs/gaudi/device}"
 OUT_CONT="${H1312_OUT_CONT:-/mnt/run_logs/gaudi/device}"
 MODEL_CONT="${H1312_MODEL_CONT:-/mnt/models}"
-REV_MERGE="${H1312_REV_MERGE:-a0748a4db5}"
+REV_MERGE="${H1312_REV_MERGE:-8693d170cf}"
 REV_ANCHOR="${H1312_REV_ANCHOR:-07e4aafc28}"
 DOCKER="${H1312_DOCKER:-docker}"
 STUB="${H1312_STUB:-0}"
@@ -77,9 +75,9 @@ TRACE_ARGS='-p 0 -n 64 -r 1 -ngl 99 -lm dio -v'
 PROMPT='The capital of France is'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no pass snapshot|exceeds LUT cache|no usable device|device reset|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|std::bad_alloc|Segmentation fault|Aborted \(core'
 
-EXPECT_BRINGUP=78d64f97c03cddcae9850f28e997e276
-EXPECT_BENCH=f26bf5bbdffbc93d5a3a0ccc610521d4
-EXPECT_LIB=21e058ea5b10eeb5b48614c17cba6020
+EXPECT_BRINGUP=28fc9749145a49ac230811e8a08a6179
+EXPECT_BENCH=33db132114e3dfa2a2b93e35b6adb7a5
+EXPECT_LIB=611223f511e6950267c1a885a75ed19e
 EXPECT_ANCHOR_BENCH=1b79380e75e7c8557bbe34565686aa79
 
 ARMS_DONE=0
@@ -149,24 +147,15 @@ inner_bench() {
         'exit $rc'
 }
 
-# text inner script: compose the release frontend with the merge backend in a
-# container-local dir, so the backend loader (exe dir first, then cwd) sees only
-# the merge tree's libggml-gaudi.so.  $1 extra env words, $2 log path.
+# text inner script: run the merge tree's own llama-cli with the merge tree's
+# libraries.  $1 extra env words, $2 log path.
 inner_text() {
     printf '%s\n' \
-        'd=/tmp/h1312_cli' \
-        'rm -rf "$d" || exit 92' \
-        'mkdir -p "$d" || exit 92' \
-        'cp /mnt/build_gaudi_new/llama-cli "$d"/ || exit 92' \
-        'for f in /mnt/build_gaudi_new/*.so*; do ln -sf "$f" "$d"/ 2>/dev/null || :; done' \
-        'ln -sf /mnt/build_gaudi_merge/libggml-gaudi.so "$d"/ 2>/dev/null || exit 92' \
-        'ln -sf /mnt/build_gaudi_merge/libggml-gaudi.so.1 "$d"/ 2>/dev/null || exit 92' \
-        'ln -sf /mnt/build_gaudi_merge/libggml-gaudi.so.1.1.1 "$d"/ 2>/dev/null || :' \
-        'cd "$d" || exit 92' \
+        'cd /mnt/build_gaudi_merge || exit 92' \
         'u=""' \
         'for n in $(env | grep -oE "^GGML_GAUDI_[A-Za-z0-9_]*=" | tr -d "=" | sort -u); do u="$u -u $n"; done' \
         'unset GAUDI_SUBMIT' \
-        "env \$u GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi_merge/kernels GGML_GAUDI_REQUIRE_LUTS=1 GGML_GAUDI_LAUNCH=hlthunk GGML_GAUDI_PASS_CACHE=1 $1 LD_LIBRARY_PATH=\$d:/usr/local/lib ./llama-cli -m /mnt/models/Qwen3.8-27B-q4.gguf -c 512 -p '$PROMPT' -n 16 --ignore-eos -ngl 99 --temp 0 -st -nkvo -v 1> $2.out 2> $2.err" \
+        "env \$u GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi_merge/kernels GGML_GAUDI_REQUIRE_LUTS=1 GGML_GAUDI_LAUNCH=hlthunk GGML_GAUDI_PASS_CACHE=1 $1 LD_LIBRARY_PATH=/mnt/build_gaudi_merge:/usr/local/lib ./llama-cli -m /mnt/models/Qwen3.8-27B-q4.gguf -c 512 -p '$PROMPT' -n 16 --ignore-eos -ngl 99 --temp 0 -st -nkvo -v 1> $2.out 2> $2.err" \
         'rc=$?' \
         "cat $2.out $2.err > $2 2>/dev/null || :" \
         "echo \$rc > $2.rc" \
@@ -455,7 +444,7 @@ run_text() {
         CUR_LOG="$log"
         inner="$(inner_text "$extra" "$OUT_CONT/$log")"
         say ""
-        say "== text arm $arm model=27b rev=$REV_MERGE (release frontend + merge backend) =="
+        say "== text arm $arm model=27b rev=$REV_MERGE (merge tree binary) =="
         say "  CMD: llama-cli -m Qwen3.8-27B-q4.gguf -c 512 -p '$PROMPT' -n 16 --ignore-eos -ngl 99 --temp 0 -st -nkvo -v  env: ${extra:-none}"
         rc=0
         run_cont "$inner" -v "$TREE_MERGE:/mnt/build_gaudi_merge:rx" -v "$TREE_ANCHOR:/mnt/build_gaudi_new:rx" -v "$MODEL_DIR:/mnt/models:rx" || rc=$?
