@@ -481,6 +481,10 @@ services:
       # closer signal (slot 23); it runs only if the closer wait retired.
       # Unset/empty/exactly "0" = off. Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_WITNESS: ${GGML_GAUDI_BATCH_CLOSER_WITNESS:-}
+      # h1317 item 24: retarget the closer signal's store from the host mirror
+      # page to a DEVICE mailbox word (op 0 slot 24); everything else unchanged.
+      # Unset/empty/exactly "0" = off. Forwarded in both run services.
+      GGML_GAUDI_BATCH_CLOSER_DEVICE: ${GGML_GAUDI_BATCH_CLOSER_DEVICE:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
@@ -707,6 +711,10 @@ services:
       # closer signal (slot 23); it runs only if the closer wait retired.
       # Unset/empty/exactly "0" = off. Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_WITNESS: ${GGML_GAUDI_BATCH_CLOSER_WITNESS:-}
+      # h1317 item 24: retarget the closer signal's store from the host mirror
+      # page to a DEVICE mailbox word (op 0 slot 24); everything else unchanged.
+      # Unset/empty/exactly "0" = off. Forwarded in both run services.
+      GGML_GAUDI_BATCH_CLOSER_DEVICE: ${GGML_GAUDI_BATCH_CLOSER_DEVICE:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
