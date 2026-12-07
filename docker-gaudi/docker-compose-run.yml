@@ -479,6 +479,12 @@ services:
       # byte for byte (the A/B control). Forwarded in both run services; a
       # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
+      # h1320 Item 3: time the scal pass's own host cost — the list build, the
+      # list staging with its completion wait, the submit loop, and the previous
+      # pass's retirement. Unset/empty/exactly "0" = off (default; no clock read,
+      # no line printed); any other value = on, printing ONE [scal-pass-timing]
+      # summary line at exit. Forwarded in both run services; a runtime-read knob.
+      GGML_GAUDI_SCAL_PASS_TIMING: ${GGML_GAUDI_SCAL_PASS_TIMING:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
@@ -734,6 +740,12 @@ services:
       # byte for byte (the A/B control). Forwarded in both run services; a
       # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
+      # h1320 Item 3: time the scal pass's own host cost — the list build, the
+      # list staging with its completion wait, the submit loop, and the previous
+      # pass's retirement. Unset/empty/exactly "0" = off (default; no clock read,
+      # no line printed); any other value = on, printing ONE [scal-pass-timing]
+      # summary line at exit. Forwarded in both run services; a runtime-read knob.
+      GGML_GAUDI_SCAL_PASS_TIMING: ${GGML_GAUDI_SCAL_PASS_TIMING:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
