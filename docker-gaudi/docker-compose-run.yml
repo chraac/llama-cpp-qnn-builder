@@ -261,6 +261,11 @@ services:
       # 0x0F/0x0f/15 = Synapse's per-launch exec form; any other value refuses
       # the launch by name). Forwarded in both run services; a runtime-read knob.
       GGML_GAUDI_TPC_CMD: ${GGML_GAUDI_TPC_CMD:-}
+      # h1317 item 17: the sync-class launch tpc_cmd (publish/tail signal, wait,
+      # closer wait, closer signal). Unset/empty follows GGML_GAUDI_TPC_CMD;
+      # exactly 0x0F/0x0f/15 = 0x0F for the sync class only; any other value
+      # refuses the launch by name. Forwarded in both run services.
+      GGML_GAUDI_TPC_CMD_SYNC: ${GGML_GAUDI_TPC_CMD_SYNC:-}
       GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
       # h579: the l_pre internal split timer (inert unless set).
@@ -1174,6 +1179,11 @@ services:
       # 0x0F/0x0f/15 = Synapse's per-launch exec form; any other value refuses
       # the launch by name). Forwarded in both run services; a runtime-read knob.
       GGML_GAUDI_TPC_CMD: ${GGML_GAUDI_TPC_CMD:-}
+      # h1317 item 17: the sync-class launch tpc_cmd (publish/tail signal, wait,
+      # closer wait, closer signal). Unset/empty follows GGML_GAUDI_TPC_CMD;
+      # exactly 0x0F/0x0f/15 = 0x0F for the sync class only; any other value
+      # refuses the launch by name. Forwarded in both run services.
+      GGML_GAUDI_TPC_CMD_SYNC: ${GGML_GAUDI_TPC_CMD_SYNC:-}
       # S13 chunk diet: work items a non-GEMV decode launch needs per partition
       # (default 8, never below 4 partitions; 0 = off)
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
