@@ -451,6 +451,14 @@ services:
       # Forwarded so --env reaches the container. A runtime-read knob: not in the
       # card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
+      # h1317 Item 26: bracket each dispatch in the scal pass's scheduler program
+      # with the vendor's per-launch ALLOC_BARRIER_V2 + DISPATCH_BARRIER pair (a
+      # TPC group, alloc target 25 = 24 engines + force_order, alloc+release in
+      # the same packet, no watchdog). Unset/empty/exactly "0" = off (the
+      # byte-identical barrier-less program); any other value = on. Forwarded so
+      # --env reaches the container in both run services. A runtime-read knob: not
+      # in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
@@ -681,6 +689,14 @@ services:
       # Forwarded so --env reaches the container. A runtime-read knob: not in the
       # card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUTE: ${GGML_GAUDI_SCAL_PASS_ROUTE:-}
+      # h1317 Item 26: bracket each dispatch in the scal pass's scheduler program
+      # with the vendor's per-launch ALLOC_BARRIER_V2 + DISPATCH_BARRIER pair (a
+      # TPC group, alloc target 25 = 24 engines + force_order, alloc+release in
+      # the same packet, no watchdog). Unset/empty/exactly "0" = off (the
+      # byte-identical barrier-less program); any other value = on. Forwarded so
+      # --env reaches the container in both run services. A runtime-read knob: not
+      # in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
