@@ -471,6 +471,14 @@ services:
       # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
       # on (a multi-engine pass is left unchanged by the unit's guard). Forwarded.
       GGML_GAUDI_SCAL_PASS_CPU_ALL: ${GGML_GAUDI_SCAL_PASS_CPU_ALL:-}
+      # h1317 Item 38: schedule a pass whose list count does not fit one 256-B
+      # scheduler window as several one-window programs, queued back to back on
+      # the same stream with no wait between them (the lists themselves are
+      # unchanged). Unset/empty/any value except exactly "0" = on (the default);
+      # exactly "0" = off, keeping the pre-Item-38 single program and its refusal
+      # byte for byte (the A/B control). Forwarded in both run services; a
+      # runtime-read knob, not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
@@ -718,6 +726,14 @@ services:
       # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
       # on (a multi-engine pass is left unchanged by the unit's guard). Forwarded.
       GGML_GAUDI_SCAL_PASS_CPU_ALL: ${GGML_GAUDI_SCAL_PASS_CPU_ALL:-}
+      # h1317 Item 38: schedule a pass whose list count does not fit one 256-B
+      # scheduler window as several one-window programs, queued back to back on
+      # the same stream with no wait between them (the lists themselves are
+      # unchanged). Unset/empty/any value except exactly "0" = on (the default);
+      # exactly "0" = off, keeping the pre-Item-38 single program and its refusal
+      # byte for byte (the A/B control). Forwarded in both run services; a
+      # runtime-read knob, not in the card-only registry.
+      GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
