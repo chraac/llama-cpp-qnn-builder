@@ -251,6 +251,12 @@ services:
       GGML_GAUDI_TPC_PARTS: ${GGML_GAUDI_TPC_PARTS:-}
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
       GGML_GAUDI_KERNEL_CACHE: ${GGML_GAUDI_KERNEL_CACHE:-}
+      # h1317 Item 12d: which scal pool the kernel loader puts a TPC ELF in.
+      # Unset/empty/"0" = hbm_shared (today's behaviour); "global_hbm" = scal's
+      # global_hbm (Synapse keeps TPC code in global HBM, only ECB lists in
+      # shared). Forwarded so --env reaches the container; a runtime-read knob,
+      # not in the card-only registry.
+      GGML_GAUDI_KERNEL_POOL: ${GGML_GAUDI_KERNEL_POOL:-}
       GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
       # h579: the l_pre internal split timer (inert unless set).
@@ -1126,6 +1132,12 @@ services:
       # 12 is the middle of the measured flat region (h4-notes §22.9)
       GGML_GAUDI_DECODE_PARTS: ${GGML_GAUDI_DECODE_PARTS:-}
       GGML_GAUDI_KERNEL_CACHE: ${GGML_GAUDI_KERNEL_CACHE:-}
+      # h1317 Item 12d: which scal pool the kernel loader puts a TPC ELF in.
+      # Unset/empty/"0" = hbm_shared (today's behaviour); "global_hbm" = scal's
+      # global_hbm (Synapse keeps TPC code in global HBM, only ECB lists in
+      # shared). Forwarded so --env reaches the container; a runtime-read knob,
+      # not in the card-only registry.
+      GGML_GAUDI_KERNEL_POOL: ${GGML_GAUDI_KERNEL_POOL:-}
       # S13 chunk diet: work items a non-GEMV decode launch needs per partition
       # (default 8, never below 4 partitions; 0 = off)
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
