@@ -468,6 +468,10 @@ services:
       GGML_GAUDI_BATCH_TAIL_WITNESS: ${GGML_GAUDI_BATCH_TAIL_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
+      # h1317 item 19: the closer wait uses wait_idx_rstpref (Synapse's
+      # cache_invalidate(SW_D | SW_RST_D_PREF) instead of SW_D). Unset/empty/
+      # exactly "0" = off; mutually exclusive with BATCH_WAIT_FLUSH. Forwarded.
+      GGML_GAUDI_BATCH_WAIT_RSTPREF: ${GGML_GAUDI_BATCH_WAIT_RSTPREF:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
@@ -681,6 +685,10 @@ services:
       GGML_GAUDI_BATCH_TAIL_WITNESS: ${GGML_GAUDI_BATCH_TAIL_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
+      # h1317 item 19: the closer wait uses wait_idx_rstpref (Synapse's
+      # cache_invalidate(SW_D | SW_RST_D_PREF) instead of SW_D). Unset/empty/
+      # exactly "0" = off; mutually exclusive with BATCH_WAIT_FLUSH. Forwarded.
+      GGML_GAUDI_BATCH_WAIT_RSTPREF: ${GGML_GAUDI_BATCH_WAIT_RSTPREF:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;

@@ -211,7 +211,7 @@
 # Every arm is its own process. A device FAULT ends the ladder: no retry.
 # FAULT also covers an arm that reset the card but exited rc 1: its log carries
 # `rx to-out ... wait=-1` or `readback=0` (t1c, 2026-12-03).
-# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>
+# Usage: ./h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|u21|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>
 #   H1222_IMAGE   carrier image (default h383_base.bin); the TPC cell rides its
 #                 recipe context exactly as h696's did
 #   H1222_TARGET  alloc-barrier target override (default 25 = 24 engines + order);
@@ -392,6 +392,11 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # wait_idx), both on the card-proven u16 shape (gp image + probe CB).
         u19) cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps="${H1222_ITERS:-30}"; h2d=1; barriers=1; wait=1; listform=1; unit=19; scalcopy=1; route=vendor ;;
         u20) cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps="${H1222_ITERS:-30}"; h2d=1; barriers=1; wait=1; listform=1; unit=20; scalcopy=1; route=vendor ;;
+        # h1317 Item 19: signal_fence then wait_idx_rstpref (Synapse's
+        # cache_invalidate(SW_D | SW_RST_D_PREF) wait), both through the launcher's
+        # kernel_loader with the production CB form — u20's shape with the
+        # reset-prefetch wait in place of the shipped wait_idx.
+        u21) cell=tpc; abn=1; opcode=5; cpus=24; form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; reps="${H1222_ITERS:-30}"; h2d=1; barriers=1; wait=1; listform=1; unit=21; scalcopy=1; route=vendor ;;
         # ladder12 (2026-12-04): ladder9's barrier-less single launch, then ONE
         # legacy hlthunk TPC CS on qid 20 left pending under scal_init and the
         # TPC0 QMAN handshake registers read at that moment. TPC-only cell so
@@ -415,7 +420,7 @@ run_arm() { # $1 = arm ; returns the bringup rc
         # it, and while the legacy TPC CS is pending. One arm, one container,
         # reset-bearing by design.
         t1_pend_sob)   cell=tpc; abn=1; opcode=5; cpus=1;  form=1; cmd=0x0F; so_index=0x400; so_msg=0x80000001; target=25; h2d=1; barriers=1; wait=1; qmread=1; pending=1; pqcread=1; sobdump=1 ;;
-        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; return 2 ;;
+        *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|u21|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; return 2 ;;
     esac
     # an arm's own target wins; H1222_TARGET only applies where the arm has none
     [ -n "$target" ] || target="${H1222_TARGET:-25}"
@@ -1075,7 +1080,7 @@ ladder19() {
 }
 
 case "$LADDER" in
-    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20)
+    a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|u21)
         # h1317: a single arm that takes run_arm's early-FAULT path (readback=0)
         # never sets these, and `set -u` then kills the script with "ARM_FILL:
         # unbound variable" AFTER the device work is complete -- a false FAULT
@@ -1102,7 +1107,7 @@ case "$LADDER" in
     ladder17) ladder17 ;;
     ladder18) ladder18 ;;
     ladder19) ladder19 ;;
-    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; exit 2 ;;
+    *) echo "usage: h1222_probe.sh <a0|t1|t2|t3|tnop|tnop2|twreg|t1b|t1c|t1c2|t1d|t1d2|t1e|t1pad|t3n|t3x|mix1|mix24|mix24_pdma|mix24_rep4|mix1_tx|mix24_rep4_tx|mix24_pdma_tx|mme_vl|mix24_rep4_vl|mix24_rep4_chk|t24_rep2_vl|t24_rep2_vl_b2b|mix24_rep2_vl_b2b|t1_rep1_nb|t1_rep2_nb|t24_rep2_nb|mix24_rep2_y1|mix24_rep2_y2|t24_rep2_y2|t1_rep2_d7|t1_rep2_d1|t1_rep2_d2|t1_rep2_d4|t24_rep2_d7|t24_rep2_d1|mix24_rep2_d1|t1_pend|t1_pend_f1|t1_pend_f7|t1_pend_f8|t1_pend_pqc|t1_pend_sob|t24_rep2_vl_d1|mix24_rep2_vl_d1|t24_rep4_d1|mix24_rep4_d1|mix24_rep4_vl_d1|c1_sram|c1_sram_t|c1_multidesc|c1_pereng|c2_b2b|c2_b2b_plant|c2_b2b_p|c2_b2b_c|u0|u1|u2|u3|u5|u6|u7|u8|u9|u10|u11|u12|u13|u14|u15|u16|u17|u18|u19|u20|u21|ladder|ladder2|ladder3|ladder4|ladder5|ladder6|ladder7|ladder8|ladder9|ladder10|ladder11|ladder12|ladder13|ladder15|ladder16|ladder17|ladder18|ladder19>" >&2; exit 2 ;;
 esac
 
 # ---- the ladder -------------------------------------------------------------
