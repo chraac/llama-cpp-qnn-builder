@@ -381,6 +381,11 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h1317 item 15: pass the Gaudi2 ARC-FW synapse config (sync_scheme_mode=1)
+      # as scal_init's fourth argument. Unset/empty = nullptr exactly as before;
+      # exactly "1" = scheme 1; any other value refuses the init by name.
+      # Forwarded in both run services; a runtime-read knob.
+      GGML_GAUDI_SCAL_FW_SYNC_SCHEME: ${GGML_GAUDI_SCAL_FW_SYNC_SCHEME:-}
       # h798: the claim's ECB-list area aperture. Unset/empty (or anything but
       # exactly "host_shared") = the hlthunk host map at core 0xa0010000,
       # byte-identical; "host_shared" = a scal `host_shared` buffer (region 9),
@@ -589,6 +594,11 @@ services:
       # env_on). The seam it gates is opt-in and byte-for-byte the old path
       # when empty, so forwarding it here is behaviour-neutral while unset.
       GGML_GAUDI_SCAL_OPERANDS: ${GGML_GAUDI_SCAL_OPERANDS:-}
+      # h1317 item 15: pass the Gaudi2 ARC-FW synapse config (sync_scheme_mode=1)
+      # as scal_init's fourth argument. Unset/empty = nullptr exactly as before;
+      # exactly "1" = scheme 1; any other value refuses the init by name.
+      # Forwarded in both run services; a runtime-read knob.
+      GGML_GAUDI_SCAL_FW_SYNC_SCHEME: ${GGML_GAUDI_SCAL_FW_SYNC_SCHEME:-}
       # h798: the claim's ECB-list area aperture. Unset/empty (or anything but
       # exactly "host_shared") = the hlthunk host map at core 0xa0010000,
       # byte-identical; "host_shared" = a scal `host_shared` buffer (region 9),
