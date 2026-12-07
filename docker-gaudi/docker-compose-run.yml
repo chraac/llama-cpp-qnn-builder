@@ -441,6 +441,11 @@ services:
       GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_RETRY: ${GGML_GAUDI_BATCH_SIGNAL_RETRY:-}
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
+      # h1317 item 14: one signal_const chunk on the tail signal's queue
+      # immediately after it (word = op 0 slot 22); the host pre-writes slot 22
+      # = 0x5A5A5A5A each pass and prints it after a miss. Forwarded; a
+      # runtime-read knob.
+      GGML_GAUDI_BATCH_TAIL_WITNESS: ${GGML_GAUDI_BATCH_TAIL_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
@@ -644,6 +649,11 @@ services:
       GGML_GAUDI_BATCH_WITNESS: ${GGML_GAUDI_BATCH_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_RETRY: ${GGML_GAUDI_BATCH_SIGNAL_RETRY:-}
       GGML_GAUDI_BATCH_WITNESS_PRE: ${GGML_GAUDI_BATCH_WITNESS_PRE:-}
+      # h1317 item 14: one signal_const chunk on the tail signal's queue
+      # immediately after it (word = op 0 slot 22); the host pre-writes slot 22
+      # = 0x5A5A5A5A each pass and prints it after a miss. Forwarded; a
+      # runtime-read knob.
+      GGML_GAUDI_BATCH_TAIL_WITNESS: ${GGML_GAUDI_BATCH_TAIL_WITNESS:-}
       GGML_GAUDI_BATCH_SIGNAL_DUAL: ${GGML_GAUDI_BATCH_SIGNAL_DUAL:-}
       GGML_GAUDI_BATCH_WAIT_FLUSH: ${GGML_GAUDI_BATCH_WAIT_FLUSH:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
