@@ -477,6 +477,10 @@ services:
       # exactly "0" = off; mutually exclusive with the other wait selectors.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_NOP: ${GGML_GAUDI_BATCH_CLOSER_NOP:-}
+      # h1317 item 23: one signal_const chunk between the closer wait and the
+      # closer signal (slot 23); it runs only if the closer wait retired.
+      # Unset/empty/exactly "0" = off. Forwarded in both run services.
+      GGML_GAUDI_BATCH_CLOSER_WITNESS: ${GGML_GAUDI_BATCH_CLOSER_WITNESS:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
@@ -699,6 +703,10 @@ services:
       # exactly "0" = off; mutually exclusive with the other wait selectors.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_NOP: ${GGML_GAUDI_BATCH_CLOSER_NOP:-}
+      # h1317 item 23: one signal_const chunk between the closer wait and the
+      # closer signal (slot 23); it runs only if the closer wait retired.
+      # Unset/empty/exactly "0" = off. Forwarded in both run services.
+      GGML_GAUDI_BATCH_CLOSER_WITNESS: ${GGML_GAUDI_BATCH_CLOSER_WITNESS:-}
       # h1317 item 10: BATCH_PUBLISH_CONST selects the constant-flag protocol
       # (signal_const / wait_idx_const, mailbox zeroed per pass); BATCH_SIGNAL_SENTINEL
       # selects the sentinel publish (slot 20 holds 0x5A5A5A5A). Forwarded;
