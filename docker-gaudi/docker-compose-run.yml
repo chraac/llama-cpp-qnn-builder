@@ -459,6 +459,14 @@ services:
       # --env reaches the container in both run services. A runtime-read knob: not
       # in the card-only registry.
       GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
+      # h1317 Item 29: the NOP that ends each static list in the scal pass.
+      # Unset/empty/"pad" = the shipped padding-only end; "switch" = Synapse's
+      # switch_cq=1 end. Forwarded in both run services. A runtime-read knob.
+      GGML_GAUDI_SCAL_PASS_LIST_END: ${GGML_GAUDI_SCAL_PASS_LIST_END:-}
+      # h1317 Item 29: name every static descriptor's engine CPU_INDEX_ALL (0xFE)
+      # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
+      # on (a multi-engine pass is left unchanged by the unit's guard). Forwarded.
+      GGML_GAUDI_SCAL_PASS_CPU_ALL: ${GGML_GAUDI_SCAL_PASS_CPU_ALL:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
@@ -697,6 +705,14 @@ services:
       # --env reaches the container in both run services. A runtime-read knob: not
       # in the card-only registry.
       GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
+      # h1317 Item 29: the NOP that ends each static list in the scal pass.
+      # Unset/empty/"pad" = the shipped padding-only end; "switch" = Synapse's
+      # switch_cq=1 end. Forwarded in both run services. A runtime-read knob.
+      GGML_GAUDI_SCAL_PASS_LIST_END: ${GGML_GAUDI_SCAL_PASS_LIST_END:-}
+      # h1317 Item 29: name every static descriptor's engine CPU_INDEX_ALL (0xFE)
+      # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
+      # on (a multi-engine pass is left unchanged by the unit's guard). Forwarded.
+      GGML_GAUDI_SCAL_PASS_CPU_ALL: ${GGML_GAUDI_SCAL_PASS_CPU_ALL:-}
       # h1317 Item 6: the pass-fault instruments (default OFF: unset/empty/exactly
       # "0"). BATCH_SEQ_DEVICE keeps the pass sequence in a device buffer written
       # over the scal copy transport; BATCH_WITNESS adds a signal chunk that
