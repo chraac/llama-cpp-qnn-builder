@@ -266,6 +266,12 @@ services:
       # exactly 0x0F/0x0f/15 = 0x0F for the sync class only; any other value
       # refuses the launch by name. Forwarded in both run services.
       GGML_GAUDI_TPC_CMD_SYNC: ${GGML_GAUDI_TPC_CMD_SYNC:-}
+      # h1317 item 18: Synapse's launch form. Unset/empty = today's combined
+      # tpc_cmd; "vendor" = the 13-packet prefetch to tsb_cfg_mtrr_2, the
+      # 8 KiB-masked icache base, tpc_cmd 0x10, then the program with 0x0F;
+      # "vendor_nomask" = the same with the base unmasked; any other value
+      # refuses the launch by name. Forwarded in both run services.
+      GGML_GAUDI_TPC_LAUNCH_FORM: ${GGML_GAUDI_TPC_LAUNCH_FORM:-}
       GGML_GAUDI_PROFILE: ${GGML_GAUDI_PROFILE:-}
       GGML_GAUDI_LAUNCH_TIMING: ${GGML_GAUDI_LAUNCH_TIMING:-}
       # h579: the l_pre internal split timer (inert unless set).
@@ -1184,6 +1190,12 @@ services:
       # exactly 0x0F/0x0f/15 = 0x0F for the sync class only; any other value
       # refuses the launch by name. Forwarded in both run services.
       GGML_GAUDI_TPC_CMD_SYNC: ${GGML_GAUDI_TPC_CMD_SYNC:-}
+      # h1317 item 18: Synapse's launch form. Unset/empty = today's combined
+      # tpc_cmd; "vendor" = the 13-packet prefetch to tsb_cfg_mtrr_2, the
+      # 8 KiB-masked icache base, tpc_cmd 0x10, then the program with 0x0F;
+      # "vendor_nomask" = the same with the base unmasked; any other value
+      # refuses the launch by name. Forwarded in both run services.
+      GGML_GAUDI_TPC_LAUNCH_FORM: ${GGML_GAUDI_TPC_LAUNCH_FORM:-}
       # S13 chunk diet: work items a non-GEMV decode launch needs per partition
       # (default 8, never below 4 partitions; 0 = off)
       GGML_GAUDI_MIN_ITEMS_PER_PART: ${GGML_GAUDI_MIN_ITEMS_PER_PART:-}
