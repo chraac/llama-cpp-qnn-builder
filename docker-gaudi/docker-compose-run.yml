@@ -460,8 +460,9 @@ services:
       # in the card-only registry.
       GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
       # h1317 Item 29: the NOP that ends each static list in the scal pass.
-      # Unset/empty/"pad" = the shipped padding-only end; "switch" = Synapse's
-      # switch_cq=1 end. Forwarded in both run services. A runtime-read knob.
+      # h1317 Item 31: the default is now "switch" (Synapse's switch_cq=1 end);
+      # "pad" keeps the padding-only end as the A/B control. Unset/empty/"switch"
+      # = switch. Forwarded in both run services. A runtime-read knob.
       GGML_GAUDI_SCAL_PASS_LIST_END: ${GGML_GAUDI_SCAL_PASS_LIST_END:-}
       # h1317 Item 29: name every static descriptor's engine CPU_INDEX_ALL (0xFE)
       # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
@@ -706,8 +707,9 @@ services:
       # in the card-only registry.
       GGML_GAUDI_SCAL_PASS_BARRIERS: ${GGML_GAUDI_SCAL_PASS_BARRIERS:-}
       # h1317 Item 29: the NOP that ends each static list in the scal pass.
-      # Unset/empty/"pad" = the shipped padding-only end; "switch" = Synapse's
-      # switch_cq=1 end. Forwarded in both run services. A runtime-read knob.
+      # h1317 Item 31: the default is now "switch" (Synapse's switch_cq=1 end);
+      # "pad" keeps the padding-only end as the A/B control. Unset/empty/"switch"
+      # = switch. Forwarded in both run services. A runtime-read knob.
       GGML_GAUDI_SCAL_PASS_LIST_END: ${GGML_GAUDI_SCAL_PASS_LIST_END:-}
       # h1317 Item 29: name every static descriptor's engine CPU_INDEX_ALL (0xFE)
       # for a one-partition pass. Unset/empty/exactly "0" = off; any other value =
