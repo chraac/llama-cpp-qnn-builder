@@ -453,6 +453,10 @@ services:
       # publish (store into the word, invalidate + read it back, copy what was
       # read into op 0 slot 21). Forwarded; a runtime-read knob.
       GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS: ${GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS:-}
+      # h1317 Item 13: the mailbox-word publish chunks use signal_fence (the
+      # shipped signal plus the vendor aso fence after its store); the closer
+      # signal (host mirror page) keeps `signal`. Forwarded; a runtime-read knob.
+      GGML_GAUDI_BATCH_SIGNAL_FENCE: ${GGML_GAUDI_BATCH_SIGNAL_FENCE:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
@@ -652,6 +656,10 @@ services:
       # publish (store into the word, invalidate + read it back, copy what was
       # read into op 0 slot 21). Forwarded; a runtime-read knob.
       GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS: ${GGML_GAUDI_BATCH_SIGNAL_SELFWITNESS:-}
+      # h1317 Item 13: the mailbox-word publish chunks use signal_fence (the
+      # shipped signal plus the vendor aso fence after its store); the closer
+      # signal (host mirror page) keeps `signal`. Forwarded; a runtime-read knob.
+      GGML_GAUDI_BATCH_SIGNAL_FENCE: ${GGML_GAUDI_BATCH_SIGNAL_FENCE:-}
       # h756: the launch-path completion port (staging_upload_at + the batch
       # mailbox copy_h2d_direct). OFF when unset/empty/exactly "0"; ON for any
       # other non-empty value (not env_on). Moves ONLY the completion onto an
