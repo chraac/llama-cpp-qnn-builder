@@ -27,7 +27,12 @@ CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # validated one: from the tag to the end of its line. Generated text never
 # contains "[gaudi-", and a REAL text difference (h1240's failed claim:
 # c010d9c1 vs d7a04dbe) does not contain the tag, so it survives untouched.
-CHATTER = re.compile(r"\[gaudi-[^\n]*\n?")
+# h1319 (2026-12-08): the scal pass prints `[h738] scal alloc site=...` lines to
+# stderr unconditionally (one per allocation, also mid-line), and they are not
+# `[gaudi-...]`. Two identical texts read DIFFERENT on a scal-pass arm (h1319
+# Items 0-2), so the tag class is any `[h<digits>` backend tag. Generated text
+# does not start a bracket tag with "h" and digits.
+CHATTER = re.compile(r"\[(?:gaudi-|h\d+)[^\n]*\n?")
 # whole-line instrumentation without the tag (a trace line alone on its line)
 INSTR_LINE = re.compile(r"^\s*(?:ggml-gaudi: (?:launch|q4) trace:|CHAIN \d+)")
 
