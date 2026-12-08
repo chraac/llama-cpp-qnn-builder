@@ -12,36 +12,9 @@
 # This sweep separates them: hold the shape fixed, move `parts`.
 #   parts=1  -> all 10 items on one partition, serial per item: ~10x one item
 #               if the rung partitions, ~1x if it does not.
-set -u
-[ -d /mnt/build_gaudi ] || { echo "h1054c: not in the device container" >&2; exit 1; }
-cd /mnt/build_gaudi || exit 1
-REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
-OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"; mkdir -p "$OUT" || exit 1
-LOG="$OUT/h1054c.$REV.log"; : > "$LOG"
-FAULT_RE='spills to VLM|tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no pass snapshot|exceeds LUT cache'
+#
+# SUPERSEDED by h1265 (2026-12-04): the numeric GAUDI_STAGE arms pass an empty body, which the rung refuses. The rung
+# refuses it; kept as a stub so a plan record's driver path still resolves.
 
-echo "== h1054c parts sweep (rung partitioning control) rev=$REV ==" | tee -a "$LOG"
-
-./gaudi-bringup smoke > "$OUT/h1054c_smoke.$REV.log" 2>&1
-grep -aqE 'card: HL2' "$OUT/h1054c_smoke.$REV.log" || { echo "  !! smoke (no HL2 card)" | tee -a "$LOG"; exit 2; }
-echo "  smoke OK" | tee -a "$LOG"
-
-run_one() { # stage items parts
-    local stage=$1 items=$2 parts=$3
-    local log="$OUT/h1054c_s${stage}_i${items}_p${parts}.$REV.log"
-    env GAUDI_STAGE="$stage" GAUDI_STAGE_K=17408 GAUDI_STAGE_ITEMS="$items" \
-        GAUDI_STAGE_PARTS="$parts" GAUDI_STAGE_DCORE_MASK=0x3 \
-        GAUDI_STAGE_RUNS=10 GAUDI_STAGE_WARMUP=3 \
-        ./gaudi-bringup stage_probe > "$log" 2>&1
-    local rc=$?
-    echo "[h1054c stage=$stage items=$items parts=$parts] rc=$rc" | tee -a "$LOG"
-    grep -aE '^\[STAGE\] (stage=|median)' "$log" | sed 's/^/   /' | tee -a "$LOG"
-    if grep -Eq "$FAULT_RE" "$log"; then echo "   !! FAULT in $log" | tee -a "$LOG"; fi
-}
-
-for P in 1 2 4 10; do
-    run_one 4 10 $P
-    run_one 0 10 $P
-done
-
-echo "== done ==" | tee -a "$LOG"
+echo "h1054c_probe.sh: SUPERSEDED by h1265 -- the numeric GAUDI_STAGE arms pass an empty body, which the rung refuses; this driver cannot run. Exiting 3." >&2
+exit 3

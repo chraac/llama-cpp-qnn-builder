@@ -479,15 +479,17 @@ services:
       # byte for byte (the A/B control). Forwarded in both run services; a
       # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
-      # h1322 lever E2: cache the scal pass's list layer. Unset/empty/exactly
-      # "0" = off (today's path: build, clear, stage with its completion wait,
-      # every pass, byte for byte). Any other value turns it on and is read as
-      # the device byte budget of a multi-slot list home (a value below 64 KiB,
-      # or "1", selects the 4 MiB default): a hit skips the list build, the
-      # clear and the staging copy with its wait, and re-submits the cached
-      # scheduler program; a miss builds and stages exactly as before. OFF by
-      # default. Forwarded in both run services; a runtime-read knob, not in the
-      # card-only registry.
+      # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
+      # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
+      # exactly "0" = off (today's path: build, clear, stage with its completion
+      # wait, every pass, byte for byte; the A/B control). Any other value turns
+      # it on and is read as the device byte budget of a multi-slot list home (a
+      # value that does not parse, or is below 64 KiB, selects the 32 MiB
+      # default): a hit skips the list build, the clear and the staging copy with
+      # its wait, and re-submits the cached scheduler program; a miss builds and
+      # stages exactly as before. It can act only when the scal pass is on and
+      # the list home is the scal-DRAM home. Forwarded in both run services; a
+      # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_LIST_CACHE: ${GGML_GAUDI_SCAL_PASS_LIST_CACHE:-}
       # h1320 Item 3: time the scal pass's own host cost — the list build, the
       # list staging with its completion wait, the submit loop, and the previous
@@ -756,15 +758,17 @@ services:
       # byte for byte (the A/B control). Forwarded in both run services; a
       # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
-      # h1322 lever E2: cache the scal pass's list layer. Unset/empty/exactly
-      # "0" = off (today's path: build, clear, stage with its completion wait,
-      # every pass, byte for byte). Any other value turns it on and is read as
-      # the device byte budget of a multi-slot list home (a value below 64 KiB,
-      # or "1", selects the 4 MiB default): a hit skips the list build, the
-      # clear and the staging copy with its wait, and re-submits the cached
-      # scheduler program; a miss builds and stages exactly as before. OFF by
-      # default. Forwarded in both run services; a runtime-read knob, not in the
-      # card-only registry.
+      # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
+      # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
+      # exactly "0" = off (today's path: build, clear, stage with its completion
+      # wait, every pass, byte for byte; the A/B control). Any other value turns
+      # it on and is read as the device byte budget of a multi-slot list home (a
+      # value that does not parse, or is below 64 KiB, selects the 32 MiB
+      # default): a hit skips the list build, the clear and the staging copy with
+      # its wait, and re-submits the cached scheduler program; a miss builds and
+      # stages exactly as before. It can act only when the scal pass is on and
+      # the list home is the scal-DRAM home. Forwarded in both run services; a
+      # runtime-read knob, not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_LIST_CACHE: ${GGML_GAUDI_SCAL_PASS_LIST_CACHE:-}
       # h1320 Item 3: time the scal pass's own host cost — the list build, the
       # list staging with its completion wait, the submit loop, and the previous
