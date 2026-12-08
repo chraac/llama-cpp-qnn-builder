@@ -449,7 +449,16 @@ run_arm() {
             [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
             [ "$eng_tag" -eq 0 ] || { say "  !! device carries an explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line ($eng_tag)"; bad=1; }
             [ "$cache_on" -ge 1 ] || { say "  !! missing '[gaudi-scal-cache] scal list cache: on' line"; bad=1; }
-            grep -aq -- '--- chunks:' "$log" || { say "  !! no chunks: line"; bad=1; }
+            # The `--- chunks:` census prints only under GGML_GAUDI_LAUNCH_TIMING,
+            # which this driver sets on profiling arms only -- so it exists on a
+            # profiling build and never on the release tree. There the proof that
+            # the batch carrier RAN is the unconditional L10 census line.
+            if [ "$PROF" -eq 1 ]; then
+                grep -aq -- '--- chunks:' "$log" || { say "  !! no chunks: line"; bad=1; }
+            else
+                grep -aq -- 'L10 census:' "$log" || { say "  !! no 'L10 census:' line (release build: the carrier's proof)"; bad=1; }
+                say "  CHUNKS_GATE=skipped (release build: '--- chunks:' prints only under GGML_GAUDI_LAUNCH_TIMING); L10 census used: $(last_line "$log" 'L10 census:' | cut -c1-110)"
+            fi
             grep -aq ' tg32 ' "$log" || { say "  !! no tg32 bench row"; bad=1; }
             if [ "$PROF" -eq 1 ]; then
                 [ -s "$csv" ] || { say "  !! CSV empty/missing"; bad=1; }
@@ -614,7 +623,10 @@ case "${GGML_GAUDI_TPC_LAUNCH_FORM:-}" in
 esac
 
 # Any inherited GGML_GAUDI_TPC_CMD* is refused (traps 69-118).
-for _c in $(env | sed -n 's/^\(GGML_GAUDI_TPC_CMD[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
+# Refuse only a NON-EMPTY inherited value: the compose file declares these as
+# `${VAR:-}`, so they are present and EMPTY on every run (the first card worker
+# met that and could not start).
+for _c in $(env | sed -n 's/^\(GGML_GAUDI_TPC_CMD[A-Za-z0-9_]*\)=..*/\1/p' | sort -u); do
     die "inherited $_c is refused (GGML_GAUDI_TPC_CMD* is never forwarded)"
 done
 
