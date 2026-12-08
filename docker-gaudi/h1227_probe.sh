@@ -10,5 +10,5 @@
 # SUPERSEDED by h1265 (2026-12-04): the stage-probe staged ELFs (GAUDI_STAGE=3/5 with an empty body) were retired. The rung
 # refuses it; kept as a stub so a plan record's driver path still resolves.
 
-echo "h1227_probe.sh: SUPERSEDED by h1265 -- the stage-probe staged ELFs (GAUDI_STAGE=3/5 with an empty body) were retired; this driver cannot run. Exiting 3." >&2
+echo "h1227_probe.sh: SUPERSEDED by h1265 -- the staged ELFs (an empty body at stage 3/5) were retired; this driver cannot run. Exiting 3." >&2
 exit 3

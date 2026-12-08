@@ -34,5 +34,5 @@
 # "lone item" framing needs the other explanation. C vs B estimates the
 # items-per-chunk gain at fixed stride.
 
-echo "h1224_probe.sh: SUPERSEDED by h1265 -- the stage-probe staged ELFs (GAUDI_STAGE=3/5 with an empty body) were retired; this driver cannot run. Exiting 3." >&2
+echo "h1224_probe.sh: SUPERSEDED by h1265 -- the staged ELFs (an empty body at stage 3/5) were retired; this driver cannot run. Exiting 3." >&2
 exit 3

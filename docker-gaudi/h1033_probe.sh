@@ -30,5 +30,5 @@
 # SUPERSEDED by h1265 (2026-12-04): the numeric GAUDI_STAGE arms pass an empty body, which the rung refuses. The rung
 # refuses it; kept as a stub so a plan record's driver path still resolves.
 
-echo "h1033_probe.sh: SUPERSEDED by h1265 -- the numeric GAUDI_STAGE arms pass an empty body, which the rung refuses; this driver cannot run. Exiting 3." >&2
+echo "h1033_probe.sh: SUPERSEDED by h1265 -- the numeric stage arms pass an empty body, which the rung refuses; this driver cannot run. Exiting 3." >&2
 exit 3

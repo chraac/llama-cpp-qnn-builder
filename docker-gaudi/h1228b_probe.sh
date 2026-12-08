@@ -6,5 +6,5 @@
 # the round's log only.
 # Same plane comparisons: shuf@12 vs half@24 vs half+pf@24. Bitwise check on the side.
 
-echo "h1228b_probe.sh: SUPERSEDED by h1265 -- the stage-probe GAUDI_STAGE_BODY=half arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
+echo "h1228b_probe.sh: SUPERSEDED by h1265 -- the half-body arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
 exit 3

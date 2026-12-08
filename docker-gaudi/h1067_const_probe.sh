@@ -23,5 +23,5 @@
 # SUPERSEDED by h1265 (2026-12-04): the GAUDI_STAGE_BODY=const arm selects an invalid body the rung refuses. The rung
 # refuses it; kept as a stub so a plan record's driver path still resolves.
 
-echo "h1067_const_probe.sh: SUPERSEDED by h1265 -- the GAUDI_STAGE_BODY=const arm selects an invalid body the rung refuses; this driver cannot run. Exiting 3." >&2
+echo "h1067_const_probe.sh: SUPERSEDED by h1265 -- the const arm selects an invalid body the rung refuses; this driver cannot run. Exiting 3." >&2
 exit 3

@@ -26,5 +26,5 @@
 # dev box. The rung's planes are a fixed deterministic pattern, so two separate
 # invocations see identical inputs.
 
-echo "h1064_probe.sh: SUPERSEDED by h1265 -- the stage-probe GAUDI_STAGE_BODY=half arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
+echo "h1064_probe.sh: SUPERSEDED by h1265 -- the half-body arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
 exit 3

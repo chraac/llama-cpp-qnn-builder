@@ -31,5 +31,5 @@
 #   ./h1064_item4_probe.sh bench27 on on
 #   ./h1064_item4_probe.sh bench1b off on
 
-echo "h1064_item4_probe.sh: SUPERSEDED by h1265 -- GGML_GAUDI_Q4_HALF and the half-item body were retired; this driver cannot run. Exiting 3." >&2
+echo "h1064_item4_probe.sh: SUPERSEDED by h1265 -- the Q4 half knob and the half-item body were retired; this driver cannot run. Exiting 3." >&2
 exit 3

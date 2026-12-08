@@ -8,5 +8,5 @@
 # On the SAME weight plane (items=12 groups = 6144 rows), compare shuf@12 (1 item/TPC)
 # with half@24 (1 half-item/TPC) and half@12 (2/TPC). k=17408, mask 0xF, 1 item/TPC.
 
-echo "h1228_probe.sh: SUPERSEDED by h1265 -- the stage-probe GAUDI_STAGE_BODY=half arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
+echo "h1228_probe.sh: SUPERSEDED by h1265 -- the half-body arm and gemv_q4_0_blk128half were retired; this driver cannot run. Exiting 3." >&2
 exit 3

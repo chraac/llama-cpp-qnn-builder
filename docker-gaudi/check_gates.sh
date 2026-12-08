@@ -1067,6 +1067,65 @@ _decode_guard() {
     return 0
 }
 
+# ── h1280: the retired-selector gate (zero live passes of a retired selector) ─
+#
+# The stage-probe body selector (`shuf|bias|xdrow`, single source
+# ggml/src/ggml-gaudi/tests/stage-probe-selector.h) is the truth: empty, `stage`,
+# `half`, and any staged number are REFUSED (retired at h1265). tools/
+# retired_selector_check.py flags a live *pass* -- a token assigned in the
+# environment of a stage_probe/spmu_probe call or wired in through a run helper --
+# and never a comment or a kernel-name census list. This step runs it on the real
+# tree, its three-plant selftest, and repeats a `run half 10 10` plant and a
+# `GAUDI_STAGE_BODY=stage` plant on temp copies HERE, so a checker gone quiet
+# fails the build instead of passing it forever.
+_retired_selector() {
+    local c="$_builder/docker-gaudi/tools/retired_selector_check.py" rc=0 out
+    [ -f "$c" ] || { echo "  FAIL    retired_selector_check.py not found: $c"; return 2; }
+    rc=0; out="$("$_py" -I "$c" --root "$_builder/docker-gaudi" 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" | tail -12 | sed 's/^/    /'
+        echo "  FAIL    retired_selector_check on the real tree exited $rc (a live retired-selector pass)"
+        return 1
+    fi
+    rc=0; out="$("$_py" -I "$c" --selftest 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep -q 'selftest: PASS'; then
+        printf '%s\n' "$out" | tail -8 | sed 's/^/    /'
+        echo "  FAIL    retired_selector_check --selftest exited $rc (the gate is vacuous)"
+        return 1
+    fi
+    echo "  OK      retired_selector_check: 0 live passes, the three plants bite, the census list is a mention"
+    return 0
+}
+
+_retired_selector_selftest() { # two literal plants on temp copies MUST exit 1, the census MUST pass
+    local c="$_builder/docker-gaudi/tools/retired_selector_check.py" tmp rc
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/retired_sel_plant.XXXXXX")" \
+        || { echo "  FAIL    retired-selector selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/run" "$tmp/lit" "$tmp/census"
+    {
+        printf '#!/bin/bash\nrun() { # body parts mask\n    local body=$1 parts=$2 mask=$3\n'
+        printf '    env GAUDI_STAGE=4 GAUDI_STAGE_BODY="$body" GAUDI_STAGE_PARTS="$parts" \\\n'
+        printf '        ./gaudi-bringup stage_probe\n}\nrun half 10 10\n'
+    } > "$tmp/run/driver.sh"
+    printf '#!/bin/bash\nenv GAUDI_STAGE=4 GAUDI_STAGE_BODY=%s ./gaudi-bringup stage_probe\n' stage > "$tmp/lit/driver.sh"
+    printf '#!/bin/bash\nfor n in blk128shuf_rot blk128half blk128bias; do echo "$n"; done\n' > "$tmp/census/driver.sh"
+    rc=0; "$_py" -I "$c" --root "$tmp/run" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ]; then
+        rm -rf "$tmp"; echo "  FAIL    a planted 'run half 10 10' did not exit 1 (exit $rc) -- the gate is vacuous"; return 1
+    fi
+    rc=0; "$_py" -I "$c" --root "$tmp/lit" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ]; then
+        rm -rf "$tmp"; echo "  FAIL    a planted 'stage' body did not exit 1 (exit $rc)"; return 1
+    fi
+    rc=0; "$_py" -I "$c" --root "$tmp/census" >/dev/null 2>&1 || rc=$?
+    rm -rf "$tmp"
+    if [ "$rc" -ne 0 ]; then
+        echo "  FAIL    the kernel-name census list was flagged (exit $rc); a mention is not a pass"; return 1
+    fi
+    echo "  OK      retired-selector selftest: run half -> 1, a 'stage' body -> 1, census -> 0"
+    return 0
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -1186,6 +1245,15 @@ fi
 echo "== gate: decode guard (census + tg64 + text, one exit code; h1270) =="
 _grc=0
 _decode_guard || _grc=$?
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: retired-selector check (h1280: zero live passes of a retired selector) =="
+_grc=0
+_retired_selector || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: retired-selector plant self-test (run half + a 'stage' body + census mention) =="
+    _retired_selector_selftest || _grc=$?
+fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
 if [ "$_status" -ne 0 ]; then

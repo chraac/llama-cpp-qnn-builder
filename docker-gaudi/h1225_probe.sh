@@ -30,5 +30,5 @@
 # Sanity: A out of +-10 % of its expected value or C out of +-10 % of 86 us means
 # the apparatus is off -- say so, do not interpret.
 
-echo "h1225_probe.sh: SUPERSEDED by h1265 -- the stage-probe staged ELFs (GAUDI_STAGE=3/5 with an empty body) were retired; this driver cannot run. Exiting 3." >&2
+echo "h1225_probe.sh: SUPERSEDED by h1265 -- the staged ELFs (an empty body at stage 3/5) were retired; this driver cannot run. Exiting 3." >&2
 exit 3
