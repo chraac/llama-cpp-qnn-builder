@@ -1126,6 +1126,86 @@ _retired_selector_selftest() { # two literal plants on temp copies MUST exit 1, 
     return 0
 }
 
+# ── h1278: the kernel budget census (row <-> measured, both ways) ───────────
+# check_spill_counts iterates the built *.spill.txt (never the rows) and
+# check_word_counts iterates the rows (never the objects), so the two gates do
+# not police each other's table. budget_census.py joins them: every spill/word
+# row names a live object and is not TIGHTER than its measured report, and every
+# manifest object is at/below the default 40/0/0 or has a row. A row looser than
+# measured is a WARN (remove the headroom); a row tighter than measured, a stale
+# report (older than its object), or a row naming no object is FATAL. This step
+# runs it over the staged build_gaudi/kernels the spill gate already reads, plus
+# a two-plant selftest, so a census gone quiet fails the build.
+_budget_census() { # -> 0 clean (looser WARN), 1 a fatal row, 2 could not run
+    local c="$_builder/docker-gaudi/tools/budget_census.py" rc=0 out
+    local kdir="${BUDGET_CENSUS_DIR:-$_builder/build_gaudi/kernels}"
+    [ -f "$c" ] || { echo "  FAIL    budget_census.py not found: $c"; return 2; }
+    if [ ! -d "$kdir" ] || ! ls "$kdir"/*.spill.txt >/dev/null 2>&1; then
+        echo "  MISSING staged kernel reports: $kdir/*.spill.txt"
+        echo "          (run: bash docker-gaudi/docker_compose_compile.sh --ctest)"
+        return 2
+    fi
+    rc=0; out="$("$_py" -I "$c" --dev "$_dev" --kernels "$kdir" --allow-sim-only 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        printf '%s\n' "$out" | grep -E '^(spill rows=|object-side:|VERDICT:)' | sed 's/^/  OK      budget_census: /'
+        return 0
+    fi
+    if [ "$rc" -eq 1 ]; then
+        printf '%s\n' "$out" | grep -E '^(SPILL |WORD |UNCLASSIFIED )' | grep -E 'tighter|STALE|NO OBJECT' | sed 's/^/          /'
+        printf '%s\n' "$out" | grep -E '^(spill rows=|VERDICT:)' | sed 's/^/          /'
+        echo "  FAIL    budget_census: a row is tighter than measured, stale, or names no object"
+        return 1
+    fi
+    printf '%s\n' "$out" | sed 's/^/          /'
+    echo "  FAIL    budget_census could not run (rc=$rc)"
+    return 2
+}
+
+# The census must still bite: a fresh row passes, a report older than its object
+# is STALE, and a row naming no built object is NO OBJECT -- each on a temp copy,
+# the real tables never written.
+_budget_census_selftest() {
+    local c="$_builder/docker-gaudi/tools/budget_census.py" tmp rc ok=0
+    local mf="$_dev/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake"
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/budget_census.XXXXXX")" \
+        || { echo "  FAIL    budget-census selftest: mktemp failed"; return 2; }
+    mkdir -p "$tmp/k" "$tmp/stale"
+    printf 'SLM used: 0 bytes\nSpill SLM used: 0 bytes\nVLM used: 0 bytes\nSpill VLM used: add_f32_gaudi2.c: 0 bytes\n20 VRF registers used\n' > "$tmp/k/add_f32_gaudi2.spill.txt"
+    : > "$tmp/k/add_f32_gaudi2.o"
+    printf 'set(SPILL_BUDGETS\n    "add_f32 20 0 0"\n)\n' > "$tmp/spill.cmake"
+    printf 'set(WORD_BUDGETS)\n' > "$tmp/word.cmake"
+
+    rc=0; "$_py" -I "$c" --manifest "$mf" --spill-budgets "$tmp/spill.cmake" \
+        --word-budgets "$tmp/word.cmake" --kernels "$tmp/k" > "$tmp/ctl.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        echo "  OK      budget-census selftest: a fresh report at its budget passes"
+    else
+        echo "  FAIL    budget-census selftest: the control did not pass (exit $rc)"; sed 's/^/    /' "$tmp/ctl.out"; ok=1
+    fi
+
+    cp "$tmp/k/add_f32_gaudi2.spill.txt" "$tmp/stale/"
+    : > "$tmp/stale/add_f32_gaudi2.o"
+    touch -t 200001010000 "$tmp/stale/add_f32_gaudi2.spill.txt"
+    rc=0; "$_py" -I "$c" --manifest "$mf" --spill-budgets "$tmp/spill.cmake" \
+        --word-budgets "$tmp/word.cmake" --kernels "$tmp/stale" > "$tmp/stale.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ] && grep -q 'STALE' "$tmp/stale.out"; then
+        echo "  OK      budget-census selftest: a report older than its object is STALE (exit 1)"
+    else
+        echo "  FAIL    budget-census selftest: a stale report did not exit 1/STALE (exit $rc)"; sed 's/^/    /' "$tmp/stale.out"; ok=1
+    fi
+
+    printf 'set(SPILL_BUDGETS\n    "stage5_blk128 10 0 0"\n)\n' > "$tmp/missing.cmake"
+    rc=0; "$_py" -I "$c" --manifest "$mf" --spill-budgets "$tmp/missing.cmake" \
+        --word-budgets "$tmp/word.cmake" --kernels "$tmp/k" > "$tmp/missing.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ] && grep -q 'NO OBJECT' "$tmp/missing.out"; then
+        echo "  OK      budget-census selftest: a row naming no object is NO OBJECT (exit 1)"
+    else
+        echo "  FAIL    budget-census selftest: a missing object did not exit 1/NO OBJECT (exit $rc)"; sed 's/^/    /' "$tmp/missing.out"; ok=1
+    fi
+    rm -rf "$tmp"
+    return "$ok"
+}
+
 _status=0
 echo "== gate: probe registry =="
 "$_py" -I "$_check" --dev "$_dev" --builder "$_builder" || _status=$?
@@ -1245,6 +1325,15 @@ fi
 echo "== gate: decode guard (census + tg64 + text, one exit code; h1270) =="
 _grc=0
 _decode_guard || _grc=$?
+[ "$_grc" -eq 0 ] || _status="$_grc"
+
+echo "== gate: kernel budget census (row <-> measured, both ways; h1278) =="
+_grc=0
+_budget_census || _grc=$?
+if [ "$_grc" -eq 0 ]; then
+    echo "== gate: kernel budget census self-test (stale report + missing object) =="
+    _budget_census_selftest || _grc=$?
+fi
 [ "$_grc" -eq 0 ] || _status="$_grc"
 
 echo "== gate: retired-selector check (h1280: zero live passes of a retired selector) =="

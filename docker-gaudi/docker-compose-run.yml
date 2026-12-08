@@ -611,6 +611,12 @@ services:
       GGML_GAUDI_Q4_TOK_KERNEL: ${GGML_GAUDI_Q4_TOK_KERNEL:-}
       GGML_GAUDI_Q5K_KERNEL: ${GGML_GAUDI_Q5K_KERNEL:-}
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
+      # h1274/h1304: the q6_K decode fan-out hint (the LM head's one launch
+      # per token, 970 items). Unset or 0 = the launcher's per-graph policy
+      # (today's behaviour); any other value is used as given and applied only
+      # at n_tok == 1. Forwarded in both run services; a runtime-read knob, not
+      # in the card-only registry.
+      GGML_GAUDI_Q6_DECODE_PARTS: ${GGML_GAUDI_Q6_DECODE_PARTS:-}
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
@@ -1367,6 +1373,12 @@ services:
       # K43: q6_K body/tile A/B by kernel name (e.g.
       # ggml_gemv_q6_k_lanes_pre_k21, ggml_gemv_q6_k_lanes_tok4)
       GGML_GAUDI_Q6K_KERNEL: ${GGML_GAUDI_Q6K_KERNEL:-}
+      # h1274/h1304: the q6_K decode fan-out hint (the LM head's one launch
+      # per token, 970 items). Unset or 0 = the launcher's per-graph policy
+      # (today's behaviour); any other value is used as given and applied only
+      # at n_tok == 1. Forwarded in both run services; a runtime-read knob, not
+      # in the card-only registry.
+      GGML_GAUDI_Q6_DECODE_PARTS: ${GGML_GAUDI_Q6_DECODE_PARTS:-}
       GGML_GAUDI_IQX_KERNEL: ${GGML_GAUDI_IQX_KERNEL:-}
       # h109/K50(a): FA body by name (ggml_flash_attn_ext_f32_cephes = the
       # Cephes exp + decay-select body; empty = the shipped LUT-exp body)
