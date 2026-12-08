@@ -22,6 +22,8 @@ Exit: 0 = no live pass, 1 = at least one, 2 = usage/scan error.
 
 `--selftest` plants a `run half 10 10` helper, a literal `GAUDI_STAGE_BODY=stage`,
 and a kernel-name census list; it asserts 1 / 1 / 0 so the gate cannot go quiet.
+It also proves the refusal-test exemption both ways: a marked `run half` with no
+non-zero-rc assertion still exits 1, and a marked refusal test with one exits 0.
 """
 import argparse
 import glob
@@ -33,6 +35,17 @@ import sys
 import tempfile
 
 ACCEPTED_BODY = {"shuf", "bias", "xdrow"}
+# h1280 exemption: a line carrying this marker is a DELIBERATE refusal test -- the
+# driver asks the selector for a retired name and asserts it refuses. The marker
+# must sit on the same line as the assignment, and it only exempts when the
+# surrounding block asserts a non-zero rc within the next 12 raw lines (a marker
+# alone does not turn a live pass into a mention).
+REFUSAL_MARKER = "retired-selector-check: refusal-test"
+RC_ASSERT_RE = re.compile(
+    r"\brc\b[^\n]{0,60}(?:-ne\s*0|-gt\s*0|!=\s*0|>\s*0)"
+    r"|(?:-ne\s*0|-gt\s*0|!=\s*0)[^\n]{0,60}\brc\b"
+    r"|\b(?:expect_fail|refus)\w*",
+    re.IGNORECASE)
 # a retired body literal (the plan's set + any bare stage number)
 RETIRED_BODY_RE = re.compile(r"^(half|stage|look|const|bf16|[0-9]+)$")
 # call-site fallback labels (an arm name that selects a retired body); bare digits
@@ -231,29 +244,52 @@ def helper_indices(info):
     return body_idx, unres, stage_idx
 
 
+def marker_context(path):
+    """line_no -> True when that raw line carries REFUSAL_MARKER AND the block
+    it opens asserts a non-zero rc (or calls an expect_fail/refus helper) within
+    the next 12 raw lines. The marker must be on the assignment's own line."""
+    with open(path, "r", errors="replace") as fh:
+        raw = fh.readlines()
+    out = {}
+    for i, line in enumerate(raw):
+        if REFUSAL_MARKER not in line:
+            continue
+        window = raw[i + 1:i + 13]
+        out[i + 1] = any(RC_ASSERT_RE.search(w) for w in window)
+    return out
+
+
 def scan_file(path):
     findings = []
     lines = list(logical_lines(path))
     consts = collect_consts(lines)
     funcs = scan_functions(path)
     hinfo = {name: helper_indices(info) for name, info in funcs.items()}
+    exempt = marker_context(path)
+
+    def add(ln, why):
+        # h1280: a deliberate refusal-test mention (marker + a non-zero-rc
+        # assertion nearby) is not a live pass.
+        if not exempt.get(ln):
+            findings.append((ln, why))
+
     for ln, text in lines:
         # (d) retired SPMU kernel name
         for m in KERNEL_ASSIGN_RE.finditer(text):
             vals = word_values(m.group(1), consts)
             if vals and any(KERNEL_RETIRED in v for v in vals):
-                findings.append((ln, "GAUDI_SPMU_Q4X_KERNEL names retired " + KERNEL_RETIRED))
+                add(ln, "GAUDI_SPMU_Q4X_KERNEL names retired " + KERNEL_RETIRED)
         # (d) the retired half knob (an assignment, never a comment -- stripped)
         if re.search(r"\b" + RETIRED_KNOB + r"=", text):
-            findings.append((ln, RETIRED_KNOB + "= (retired half-body knob)"))
+            add(ln, RETIRED_KNOB + "= (retired half-body knob)")
         # (a) a literal retired GAUDI_STAGE_BODY
         for m in BODY_ASSIGN_RE.finditer(text):
             vals = word_values(m.group(1), consts)
             if vals is not None and any(RETIRED_BODY_RE.match(v) for v in vals):
-                findings.append((ln, "GAUDI_STAGE_BODY=" + ",".join(vals) + " (retired body)"))
+                add(ln, "GAUDI_STAGE_BODY=" + ",".join(vals) + " (retired body)")
         # (c) GAUDI_STAGE with no GAUDI_STAGE_BODY on the same logical statement
         if "GAUDI_STAGE_BODY" not in text and STAGE_ASSIGN_RE.search(text):
-            findings.append((ln, "GAUDI_STAGE with no GAUDI_STAGE_BODY (empty body refused)"))
+            add(ln, "GAUDI_STAGE with no GAUDI_STAGE_BODY (empty body refused)")
         # (b) a helper call whose body argument is retired or empty
         call = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$", text)
         if not call:
@@ -271,9 +307,9 @@ def scan_file(path):
             arg = args[idx - 1]
             vals = word_values(arg, consts)
             if arg == "":
-                findings.append((ln, "%s body arg #%d is empty (retired)" % (fname, idx)))
+                add(ln, "%s body arg #%d is empty (retired)" % (fname, idx))
             elif vals is not None and any(RETIRED_BODY_RE.match(v) for v in vals):
-                findings.append((ln, "%s body arg #%d=%s (retired)" % (fname, idx, ",".join(vals))))
+                add(ln, "%s body arg #%d=%s (retired)" % (fname, idx, ",".join(vals)))
         elif unres:
             # body wired through a case-assigned var; fall back to an arm label in
             # the call, e.g. `run stage3 ...` (resolving a `for b in ...` list).
@@ -283,7 +319,7 @@ def scan_file(path):
                 if vals:
                     hit.extend(v for v in vals if RETIRED_CALL_RE.match(v))
             if hit:
-                findings.append((ln, "%s arm '%s' (retired body)" % (fname, hit[0])))
+                add(ln, "%s arm '%s' (retired body)" % (fname, hit[0]))
     return findings
 
 
@@ -351,12 +387,50 @@ def selftest():
         if rc != 0:
             print("selftest: the census list was flagged (got %d), it is a mention" % rc, file=sys.stderr)
             ok = 1
+        # (a) the marker alone does NOT exempt: a live `run half` carrying it with
+        #     no non-zero-rc assertion nearby is still a pass.
+        d4 = os.path.join(tmp, "plant_marker_no_context")
+        os.makedirs(d4)
+        with open(os.path.join(d4, "driver.sh"), "w") as fh:
+            fh.write("#!/bin/bash\n"
+                     "run() { # body parts mask\n"
+                     "    local body=$1 parts=$2 mask=$3\n"
+                     "    env GAUDI_STAGE=4 GAUDI_STAGE_BODY=\"$body\" GAUDI_STAGE_PARTS=\"$parts\" \\\n"
+                     "        ./gaudi-bringup stage_probe\n"
+                     "}\n"
+                     "run half 10 10  # retired-selector-check: refusal-test\n")
+        rc = run_check(d4, quiet_ok=True)
+        if rc != 1:
+            print("selftest: a marked 'run half' without a non-zero-rc assertion did not exit 1 "
+                  "(got %d) -- the marker is not an unconditional exemption" % rc, file=sys.stderr)
+            ok = 1
+        # (b) a deliberate refusal test -- marker + the selector-refused assertion --
+        #     is a mention and passes.
+        d5 = os.path.join(tmp, "plant_marker_context")
+        os.makedirs(d5)
+        with open(os.path.join(d5, "driver.sh"), "w") as fh:
+            fh.write("#!/bin/bash\n"
+                     "run() { # body parts mask\n"
+                     "    local body=$1 parts=$2 mask=$3\n"
+                     "    env GAUDI_STAGE=4 GAUDI_STAGE_BODY=\"$body\" GAUDI_STAGE_PARTS=\"$parts\" \\\n"
+                     "        ./gaudi-bringup stage_probe\n"
+                     "}\n"
+                     "# the DELIBERATE refusal test: the selector must refuse the retired body\n"
+                     "run half 10 10  # retired-selector-check: refusal-test\n"
+                     "rc=$?\n"
+                     "[ \"$rc\" -ne 0 ] || { echo 'accepted a retired body'; exit 1; }\n")
+        rc = run_check(d5, quiet_ok=True)
+        if rc != 0:
+            print("selftest: a marked refusal test with a non-zero-rc assertion was flagged "
+                  "(got %d), it is a mention" % rc, file=sys.stderr)
+            ok = 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if ok:
         print("selftest: FAIL", file=sys.stderr)
         return 1
-    print("selftest: PASS (run half -> 1, GAUDI_STAGE_BODY=stage -> 1, census -> 0)")
+    print("selftest: PASS (run half -> 1, GAUDI_STAGE_BODY=stage -> 1, census -> 0, "
+          "marked run half without rc assertion -> 1, marked refusal test -> 0)")
     return 0
 
 

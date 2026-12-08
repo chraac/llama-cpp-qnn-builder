@@ -71,10 +71,9 @@ refusal_part() {
     note "== item 3: the named refusal (0 loads) $(date -u +%FT%TZ)"
     # (i) the stage-probe selector refuses the retired spellings before any device open
     for f in half 5; do
-        GAUDI_STAGE_BODY="$f" env "${UNSET_ARGS[@]}" "${BASE_ENV[@]}" ./gaudi-bringup stage_probe \
-            > "$OUT/h1277_refusal_stage_${f}.$REV.log" 2>&1
+        GAUDI_STAGE_BODY="$f" env "${UNSET_ARGS[@]}" "${BASE_ENV[@]}" ./gaudi-bringup stage_probe > "$OUT/h1277_refusal_stage_${f}.$REV.log" 2>&1  # retired-selector-check: refusal-test
         rc=$?
-        note "  (i) GAUDI_STAGE_BODY=$f rc=$rc"
+        note "  (i) GAUDI_STAGE_BODY=$f rc=$rc"  # retired-selector-check: refusal-test
         grep -aE '\[STAGE (FAIL|PASS)\]' "$OUT/h1277_refusal_stage_${f}.$REV.log" | sed 's/^/    /' | tee -a "$LOG"
         [ "$rc" -ne 0 ] || { note "  !! stage_probe accepted the retired spelling '$f'"; return 1; }
     done
