@@ -44,6 +44,22 @@
 # run: legacy_e24_c1, legacy_e24_c7, legacy_chain_a/_b at D=2/4/8,
 # notail_launch, notail_dispatch, base, base_launch, base_dispatch.
 #
+# PASS 3 (cold arms). The rung's h1325 sync-object completion read costs ~60 us,
+# which is the floor on every K=1 sample; a launch is 8-12 us. The six cold
+# arms give the rung a host-page completion signal instead (the launcher's
+# MAILBOX_HOST mechanism): the protocol's closer writes the pass sequence into
+# a host-mapped page and the rung polls it with a plain volatile load. Each
+# cold arm is run TWICE per invocation:
+#   isolated   GAUDI_H1325_BURST=1, REPS=200 WARMUP=5, log <arm>_k1.log
+#   warm       the adaptive sweep below,                log <arm>_k<K>.log
+# cold_scal_*   the base shape (op lists + protocol chunk) as scal programs
+# cold_legacy_* the SAME chunk list as ONE legacy command stream
+# The summary line is
+#   [H1331 SUMMARY] arm=<arm> isolated=<us> p10=<us> p90=<us> | \
+#       warm: k4=<us> k16=<us> k32=<us> k64=<us> k200=<us> ok=<0|1>
+# where the isolated value is the K=1 pass_us med (a real one-pass sample) and
+# a skipped warm K prints `-`.
+#
 # HOST-SIDE ONE-LINER (copy this script into build_gaudi/ first; run_device.sh
 # syncs build_gaudi/ and only three files out of docker-gaudi/):
 #   cp docker-gaudi/h1331_probe.sh build_gaudi/
@@ -142,6 +158,12 @@ SWEEP_KS='4 16 32 64 200'
 MIN_REPS=3
 MAX_REPS=20
 SO_BOUND=16000
+# h1331 pass 3: the cold arms. Each is run TWICE per invocation: once at
+# GAUDI_H1325_BURST=1 with this fixed (large) sample count, which the new
+# host-page completion wait makes cheap enough to resolve a single isolated
+# launch, and once through the adaptive warm sweep for comparison.
+ISOLATED_REPS=200
+ISOLATED_WARM=5
 # This pass, in the required order.
 PASS_ARMS=(
     notail_r1_e2 notail_r1_e4 notail_r1_e8 notail_r1_e17 notail_r1_e24
@@ -152,6 +174,8 @@ PASS_ARMS=(
     legacy_chain_b_d2 legacy_chain_b_d4 legacy_chain_b_d8
     notail_launch notail_dispatch
     base base_launch base_dispatch
+    cold_scal_r1 cold_scal_r4_e1 cold_scal_r4_e17
+    cold_legacy_r1 cold_legacy_r4_e1 cold_legacy_r4_e17
 )
 # Pass 1 arms, already measured; still accepted by name, not in this order.
 EARLIER_ARMS=(
@@ -177,7 +201,13 @@ R_NOPS=0
 R_KIND=''
 # Per-K result globals, filled by run_one:
 RK_MED=-1
+RK_P10=-1
+RK_P90=-1
 RK_OK=0
+# Non-zero selects a fixed warm/reps instead of the adaptive rule (the cold
+# arms' isolated K=1 run: 200 samples, warmup 5).
+R_FIXED_REPS=0
+R_FIXED_WARM=0
 
 usage() {
     sed -n '2,/^set -u/p' "$0" | sed -n 's/^# \{0,1\}//p'
@@ -221,6 +251,15 @@ arm_spec() {
                              R_RUNG=legacy_chain_b; R_DESC=${1#legacy_chain_b_d}; R_LEGACY=1 ;;
         notail_launch)       R_RUNG=notail_launch ;;
         notail_dispatch)     R_RUNG=notail_dispatch ;;
+        # ---- pass 3: the isolated-launch arms (host-page completion wait) ----
+        # The name fixes the shape in the rung; n_ops includes the protocol
+        # chunk's +1 increment so the REPS bound here matches the rung's.
+        cold_scal_r1)        R_RUNG=cold_scal_r1;    R_ROUNDS=1; R_ENG=1;  R_CHUNKS=1; R_KIND=cold ;;
+        cold_scal_r4_e1)     R_RUNG=cold_scal_r4_e1; R_ROUNDS=4; R_ENG=1;  R_CHUNKS=1; R_KIND=cold ;;
+        cold_scal_r4_e17)    R_RUNG=cold_scal_r4_e17;R_ROUNDS=4; R_ENG=17; R_CHUNKS=1; R_KIND=cold ;;
+        cold_legacy_r1)      R_RUNG=cold_legacy_r1;    R_ROUNDS=1; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
+        cold_legacy_r4_e1)   R_RUNG=cold_legacy_r4_e1; R_ROUNDS=4; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
+        cold_legacy_r4_e17)  R_RUNG=cold_legacy_r4_e17;R_ROUNDS=4; R_ENG=17; R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         base)                R_RUNG=base;          R_KIND=k1 ;;
         base_launch)         R_RUNG=base_launch;   R_KIND=k1 ;;
         base_dispatch)       R_RUNG=base_dispatch; R_KIND=k1 ;;
@@ -247,6 +286,9 @@ arm_spec() {
     case "$R_RUNG" in
         oneeng|sep|legacy_chain_a|legacy_chain_b)
             R_NOPS=$R_DESC ;;
+        cold_*)
+            # the op chunks plus the protocol chunk's SO increment
+            R_NOPS=$(( R_ROUNDS * R_ENG * R_CHUNKS + 1 )) ;;
         *)
             R_NOPS=$(( R_ROUNDS * R_ENG * R_CHUNKS )) ;;
     esac
@@ -269,10 +311,17 @@ pick_reps() {
 # Returns 0 ran+passed, 1 ran+failed, 2 skipped (no REPS in 3..20 fits).
 run_one() {
     local arm=$1 K=$2 log="$OUT/${1}_k${2}.log"
-    local warm reps rc out need
-    if [ "$K" -le 16 ]; then warm=3; else warm=2; fi
-    reps=$(pick_reps "$R_NOPS" "$K" "$warm")
+    local warm reps rc out need waitln
+    if [ "$R_FIXED_REPS" -gt 0 ]; then
+        warm=$R_FIXED_WARM
+        reps=$R_FIXED_REPS
+    else
+        if [ "$K" -le 16 ]; then warm=3; else warm=2; fi
+        reps=$(pick_reps "$R_NOPS" "$K" "$warm")
+    fi
     RK_MED=-1
+    RK_P10=-1
+    RK_P90=-1
     RK_OK=0
     if [ "$reps" -eq 0 ]; then
         need=$(( (warm + MIN_REPS) * R_NOPS * K ))
@@ -280,7 +329,15 @@ run_one() {
         RK_MED='-'
         return 2
     fi
-    local -a UN=( -u GGML_GAUDI_TPC_LAUNCH_FORM -u GGML_GAUDI_SCAL_PASS_BARRIERS )
+    # Same bound the rung enforces on total_reps * n_ops * K; a fixed (cold)
+    # run is checked here too, so an over-bound shape is skipped, never run.
+    need=$(( (warm + reps) * R_NOPS * K ))
+    if [ "$need" -gt "$SO_BOUND" ]; then
+        say "  [H1331 SKIP] arm=$arm k=$K warmup=$warm reps=$reps n_ops=$R_NOPS: (warmup+reps)*n_ops*K=$need > $SO_BOUND (shape cannot be expressed under the rung's increment bound)"
+        RK_MED='-'
+        return 2
+    fi
+    local -a UN=( -u GGML_GAUDI_TPC_LAUNCH_FORM -u GGML_GAUDI_SCAL_PASS_BARRIERS -u GAUDI_H1325_WAIT )
     local -a EN=( "GAUDI_H1325_ARM=$R_RUNG" "GAUDI_H1325_BURST=$K"
                   "GAUDI_H1325_REPS=$reps" "GAUDI_H1325_WARMUP=$warm" )
     case "$R_RUNG" in
@@ -310,7 +367,17 @@ run_one() {
     RK_MED=$(grep -a -F '[H1325 PRICE]' "$log" | tail -1 | \
              sed -n 's/.*pass_us med=\([-0-9.]*\).*/\1/p')
     [ -n "$RK_MED" ] || RK_MED=-1
+    RK_P10=$(grep -a -F '[H1325 PRICE]' "$log" | tail -1 | \
+             sed -n 's/.* p10=\([-0-9.]*\).*/\1/p')
+    [ -n "$RK_P10" ] || RK_P10=-1
+    RK_P90=$(grep -a -F '[H1325 PRICE]' "$log" | tail -1 | \
+             sed -n 's/.* p90=\([-0-9.]*\).*/\1/p')
+    [ -n "$RK_P90" ] || RK_P90=-1
     say "  $(grep -a -F '[H1325 CFG]' "$log" | tail -1)"
+    # The cold arms state their completion wait; the other arms have no such
+    # line and this prints nothing (the say of an empty string is suppressed).
+    waitln=$(grep -a -F '[H1325 WAIT]' "$log" | tail -1)
+    [ -n "$waitln" ] && say "  $waitln"
     out=$(grep -a -F '[H1325 OUT]' "$log" | tail -1)
     say "  ${out:-<no [H1325 OUT] line>}"
 
@@ -331,6 +398,7 @@ run_arm() {
     local arm=$1 ok=1 K rc v
     local m4=-1 m16=-1 m32=-1 m64=-1 m200=-1
     local ran='' nran=0 pk='' pv='' lk='' lv='' slope=na slabel=slope
+    local iso='' ip10='' ip90=''
     arm_spec "$arm" || die "unknown arm '$arm' (see: $0 help)"
     say ""
     say "== $PFX arm=$arm rung=$R_RUNG n_ops=$R_NOPS kind=$R_KIND rev=$REV out=$OUT =="
@@ -340,6 +408,18 @@ run_arm() {
         run_one "$arm" 1 || ok=0
         say "[H1331 SUMMARY] arm=$arm k1=$RK_MED ran=1 slope=na ok=$ok"
     else
+        if [ "$R_KIND" = cold ]; then
+            # The isolated launch: ONE pass per sample, the host-page wait.
+            # A fixed, large sample set (the fast wait makes it affordable).
+            R_FIXED_REPS=$ISOLATED_REPS
+            R_FIXED_WARM=$ISOLATED_WARM
+            run_one "$arm" 1 || ok=0
+            iso=$RK_MED
+            ip10=$RK_P10
+            ip90=$RK_P90
+            R_FIXED_REPS=0
+            R_FIXED_WARM=0
+        fi
         for K in $SWEEP_KS; do
             rc=0
             run_one "$arm" "$K" || rc=$?
@@ -374,7 +454,11 @@ run_arm() {
             slope=$(awk -v a="$pv" -v b="$lv" 'BEGIN{printf "%.3f", a - b}')
             slabel="slope_${pk}_${lk}"
         fi
-        say "[H1331 SUMMARY] arm=$arm k4=$m4 k16=$m16 k32=$m32 k64=$m64 k200=$m200 ran=${ran:-none} $slabel=$slope ok=$ok"
+        if [ "$R_KIND" = cold ]; then
+            say "[H1331 SUMMARY] arm=$arm isolated=$iso p10=$ip10 p90=$ip90 | warm: k4=$m4 k16=$m16 k32=$m32 k64=$m64 k200=$m200 ok=$ok"
+        else
+            say "[H1331 SUMMARY] arm=$arm k4=$m4 k16=$m16 k32=$m32 k64=$m64 k200=$m200 ran=${ran:-none} $slabel=$slope ok=$ok"
+        fi
     fi
 
     [ "$ok" -eq 1 ]
