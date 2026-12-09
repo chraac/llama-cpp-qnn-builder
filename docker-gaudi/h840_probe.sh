@@ -24,8 +24,9 @@
 # h838 established the guard's fd-close KMD reset (8 un-retired CS) is inherent
 # and NOT this campaign's target.
 #
-# GGML_GAUDI_BATCH_TIMEOUT_US=5s bounds a failed word wait (default 60 s) so a
-# failing arm cannot run for hours; a healthy cast publishes in ~ms.
+# The word-wait budget is now a compile-time constant (60 s per batch pass; the
+# knob is gone as of h1327) so a failing arm cannot run for hours; a healthy
+# cast publishes in ~ms.
 #
 # Usage: h840_probe.sh [on|off|all]   (default all)
 set -u
@@ -55,11 +56,12 @@ BASE_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_DT=bf16
            GGML_GAUDI_CS_TRACE=1 )
 ENV_ON=(  "${BASE_ENV[@]}" GGML_GAUDI_CLAIM_SCOPED_DRAIN=1 )
 ENV_OFF=( "${BASE_ENV[@]}" GGML_GAUDI_CLAIM_SCOPED_DRAIN=0 )
-# bound a failed word wait to 5 s on the scheduler arms (default 60 s) so a
-# failing arm cannot run for hours; a healthy cast publishes in ~ms. The guard
-# keeps the full budget (it is a single pass; the host ref is the long part).
-ENV_ON_SCHED=(  "${ENV_ON[@]}"  GGML_GAUDI_BATCH_TIMEOUT_US=5000000 )
-ENV_OFF_SCHED=( "${ENV_OFF[@]}" GGML_GAUDI_BATCH_TIMEOUT_US=5000000 )
+# the word-wait budget is now a compile-time constant (60 s per batch pass; the
+# knob is gone as of h1327) so a failing arm cannot run for hours; a healthy
+# cast publishes in ~ms. The guard keeps the full budget (it is a single pass;
+# the host ref is the long part).
+ENV_ON_SCHED=(  "${ENV_ON[@]}" )
+ENV_OFF_SCHED=( "${ENV_OFF[@]}" )
 
 # The FAITHFUL arm: the recorded x853 OFF log (bbcb55670) and the h829/h838
 # PASS(0/0) guard were both measured WITHOUT GGML_GAUDI_MME_DT (the fp16 seam),
@@ -70,8 +72,7 @@ FENV_ON=(   GGML_GAUDI_MME_MUL_MAT=1
             GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
             GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
             GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
-            GGML_GAUDI_CS_TRACE=1 GGML_GAUDI_CLAIM_SCOPED_DRAIN=1
-            GGML_GAUDI_BATCH_TIMEOUT_US=5000000 )
+            GGML_GAUDI_CS_TRACE=1 GGML_GAUDI_CLAIM_SCOPED_DRAIN=1 )
 FENV_GUARD=( GGML_GAUDI_MME_MUL_MAT=1
             GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
             GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
@@ -81,8 +82,7 @@ FENV_OFF=( GGML_GAUDI_MME_MUL_MAT=1
             GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
             GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
             GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
-            GGML_GAUDI_CS_TRACE=1 GGML_GAUDI_CLAIM_SCOPED_DRAIN=0
-            GGML_GAUDI_BATCH_TIMEOUT_US=5000000 )
+            GGML_GAUDI_CS_TRACE=1 GGML_GAUDI_CLAIM_SCOPED_DRAIN=0 )
 FFILTER='type_a=f16,type_b=f32,m=4096,n=1,k=14336'
 
 linebuf=""

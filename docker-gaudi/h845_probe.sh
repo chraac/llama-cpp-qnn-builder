@@ -27,8 +27,9 @@
 # Env: the faithful fp16-seam claim env, VERBATIM (h829/h838/h840), + the h840
 # scoped drain (GGML_GAUDI_CLAIM_SCOPED_DRAIN=1, dev a1ff0a49d) + GGML_GAUDI_
 # F16_GEMM=1 for routing. NO GGML_GAUDI_MME_DT (that is h844's bf16 seam).
-# GGML_GAUDI_BATCH_TIMEOUT_US=5s bounds a failed word wait (default 60s); the
-# h839 residual C-widen OUTRUN is a 5s host read, so this is the right bound.
+# The word-wait budget is now a compile-time constant (60 s per batch pass; the
+# knob is gone as of h1327); the h839 residual C-widen OUTRUN is a 5s host read,
+# so this is the right bound.
 #
 # Usage: h845_probe.sh [off|on|all]   (default all = off then on)
 set -u
@@ -55,8 +56,7 @@ ENV_ON=(  GGML_GAUDI_F16_GEMM=1
           GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
           GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
           GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
-          GGML_GAUDI_CLAIM_SCOPED_DRAIN=1 GGML_GAUDI_CS_TRACE=1
-          GGML_GAUDI_BATCH_TIMEOUT_US=5000000 )
+          GGML_GAUDI_CLAIM_SCOPED_DRAIN=1 GGML_GAUDI_CS_TRACE=1 )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"

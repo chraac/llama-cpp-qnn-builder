@@ -7,9 +7,9 @@
 # whole "never retires" wall was the 30 s abort; the reap is "wait the CS with a
 # long timeout". If no, the CS fence never signals under scal_init (KMD-side).
 #
-# The batch WAIT budget is deliberately short (GGML_GAUDI_BATCH_TIMEOUT_US) so a
-# dead fence is detected in seconds, not the 60 s default. The device work is
-# ~1.3 ms, so any fence that is going to signal does so well inside it.
+# The batch WAIT budget is now a compile-time constant (60 s per batch pass; the
+# knob is gone as of h1327). The device work is ~1.3 ms, so any fence that is
+# going to signal does so well inside it.
 #
 # Usage: h831_probe.sh [budget_s]
 set -u
@@ -23,15 +23,15 @@ chmod +x "$BIN" 2>/dev/null || true
 ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|no pass snapshot|submit_at: ioctl failed|MME.*fault|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI'
 
-# the recorded claim env; R1 changes exactly TWO knobs:
+# the recorded claim env; R1 changes the wait target:
 #   GGML_GAUDI_BATCH_WAIT   -> cs      (wait the CS, not the published words)
-#   GGML_GAUDI_BATCH_TIMEOUT_US -> 15 s (detect a dead fence fast)
+#   (the batch WAIT budget is a compile-time constant, 60 s per batch pass;
+#    the knob is gone as of h1327)
 # CS_TIMEOUT_S=900 widens the KMD per-CS submission watchdog (the abort).
 CLAIM_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
             GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_CCB_AREA=host_shared
             GGML_GAUDI_MME_STATIC_OPCODE=sfg
             GGML_GAUDI_BATCH_WAIT=cs
-            GGML_GAUDI_BATCH_TIMEOUT_US=15000000
             GGML_GAUDI_CS_TIMEOUT_S=900 )
 
 BUD="${1:-400}"

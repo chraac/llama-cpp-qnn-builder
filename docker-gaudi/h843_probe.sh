@@ -46,13 +46,14 @@ run_r1() {
 run_staging() {
     local label="$1" qid="$2"
     export GGML_GAUDI_STAGING_QID="$qid"
-    # Bound the host-side observation of the in-band completion word so the
-    # control's repeated 5 s stalls cannot reach the KMD's 30 s per-CS watchdog
-    # (h841: a control run reset the device that way). When the copy engine
-    # executes the CB the word fires in ~2 polls (~100 us), so a bounded budget
-    # cannot turn a real positive into a negative -- it only shortens a timeout.
-    : "${GGML_GAUDI_CS_TIMEOUT_US:=500000}"; export GGML_GAUDI_CS_TIMEOUT_US
-    echo "=== h843 staging $label (STAGING_QID=${qid:-unset}, cs_timeout_us=$GGML_GAUDI_CS_TIMEOUT_US) @ rev=$REV $(date -u +%FT%TZ) ==="
+    # The wait budget is now a compile-time constant (5 s per CS, 60 s per batch
+    # pass; the knob is gone as of h1327) and bounds the host-side observation of
+    # the in-band completion word so the control's repeated 5 s stalls cannot
+    # reach the KMD's 30 s per-CS watchdog (h841: a control run reset the device
+    # that way). When the copy engine executes the CB the word fires in ~2 polls
+    # (~100 us), so a bounded budget cannot turn a real positive into a negative
+    # -- it only shortens a timeout.
+    echo "=== h843 staging $label (STAGING_QID=${qid:-unset}) @ rev=$REV $(date -u +%FT%TZ) ==="
     bash ./h782_probe.sh nine
     local rc=$?
 

@@ -34,15 +34,16 @@ FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW
 RESET_RE='Going to reset|reset device|no usable device|fd=-1|Device or resource busy'
 
 # the faithful fp16 claim env (NO MME_DT), + CLAIM_SCOPED_DRAIN + the batch
-# traces (all set in-container, so the compose allowlist does not apply). A 5 s
-# word-wait budget bounds a never-published word instead of the 60 s default.
+# traces (all set in-container, so the compose allowlist does not apply). The
+# word-wait budget is now a compile-time constant (60 s per batch pass; the knob
+# is gone as of h1327).
 FENV=( GGML_GAUDI_MME_MUL_MAT=1
        GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
        GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
        GGML_GAUDI_MME_STATIC_OPCODE=sfg GGML_GAUDI_CS_TIMEOUT_S=900
        GGML_GAUDI_CLAIM_SCOPED_DRAIN=1
        GGML_GAUDI_BATCH_TRACE=1 GGML_GAUDI_BATCH_WAIT_TRACE=1
-       GGML_GAUDI_BATCH_TIMEOUT_US=5000000 GGML_GAUDI_CS_TRACE=1 )
+       GGML_GAUDI_CS_TRACE=1 )
 GENV=( GGML_GAUDI_MME_MUL_MAT=1
        GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
        GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared

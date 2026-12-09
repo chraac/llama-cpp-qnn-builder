@@ -97,7 +97,7 @@ run_copyqid() {
     env GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_STAGING_CG=1 \
         GGML_GAUDI_STAGING_CG_WAIT=1 GGML_GAUDI_STAGING_QID="$qid" \
         GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_BATCH=1 \
-        GGML_GAUDI_CS_TIMEOUT_US=500000 GGML_GAUDI_CS_TIMEOUT_S=900 \
+        GGML_GAUDI_CS_TIMEOUT_S=900 \
         "$BOP" test -o ADD -p '' -b GAUDI0 >"$raw" 2>&1 &
     local pid=$! i
     for i in $(seq 1 900); do
@@ -134,13 +134,14 @@ run_engine() {
     local log="$OUT/h849_engine_${mode}.${REV}.log"
     local -a menv=( "${CLAIM_ENV[@]}" GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1 )
     if [ "$mode" = cswait ]; then
-        # flip the wait target to the CS (BATCH_WAIT=cs => the CS wait) and
-        # bound the wait so a never-retiring CS does not hang the arm
+        # flip the wait target to the CS (BATCH_WAIT=cs => the CS wait); the
+        # wait budget is now a compile-time constant (5 s per CS, 60 s per batch
+        # pass; the knob is gone as of h1327) so a never-retiring CS cannot hang
+        # the arm
         menv=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
                GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=cs GGML_GAUDI_CCB_AREA=host_shared
                GGML_GAUDI_MME_STATIC_OPCODE=sfg
-               GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1
-               GGML_GAUDI_BATCH_TIMEOUT_US=8000 )
+               GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1 )
     fi
     local bud=360
     {

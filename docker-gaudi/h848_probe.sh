@@ -9,7 +9,7 @@
 # h843 control), GGML_GAUDI_STAGING_CG=1 from h782_probe.sh plus:
 #     GGML_GAUDI_STAGING_CG_WAIT=1     (the new knob; h848 item 0)
 #     GGML_GAUDI_STAGING_QID=<qid>     (0/unset => copy_qid(); 4 and 1 = real PDMA)
-#     GGML_GAUDI_CS_TIMEOUT_US=500000  (the WAIT budget per CS/word; bounds the run)
+#     (the WAIT budget per CS/word is now a compile-time constant: 5 s per CS, 60 s per batch pass; knob gone as of h1327)
 #     GGML_GAUDI_CS_TIMEOUT_S=900      (the SUBMISSION budget; keeps the KMD's 30 s
 #                                       per-CS watchdog from resetting the card)
 #
@@ -47,10 +47,9 @@ run_staging() {
     local label="$1" qid="$2" trace="${3:-}"
     export GGML_GAUDI_STAGING_QID="$qid"
     export GGML_GAUDI_STAGING_CG_WAIT=1
-    : "${GGML_GAUDI_CS_TIMEOUT_US:=500000}"; export GGML_GAUDI_CS_TIMEOUT_US
     : "${GGML_GAUDI_CS_TIMEOUT_S:=900}";    export GGML_GAUDI_CS_TIMEOUT_S
     if [ -n "$trace" ]; then export GGML_GAUDI_CS_TRACE=1; fi
-    echo "=== h848 staging $label (STAGING_QID=${qid:-unset}, CG_WAIT=1, cs_timeout_us=$GGML_GAUDI_CS_TIMEOUT_US, cs_timeout_s=$GGML_GAUDI_CS_TIMEOUT_S, cs_trace=${trace:-off}) @ rev=$REV $(date -u +%FT%TZ) ==="
+    echo "=== h848 staging $label (STAGING_QID=${qid:-unset}, CG_WAIT=1, cs_timeout_s=$GGML_GAUDI_CS_TIMEOUT_S, cs_trace=${trace:-off}) @ rev=$REV $(date -u +%FT%TZ) ==="
     bash ./h782_probe.sh nine
     local rc=$?
 
@@ -110,7 +109,7 @@ run_pdma() {
     env GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_STAGING_CG=1 \
         GGML_GAUDI_STAGING_CG_WAIT=1 GGML_GAUDI_STAGING_QID= \
         GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_BATCH=1 \
-        GGML_GAUDI_CS_TIMEOUT_US=500000 GGML_GAUDI_CS_TIMEOUT_S=900 \
+        GGML_GAUDI_CS_TIMEOUT_S=900 \
         ./test-backend-ops test -o ADD -p '' -b GAUDI0 >"$raw" 2>&1 &
     local pid=$!
     local i

@@ -31,18 +31,16 @@ case "$ARM" in
 esac
 export GGML_GAUDI_STAGING_QID="$QID"
 
-# Fault-budget guard for the routed arm only. The control's 6 x 5 s in-band
+# Fault-budget note for the routed arm only. The control's 6 x 5 s in-band
 # word stalls accumulate to the KMD's 30 s per-CS watchdog and reset the device
 # (h841 control run: "Command submission 34 has not finished in 30 seconds").
-# The wait budget below bounds only the HOST-side observation of the in-band
-# word -- when the copy engine executes the CB the word fires in ~2 polls
-# (~100 us), so this cannot turn a positive into a negative; if the floor
-# holds, the run ends and the fd closes before a second watchdog.
-if [ "$ARM" = arm1 ]; then
-    : "${GGML_GAUDI_CS_TIMEOUT_US:=500000}"; export GGML_GAUDI_CS_TIMEOUT_US
-fi
+# The wait budget is now a compile-time constant (5 s per CS, 60 s per batch
+# pass; the knob is gone as of h1327) and bounds only the HOST-side observation
+# of the in-band word -- when the copy engine executes the CB the word fires in
+# ~2 polls (~100 us), so this cannot turn a positive into a negative; if the
+# floor holds, the run ends and the fd closes before a second watchdog.
 
-echo "=== h841 $ARM (STAGING_QID=$LABEL${GGML_GAUDI_CS_TIMEOUT_US:+, poll_budget_us=$GGML_GAUDI_CS_TIMEOUT_US}) @ rev=$REV $(date -u +%FT%TZ) ==="
+echo "=== h841 $ARM (STAGING_QID=$LABEL) @ rev=$REV $(date -u +%FT%TZ) ==="
 bash ./h782_probe.sh nine
 rc=$?
 

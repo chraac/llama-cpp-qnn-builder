@@ -44,7 +44,7 @@ CLAIM_ENV=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_
 arm_knob() {
     case "$1" in
         a0) echo "" ;;
-        a1) echo "GGML_GAUDI_CS_TIMEOUT_US=3000000 GGML_GAUDI_BATCH_TIMEOUT_US=3000000" ;;
+        a1) echo "" ;;
         a2) echo "GGML_GAUDI_BATCH=0" ;;   # knob is strcmp "0": empty keeps batch ON
         a4) echo "GGML_GAUDI_BATCH=0 GGML_GAUDI_CS_SINGLE=0" ;;  # h818: per-partition submit+wait (group_cs off)
         *)  return 1 ;;

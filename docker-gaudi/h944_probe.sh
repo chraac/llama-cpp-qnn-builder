@@ -38,9 +38,8 @@ run_sac() {
     export GGML_GAUDI_QMAN_RESTORE_QID="$rqid"
     export GGML_GAUDI_STAGING_QID=0
     export GGML_GAUDI_STAGING_CG_WAIT=1
-    : "${GGML_GAUDI_CS_TIMEOUT_US:=500000}"; export GGML_GAUDI_CS_TIMEOUT_US
     : "${GGML_GAUDI_CS_TIMEOUT_S:=900}";    export GGML_GAUDI_CS_TIMEOUT_S
-    echo "=== h944 $label (RESTORE=1 RESTORE_QID=${rqid} STAGING_QID=0 CG_WAIT=1 cs_timeout_us=$GGML_GAUDI_CS_TIMEOUT_US cs_timeout_s=$GGML_GAUDI_CS_TIMEOUT_S) @ rev=$REV $(date -u +%FT%TZ) ==="
+    echo "=== h944 $label (RESTORE=1 RESTORE_QID=${rqid} STAGING_QID=0 CG_WAIT=1 cs_timeout_s=$GGML_GAUDI_CS_TIMEOUT_S) @ rev=$REV $(date -u +%FT%TZ) ==="
     bash ./h782_probe.sh nine
     local rc=$?
 

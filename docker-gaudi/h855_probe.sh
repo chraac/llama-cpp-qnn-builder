@@ -57,7 +57,7 @@ run_copy() {
         GGML_GAUDI_STAGING_CG_WAIT=1 GGML_GAUDI_STAGING_QID= \
         GGML_GAUDI_QMAN_RESTORE=1 \
         GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_BATCH=1 \
-        GGML_GAUDI_CS_TIMEOUT_US=500000 GGML_GAUDI_CS_TIMEOUT_S=900 \
+        GGML_GAUDI_CS_TIMEOUT_S=900 \
         "$BOP" test -o ADD -p '' -b GAUDI0 >"$raw" 2>&1 &
     local pid=$! i
     for i in $(seq 1 1200); do
@@ -103,8 +103,7 @@ run_group() {
     local -a menv=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1
                     GGML_GAUDI_STAGING_CG=1 GGML_GAUDI_BATCH_WAIT=cs GGML_GAUDI_CCB_AREA=host_shared
                     GGML_GAUDI_MME_STATIC_OPCODE=sfg
-                    GGML_GAUDI_QMAN_RESTORE=1 GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1
-                    GGML_GAUDI_BATCH_TIMEOUT_US=8000 )
+                    GGML_GAUDI_QMAN_RESTORE=1 GGML_GAUDI_GROUP_SKIP_RESET=1 GGML_GAUDI_CS_TRACE=1 )
     local bud=360 t0 t1 rc
     {
         echo "=== h855 group (cswait, QMAN_RESTORE=1, GROUP_SKIP_RESET=1) @ rev=$REV $(date -u +%FT%TZ) ==="
