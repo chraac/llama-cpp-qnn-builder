@@ -34,6 +34,10 @@
 #   GGML_GAUDI_LAUNCH_TIMING=1
 # and, on the K_P arms ONLY, the four scal route knobs:
 #   GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1
+#
+#   `parts G<2|4|8>_<S|P>` (27B): the same carrier with GGML_GAUDI_Q4_DECODE_PARTS=<n>, to price
+#   the gate/up GEMV's launch under the pass per partition. The 17-partition point is the default
+#   (K_S27 / K_P27). The arm gates on the launcher's own 'Q4 decode GEMV parts hint = <n>' line.
 #   GGML_GAUDI_SCAL_PASS_ROUTE=vendor
 # GGML_GAUDI_BATCH is NOT set: the batch carrier is the default (batch_ = true,
 # gaudi-launch-hlthunk.cpp:544) and the unset loop drops an inherited value. The
@@ -101,7 +105,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_P27 K_S1 K_P1'
+ALL_ARMS='K_S27 K_P27 K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -193,11 +197,18 @@ merge_env() {   # <extra...> -> RUN_ENV (BASE_ENV minus overridden keys, then ex
 # <cmd>:<arm> -> R_KIND R_MODEL R_ROUTE R_SET R_IS1 R_EXTRA
 build_recipe() {
     R_EXTRA=()
+    local _n
     case "$CMD:$ARM" in
         perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
         perop:K_S1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1 ;;
         perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
+        # the gate/up GEMV's partition count (its default is the 24 hint, clamped to 17 items):
+        # G<parts>_<S|P> is the one-op-per-pass carrier with the Q4 decode parts hint set
+        parts:G*_S) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1
+                   _n=${ARM#G}; R_EXTRA=(GGML_GAUDI_Q4_DECODE_PARTS=${_n%_S}) ;;
+        parts:G*_P) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1
+                   _n=${ARM#G}; R_EXTRA=(GGML_GAUDI_Q4_DECODE_PARTS=${_n%_P}) ;;
         *) return 1 ;;
     esac
     return 0
@@ -295,11 +306,20 @@ run_arm() {
     say "  CSV${kindlist} file=$(basename "$csv")"
     say "  CSVPEROP pass_rows=$have_pass op_rows=$have_op ratio=$ratio (want 0.80..1.05)"
     say "  KNOBCAP ${lknob:-<not in [gaudi-knobs]>} (the launcher prints no resolved cap; the ratio is the effect)"
+    local parts_bad=0 parts_hint=''
+    if [ "$CMD" = parts ]; then
+        local _n2
+        _n2=${ARM#G}; _n2=${_n2%_S}; _n2=${_n2%_P}
+        parts_hint=$(last_line "$log" 'Q4 decode GEMV parts hint =')
+        say "  PARTSHINT ${parts_hint:-<missing>} (arm wants $_n2)"
+        printf '%s' "$parts_hint" | grep -q "parts hint = $_n2 " || { say "  !! parts hint line missing or not $_n2"; parts_bad=1; }
+    fi
     say "  CHUNKS $(last_line "$log" '--- chunks:' | sed 's/.*--- chunks: //; s/ ---$//')"
     say "  L10 $(last_line "$log" '--- L10 census:' | sed 's/.*--- L10 census: //; s/ ---$//')"
     say "  TG32 $(grep -a ' tg32 ' "$log" 2>/dev/null | tail -1)"
 
     local bad=0
+    [ "${parts_bad:-0}" -eq 1 ] && bad=1
     [ "$rc" -eq 0 ] || { say "  !! rc=$rc"; bad=1; }
     [ "$att" = ok ] || { say "  !! attestation=$att"; bad=1; }
     [ "$mock" -eq 0 ] || { say "  !! MOCK launcher lines=$mock"; bad=1; }
@@ -364,13 +384,13 @@ run_arm() {
 CMD="${1:-}"
 ARM="${2:-}"
 case "$CMD" in
-    perop) ;;
+    perop|parts) ;;
     ''|help|-h|--help) usage; exit 2 ;;
     *) echo "$PFX: unknown subcommand '$CMD'" >&2; usage; exit 2 ;;
 esac
 
 [ -n "$ARM" ] || { echo "$PFX: need an arm" >&2; usage; exit 2; }
-case " $ALL_ARMS " in *" $ARM "*) ;; *) die "perop: '$ARM' is not an arm (one of: $ALL_ARMS)" ;; esac
+case " $ALL_ARMS " in *" $ARM "*) ;; *) die "$CMD: '$ARM' is not an arm (one of: $ALL_ARMS)" ;; esac
 
 # Never a launch form "default" (it reset the card twice).
 [ "${GGML_GAUDI_TPC_LAUNCH_FORM:-}" = default ] && \
