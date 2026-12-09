@@ -25,8 +25,9 @@
 #   perop <arm>   K_S27   27B  SHIPPED (one op per pass, no scal knob)
 #                 K_P27   27B  PASSON  (one op per pass + the four scal knobs)
 #                 K_P27M  27B  PASSON + GGML_GAUDI_SCAL_PASS_ROUNDING=merge (h1331: the
-#                              op round, the publish round and the closer in ONE list
-#                              under the leading wait; otherwise exactly the K_P27 recipe)
+#                              segment-wise merge — each round-start wait opens its own
+#                              list and the chunks up to the next wait merge into one
+#                              list; otherwise exactly the K_P27 recipe)
 #                 K_P27T  27B  PASSON + GGML_GAUDI_SCAL_PASS_TIMING=1 (h1327: the pass's own
 #                              build / stage / submit / wait_prev split, one summary line at exit)
 #                 K_S1    1B   SHIPPED
@@ -208,8 +209,9 @@ build_recipe() {
     case "$CMD:$ARM" in
         perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
-        # h1331: K_P27 plus the merge rounding (the op round, the publish round
-        # and the closer in ONE list under the leading wait). Nothing else differs.
+        # h1331: K_P27 plus the merge rounding (segment-wise: each round-start
+        # wait opens a list, the chunks up to the next wait merge into one).
+        # Nothing else differs.
         perop:K_P27M) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
                    R_EXTRA=(GGML_GAUDI_SCAL_PASS_ROUNDING=merge) ;;
         # h1327: K_P27 plus the pass's own host timing (one [scal-pass-timing] line at exit).

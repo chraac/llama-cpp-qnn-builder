@@ -480,12 +480,13 @@ services:
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
       # h1331: how the scal pass groups its chunks into static lists. Unset/empty/
       # exactly "split" / exactly "0" = split (today's engine-repeat rule, byte for
-      # byte; the default). "merge" = the flagged leading wait chunks keep their
-      # own lists and the op round, the publish round and the closer go into ONE
-      # list (engine repeats allowed, array order, cut at the 30-descriptor list
-      # budget) — the legacy route's per-engine order in fewer lists. Any other
-      # value is a named warning and split. Forwarded in both run services; a
-      # runtime-read knob (read once per process), not in the card-only registry.
+      # byte; the default). "merge" = segment-wise: each round-start wait chunk
+      # opens its own list and the chunks after it, up to the next round-start
+      # wait, merge into ONE list (engine repeats allowed, array order, cut at the
+      # 30-descriptor list budget) — the legacy route's per-engine order in fewer
+      # lists, with no chunk moved. Any other value is a named warning and split.
+      # Forwarded in both run services; a runtime-read knob (read once per
+      # process), not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUNDING: ${GGML_GAUDI_SCAL_PASS_ROUNDING:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
@@ -774,12 +775,13 @@ services:
       GGML_GAUDI_SCAL_PASS_SPLIT: ${GGML_GAUDI_SCAL_PASS_SPLIT:-}
       # h1331: how the scal pass groups its chunks into static lists. Unset/empty/
       # exactly "split" / exactly "0" = split (today's engine-repeat rule, byte for
-      # byte; the default). "merge" = the flagged leading wait chunks keep their
-      # own lists and the op round, the publish round and the closer go into ONE
-      # list (engine repeats allowed, array order, cut at the 30-descriptor list
-      # budget) — the legacy route's per-engine order in fewer lists. Any other
-      # value is a named warning and split. Forwarded in both run services; a
-      # runtime-read knob (read once per process), not in the card-only registry.
+      # byte; the default). "merge" = segment-wise: each round-start wait chunk
+      # opens its own list and the chunks after it, up to the next round-start
+      # wait, merge into ONE list (engine repeats allowed, array order, cut at the
+      # 30-descriptor list budget) — the legacy route's per-engine order in fewer
+      # lists, with no chunk moved. Any other value is a named warning and split.
+      # Forwarded in both run services; a runtime-read knob (read once per
+      # process), not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUNDING: ${GGML_GAUDI_SCAL_PASS_ROUNDING:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);

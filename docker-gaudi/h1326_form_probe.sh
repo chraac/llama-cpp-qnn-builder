@@ -44,12 +44,15 @@
 #   text1b M_TEXT | text27b M_TEXT   (h1331) the SAME text gate under the scal
 #                          pass with GGML_GAUDI_SCAL_PASS_ROUNDING=merge and the
 #                          pass's default form (no explicit form). 1 model load.
-#   bench1b  <S|P|PF|P24> [form]   ONE untraced process:
-#   bench27b <S|P|PF|P24> [form]   ./llama-bench -p 512 -n 16,64,256 -r 3 \
+#   bench1b  <S|P|PM|PF|P24> [form]   ONE untraced process:
+#   bench27b <S|P|PM|PF|P24> [form]   ./llama-bench -p 512 -n 16,64,256 -r 3 \
 #                                      -ngl 99 -lm dio
-#                          S shipped; P pass; PF pass+form; P24 pass +
+#                          S shipped; P pass; PM pass +
+#                          GGML_GAUDI_SCAL_PASS_ROUNDING=merge (h1331);
+#                          PF pass+form; P24 pass +
 #                          GGML_GAUDI_DECODE_PARTS=24 (h1326 Item 2). 1 model
-#                          load each.
+#                          load each. P vs PM is the product carrier's
+#                          split-vs-merge A/B.
 #
 # The form is ALWAYS the third positional on a text/bench PF arm ("PF" means
 # pass + form and the value cannot be guessed): <form> is required on sep,
@@ -115,11 +118,14 @@
 #                   strictly between the `> France` echo and the `[ Prompt:`
 #                   line, with ANSI/chatter/control bytes stripped.
 #   bench           pp512, tg16, tg64, tg256 rows. S: no form/default line.
-#                   P/P24: the scal-pass-default line once and the
+#                   P/PM/P24: the scal-pass-default line once and the
 #                   `scal list cache FINAL:` census. PF: the explicit form line
 #                   once, no default line. P24 also needs
 #                   `GGML_GAUDI_DECODE_PARTS=24` in the [gaudi-knobs] census
 #                   (the source prints no resolved-parts line -- see below).
+#                   PM (h1331) also needs GGML_GAUDI_SCAL_PASS_ROUNDING=merge in
+#                   that census, and every arm must have no `submit refused`
+#                   line.
 #
 # P24 and the resolved parts. gaudi-launch-hlthunk.cpp:1208 is a COMMENT; :1210
 # reads GGML_GAUDI_DECODE_PARTS; there is no print of the resolved `parts`
@@ -162,7 +168,7 @@ R_MODEL=''
 R_ROUTE=''
 R_FORM=''
 R_DECODE24=0
-R_MERGE=0   # h1331: the M_TEXT arm's GGML_GAUDI_SCAL_PASS_ROUNDING=merge
+R_MERGE=0   # h1331: M_TEXT / PM — GGML_GAUDI_SCAL_PASS_ROUNDING=merge
 DISP=''
 
 usage() {
@@ -173,7 +179,7 @@ usage() {
     echo "  $0 device"
     echo "  $0 sep <form> | suite <form>"
     echo "  $0 text1b <S|PF|M_TEXT> [form] | text27b <S|PF|M_TEXT> [form]"
-    echo "  $0 bench1b <S|P|PF|P24> [form] | bench27b <S|P|PF|P24> [form]"
+    echo "  $0 bench1b <S|P|PM|PF|P24> [form] | bench27b <S|P|PM|PF|P24> [form]"
     echo "  (ONE arm per invocation)"
 }
 
@@ -373,7 +379,7 @@ run_arm() {
         EXTRA+=(GGML_GAUDI_DECODE_PARTS=24)
     fi
     if [ "$R_MERGE" -eq 1 ]; then
-        # h1331: the M_TEXT arm — the same text gate with the merge rounding.
+        # h1331: M_TEXT / PM — the same gate with the segment-wise merge rounding.
         EXTRA+=(GGML_GAUDI_SCAL_PASS_ROUNDING=merge)
     fi
     if [ "$R_KIND" = device ] && [ "$PROF" -eq 1 ]; then
@@ -525,12 +531,6 @@ run_arm() {
                 [ "$eng_tag" -eq 0 ] || { say "  !! S carries an explicit form line ($eng_tag)"; bad=1; }
                 [ "$eng_def" -eq 0 ] || { say "  !! S carries the scal-pass-default line ($eng_def)"; bad=1; }
             fi
-            # h1331: the merge rounding must arrive on M_TEXT and on no other arm.
-            if [ "$R_MERGE" -eq 1 ]; then
-                [ "$rnd" -ge 1 ] || { say "  !! M_TEXT: [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the knob did not arrive)"; bad=1; }
-            else
-                [ "$rnd" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_ROUNDING=merge on an arm that does not set it ($rnd)"; bad=1; }
-            fi
             local span sha nbytes
             if span=$(text_span "$log"); then
                 nbytes=$(printf '%s' "$span" | wc -c | tr -d ' ')
@@ -548,7 +548,7 @@ run_arm() {
                     [ "$eng_def" -eq 0 ] || { say "  !! PF carries the scal-pass-default line ($eng_def)"; bad=1; }
                 else
                     [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
-                    [ "$eng_tag" -eq 0 ] || { say "  !! P/P24 carries an explicit form line ($eng_tag)"; bad=1; }
+                    [ "$eng_tag" -eq 0 ] || { say "  !! P/PM/P24 carries an explicit form line ($eng_tag)"; bad=1; }
                 fi
                 [ "$cache_final" -ge 1 ] || { say "  !! missing '[gaudi-scal-cache] scal list cache FINAL:' census"; bad=1; }
             else
@@ -574,6 +574,14 @@ run_arm() {
             fi
             ;;
     esac
+
+    # h1331: the merge rounding must arrive on the arms that set it (M_TEXT, PM)
+    # and on no other arm. The [gaudi-knobs] census is an unconditional fprintf.
+    if [ "$R_MERGE" -eq 1 ]; then
+        [ "$rnd" -ge 1 ] || { say "  !! [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the merge knob did not arrive)"; bad=1; }
+    else
+        [ "$rnd" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_ROUNDING=merge on an arm that does not set it ($rnd)"; bad=1; }
+    fi
 
     if [ "$bad" -ne 0 ]; then
         say "ARM $akey rev=$REV rc=$rc att=$att fault=$fault RESULT=fault"
@@ -621,16 +629,16 @@ case "$CMD" in
         fi
         ;;
     bench1b|bench27b)
-        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, P, PF or P24" >&2; usage; exit 2; }
+        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, P, PM, PF or P24" >&2; usage; exit 2; }
         case "$ARM" in
-            S|P|P24)
+            S|P|PM|P24)
                 [ -z "$FORM" ] || die "$CMD $ARM takes no form"
                 ;;
             PF)
                 [ -n "$FORM" ] || die "$CMD PF needs a form (PF = pass + form; e.g. '$CMD PF vendor_wait')"
                 validate_form "$FORM"
                 ;;
-            *) die "$CMD: arm must be S, P, PF or P24 (got '$ARM')" ;;
+            *) die "$CMD: arm must be S, P, PM, PF or P24 (got '$ARM')" ;;
         esac
         ;;
 esac
@@ -674,10 +682,12 @@ case "$CMD" in
               R_FORM="$FORM"; [ "$ARM" = M_TEXT ] && R_MERGE=1 || true ;;
     bench1b)  R_KIND=bench; R_MODEL="$M1"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true ;;
+              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true
+              [ "$ARM" = PM ] && R_MERGE=1 || true ;;
     bench27b) R_KIND=bench; R_MODEL="$M27"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true ;;
+              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true
+              [ "$ARM" = PM ] && R_MERGE=1 || true ;;
 esac
 case "$R_KIND" in
     device)    DISP="device" ;;
