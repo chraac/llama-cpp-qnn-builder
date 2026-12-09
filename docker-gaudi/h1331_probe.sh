@@ -54,6 +54,10 @@
 #   warm       the adaptive sweep below,                log <arm>_k<K>.log
 # cold_scal_*   the base shape (op lists + protocol chunk) as scal programs
 # cold_legacy_* the SAME chunk list as ONE legacy command stream
+# xprog         two queued scal programs (A: 8 dependent ops + protocol on
+#               engine 0; B: 1 op + protocol on engine 1) with no wait between
+#               them; A's signal writes 1 and B's 2 into the same host page
+#               word. Isolated only; the runner echoes its [H1325 XPROG] line.
 # The summary line is
 #   [H1331 SUMMARY] arm=<arm> isolated=<us> p10=<us> p90=<us> | \
 #       warm: k4=<us> k16=<us> k32=<us> k64=<us> k200=<us> ok=<0|1>
@@ -176,6 +180,7 @@ PASS_ARMS=(
     base base_launch base_dispatch
     cold_scal_r1 cold_scal_r4_e1 cold_scal_r4_e17
     cold_legacy_r1 cold_legacy_r4_e1 cold_legacy_r4_e17
+    xprog
 )
 # Pass 1 arms, already measured; still accepted by name, not in this order.
 EARLIER_ARMS=(
@@ -260,6 +265,8 @@ arm_spec() {
         cold_legacy_r1)      R_RUNG=cold_legacy_r1;    R_ROUNDS=1; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         cold_legacy_r4_e1)   R_RUNG=cold_legacy_r4_e1; R_ROUNDS=4; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         cold_legacy_r4_e17)  R_RUNG=cold_legacy_r4_e17;R_ROUNDS=4; R_ENG=17; R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
+        # ---- xprog: two queued scal programs, isolated only ------------------
+        xprog)               R_RUNG=xprog; R_KIND=xprog ;;
         base)                R_RUNG=base;          R_KIND=k1 ;;
         base_launch)         R_RUNG=base_launch;   R_KIND=k1 ;;
         base_dispatch)       R_RUNG=base_dispatch; R_KIND=k1 ;;
@@ -289,6 +296,9 @@ arm_spec() {
         cold_*)
             # the op chunks plus the protocol chunk's SO increment
             R_NOPS=$(( R_ROUNDS * R_ENG * R_CHUNKS + 1 )) ;;
+        xprog)
+            # 8 A ops + A's signal + B's op + B's signal, all on one SO
+            R_NOPS=11 ;;
         *)
             R_NOPS=$(( R_ROUNDS * R_ENG * R_CHUNKS )) ;;
     esac
@@ -337,7 +347,8 @@ run_one() {
         RK_MED='-'
         return 2
     fi
-    local -a UN=( -u GGML_GAUDI_TPC_LAUNCH_FORM -u GGML_GAUDI_SCAL_PASS_BARRIERS -u GAUDI_H1325_WAIT )
+    local -a UN=( -u GGML_GAUDI_TPC_LAUNCH_FORM -u GGML_GAUDI_SCAL_PASS_BARRIERS -u GAUDI_H1325_WAIT \
+                  -u GAUDI_H1325_FAST_WAIT_US )
     local -a EN=( "GAUDI_H1325_ARM=$R_RUNG" "GAUDI_H1325_BURST=$K"
                   "GAUDI_H1325_REPS=$reps" "GAUDI_H1325_WARMUP=$warm" )
     case "$R_RUNG" in
@@ -407,6 +418,19 @@ run_arm() {
         # The protocol-chunk arms cannot burst (the rung refuses burst > 1).
         run_one "$arm" 1 || ok=0
         say "[H1331 SUMMARY] arm=$arm k1=$RK_MED ran=1 slope=na ok=$ok"
+    elif [ "$R_KIND" = xprog ]; then
+        # Isolated only: ONE A/B interleave per sample, no warm sweep.
+        R_FIXED_REPS=$ISOLATED_REPS
+        R_FIXED_WARM=$ISOLATED_WARM
+        run_one "$arm" 1 || ok=0
+        iso=$RK_MED
+        ip10=$RK_P10
+        ip90=$RK_P90
+        R_FIXED_REPS=0
+        R_FIXED_WARM=0
+        xline=$(grep -a -F '[H1325 XPROG]' "$OUT/${arm}_k1.log" 2>/dev/null | tail -1)
+        [ -n "$xline" ] && say "  $xline"
+        say "[H1331 SUMMARY] arm=$arm isolated=$iso p10=$ip10 p90=$ip90 | warm: none ok=$ok"
     else
         if [ "$R_KIND" = cold ]; then
             # The isolated launch: ONE pass per sample, the host-page wait.
