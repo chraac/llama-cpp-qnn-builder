@@ -1,0 +1,396 @@
+#!/bin/bash
+# h1327 -- the ONE-OP-PER-PASS carrier on the SHIPPED route and on the scal pass
+# route. This carrier is the BATCH carrier with GGML_GAUDI_BATCH_CHUNKS=1: the
+# soft-cap flush (gaudi-launch-hlthunk.cpp:1278) runs BEFORE an op is added once
+# the pass already holds one chunk, so every op that launches gets a pass of its
+# own -- on BOTH transports. Build-free; run INSIDE the device container. ONE
+# arm per invocation.
+#
+# WHY THIS CARRIER (not GGML_GAUDI_BATCH=0). The per-op carrier proper is a
+# legacy CS that never retires under scal_init, so the launcher REFUSES
+# GGML_GAUDI_BATCH=0 on the scal pass by name (gaudi-launch-hlthunk.cpp:2269-2277).
+# GGML_GAUDI_BATCH_CHUNKS=1 is the per-op carrier on both transports: the batch
+# pass is flushed before every op, so a pass carries one op's chunks. The knob's
+# floor was 16 and is 1..448 on this tree (gaudi-launch-hlthunk.cpp:4298-4312;
+# the default of 256 is unchanged, line 3497).
+#
+# Run it from <builder> through the card transport (the script is copied into
+# build_gaudi/ and invoked inside the container):
+#   bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 \
+#       --build-dir ../build_gaudi_prof -- \
+#       env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels timeout 1800 \
+#       ./h1327_perop_probe.sh perop <arm>
+#
+# Subcommand and arms (every arm is one llama-bench process, one model load):
+#   perop <arm>   K_S27  27B  SHIPPED (one op per pass, no scal knob)
+#                 K_P27  27B  PASSON  (one op per pass + the four scal knobs)
+#                 K_S1   1B   SHIPPED
+#                 K_P1   1B   PASSON
+#
+# The arm recipe (all four arms):
+#   GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0 GGML_GAUDI_PERF_LOGGER=1
+#   GGML_GAUDI_PERF_LOGGER_FREQUENCY=1 GGML_GAUDI_LPRE_SPLIT=<out>/<arm>_lpre.csv
+#   GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_PROFILE=<out>/<arm>_prof.csv
+#   GGML_GAUDI_LAUNCH_TIMING=1
+# and, on the K_P arms ONLY, the four scal route knobs:
+#   GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1
+#   GGML_GAUDI_SCAL_PASS_ROUTE=vendor
+# GGML_GAUDI_BATCH is NOT set: the batch carrier is the default (batch_ = true,
+# gaudi-launch-hlthunk.cpp:544) and the unset loop drops an inherited value. The
+# scal list cache stays at its default (never set here). GGML_GAUDI_TPC_CMD* and
+# GGML_GAUDI_TPC_LAUNCH_FORM are NEVER set.
+#
+# CAVEAT -- this is NOT the product carrier. On the product carrier (256 chunks)
+# a pass amortises one completion over many ops. Here every op pays its pass's
+# completion: on the pass route three protocol rounds per op (publish/wait/
+# closer), on the shipped route one CS per op. So per-op differences measured
+# here are LARGER than the same kernel's difference on the product path. These
+# arms price the per-op shape; they are not product rates.
+#
+# Bench arguments (all arms):
+#   ./llama-bench -m <model> -p 0 -n 32 -r 1 -ngl 99 -lm dio -v
+#     (-v: the engagement lines are INFO; -p 0 -r 1 carries the cold start.)
+#
+# Gates for "one op per pass":
+#   `pass` rows / `op` rows between 0.80 and 1.05. Ops that launch nothing
+#     (RMS_NORM, UNARY, ...) still emit an `op` row but no `pass` row, so the
+#     ratio sits just below 1; a collapsed (multi-op) carrier reads ~0.1 and a
+#     per-op carrier reads ~0.88 (h1289). Both counts are printed.
+#   NOTE: the launcher does NOT print the resolved cap -- no printf references
+#     batch_max_chunks_ (searched: the only uses are the flush comparison at
+#     :1278 and the knob parse at :4291-4312). The `[gaudi-knobs]` census DOES
+#     print the knob's resolved VALUE (`GGML_GAUDI_BATCH_CHUNKS=1`) and is
+#     printed as a diagnostic, but the cap's EFFECT is gated by the count ratio
+#     alone. The `--- chunks:` and `--- L10 census:` lines are printed too.
+#   row kinds: op, stage, pass, graph and sync >= 1; 27B a token row >= 1;
+#     1B graph >= 2 and gap >= 1 (its `graph` rows are the token boundaries).
+#   the tg32 bench row (the model actually decoded).
+#   the `pass` rows stay named "batch" on this carrier (gaudi-launch-hlthunk.cpp:
+#     :6450, emit("pass","batch",...)), so there is NO distinct-name gate here --
+#     the count ratio is the discriminator.
+# Reference for what these arms are compared against: the phase-2 doc
+# agent-plans/llama.cpp/gaudi/decode-optimization-phase2.md Sec.3-5 (the SHIPPED
+# per-op tables, pass cache off) and Sec.6 (the traps: the perf logger's device
+# column is wrong for the Q4 GEMV -- take device time from the CSV `pass` rows;
+# and the `graph` row holds no device time -- the wait sits in `sync`/`gap`).
+#
+# Engagement gates (h1325's, per route):
+#   P arms   `launch form vendor (scal pass default` >= 1 AND
+#            `[gaudi-scal-cache] scal list cache: on` >= 1.
+#   S arms   NEITHER line (cache_on == 0, cache_final == 0).
+#   every arm  NO `[gaudi-scal-pass] pass=` line (SCAL_PASS_TRACE stays off),
+#            NO explicit `(GGML_GAUDI_TPC_LAUNCH_FORM)` line, and NO
+#            `scal-pass: submit refused` (gaudi-launch-hlthunk.cpp:6494).
+#
+# Gates (any failure STOPs the invocation at once: exit 3 and a STOPPED line;
+# no retry, no next arm):
+#   every arm  rc=0; a card attestation; no MOCK launcher; no hard-fault
+#              string; no "submit refused"; no "scal-pass: submit refused";
+#              no "mailbox host wait missed"; a non-empty log.
+#
+# Every run writes under $RUN_LOG_PATH/gaudi/h1327/ (default
+# /mnt/run_logs/gaudi/h1327/) and prints the arm, build_rev, binary md5s and
+# the decisive env values, so an arm is recoverable from its own log.
+#
+# Test seam: H1327_TREE, H1327_M1, H1327_M27, H1327_OUT.
+set -u
+
+PFX=h1327
+TREE="${H1327_TREE:-/mnt/build_gaudi}"
+M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
+M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
+PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
+HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
+ALL_ARMS='K_S27 K_P27 K_S1 K_P1'
+
+TREE_ABS=''
+OUT=''
+REV=''
+NARMS=0
+R_KIND=''
+R_MODEL=''
+R_ROUTE=''
+R_SET='-'
+R_IS1=0
+R_EXTRA=()
+
+usage() {
+    sed -n '2,/^set -u/p' "$0" | sed -n 's/^# \{0,1\}//p'
+    echo
+    echo "arms: $ALL_ARMS   (S = SHIPPED, P = scal pass; K_* = one op per pass, BATCH_CHUNKS=1)"
+    echo "usage: $0 perop <arm>   (ONE arm per invocation)"
+}
+
+die() { echo "$PFX: $*" >&2; exit 1; }
+md5of() { md5sum "$1" 2>/dev/null | awk '{print $1}'; }
+last_line() { grep -a -F -- "$2" "$1" 2>/dev/null | tail -1; }
+say() { echo "$@"; }
+# fixed-string / regex counts that are 0 on a missing file (never empty)
+count_of() { local n; n=$(grep -a -F -c -- "$2" "$1" 2>/dev/null); echo "${n:-0}"; }
+countE_of() { local n; n=$(grep -a -E -c -- "$2" "$1" 2>/dev/null); echo "${n:-0}"; }
+
+# A non-empty scal route knob is an attempt to route through the pass. The
+# compose file forwards these as EMPTY strings when the host leaves them unset,
+# so presence alone is not "set" -- only a non-empty value is.
+scal_knob_nonempty() {
+    local k v
+    for k in GGML_GAUDI_SCAL_OPERANDS GGML_GAUDI_SCAL_PASS GGML_GAUDI_SCAL_COPY GGML_GAUDI_SCAL_PASS_ROUTE; do
+        v="${!k:-}"
+        if [ -n "$v" ]; then echo "$k=$v"; return 0; fi
+    done
+    return 1
+}
+
+lut_gate() {   # <tree>
+    local kd="$1/kernels"
+    [ -s "$kd/tpc_func_lut.bin" ]   || { echo "  !! LUT MISSING $kd/tpc_func_lut.bin -- refusing any model load" >&2; return 1; }
+    [ -s "$kd/tpc_func_lut32.bin" ] || { echo "  !! LUT MISSING $kd/tpc_func_lut32.bin -- refusing any model load" >&2; return 1; }
+    return 0
+}
+
+init_tree() {
+    [ -d "$TREE" ] || die "no such tree: $TREE"
+    TREE_ABS="$(cd "$TREE" && pwd -P)" || die "cannot enter $TREE"
+    cd "$TREE_ABS" || exit 1
+    [ -f build_rev.txt ] || die "$TREE_ABS has no build_rev.txt (is this a build tree?)"
+    [ -x ./llama-bench ] || die "$TREE_ABS/llama-bench missing or not executable"
+    REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n' | sed 's/[^A-Za-z0-9._-]/_/g')"
+    [ -n "$REV" ] || REV=unknown
+    if [ -n "${H1327_OUT:-}" ]; then
+        OUT="$H1327_OUT"
+    elif [ -n "${RUN_LOG_PATH:-}" ]; then
+        OUT="$RUN_LOG_PATH/gaudi/h1327"
+    else
+        OUT="/mnt/run_logs/gaudi/h1327"
+    fi
+    mkdir -p "$OUT" || die "cannot create $OUT"
+    # the profiling tree's own libraries FIRST (never another tree's)
+    export LD_LIBRARY_PATH="$TREE_ABS:${LD_LIBRARY_PATH:-/usr/local/lib}"
+    BASE_ENV=(GGML_GAUDI_KERNEL_PATH="$TREE_ABS/kernels" GGML_GAUDI_REQUIRE_LUTS=1
+              GGML_GAUDI_LAUNCH=hlthunk)
+    # Unset every inherited GGML_GAUDI_*: every arm sets its whole recipe
+    # explicitly, and BATCH must fall back to its default (on).
+    UNSET_ARGS=()
+    for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
+        UNSET_ARGS+=(-u "$_k")
+    done
+    UNSET_ARGS+=(-u GAUDI_SUBMIT)
+}
+
+merge_env() {   # <extra...> -> RUN_ENV (BASE_ENV minus overridden keys, then extras)
+    local kv k e skip
+    RUN_ENV=()
+    for kv in "${BASE_ENV[@]}"; do
+        k=${kv%%=*}; skip=0
+        for e in "$@"; do
+            [ "${e%%=*}" = "$k" ] && skip=1
+        done
+        [ "$skip" -eq 0 ] && RUN_ENV+=("$kv")
+    done
+    for e in "$@"; do RUN_ENV+=("$e"); done
+}
+
+# <cmd>:<arm> -> R_KIND R_MODEL R_ROUTE R_SET R_IS1 R_EXTRA
+build_recipe() {
+    R_EXTRA=()
+    case "$CMD:$ARM" in
+        perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
+        perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
+        perop:K_S1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1 ;;
+        perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+run_arm() {
+    build_recipe || die "unknown arm '$ARM' for '$CMD'"
+    local a=$ARM
+    local log="$OUT/${a}.log"
+    local csv="$OUT/${a}_prof.csv"
+    local lpre="$OUT/${a}_lpre.csv"
+    local args="$PROFILE_ARGS"
+    NARMS=$((NARMS + 1))
+    rm -f "$log" "$csv" "$lpre"
+    [ -f "$R_MODEL" ] || die "model missing: $R_MODEL"
+
+    # The route is chosen by the arm, not the harness: report anything dropped.
+    if [ "$R_ROUTE" = SHIPPED ]; then
+        local hit
+        if hit=$(scal_knob_nonempty); then
+            say "  NOTE inherited scal route knob dropped (this arm is SHIPPED): $hit"
+        fi
+    fi
+    if [ -n "${GGML_GAUDI_TPC_LAUNCH_FORM:-}" ]; then
+        say "  NOTE inherited GGML_GAUDI_TPC_LAUNCH_FORM=${GGML_GAUDI_TPC_LAUNCH_FORM} dropped (no arm sets a launch form)"
+    fi
+    if [ -n "${GGML_GAUDI_BATCH:-}" ]; then
+        say "  NOTE inherited GGML_GAUDI_BATCH=${GGML_GAUDI_BATCH} dropped (this carrier needs the batch default, ON)"
+    fi
+
+    # All four arms: the one-op-per-pass carrier + the h1325 set-B instrumentation.
+    local -a EXTRA=()
+    EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1
+            GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0
+            GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
+            GGML_GAUDI_LPRE_SPLIT="$lpre" GGML_GAUDI_OP_TRACE=1)
+    if [ "$R_ROUTE" = PASSON ]; then
+        EXTRA+=(GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1
+                GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor)
+    fi
+    if [ "${#R_EXTRA[@]}" -gt 0 ]; then EXTRA+=("${R_EXTRA[@]}"); fi
+    merge_env ${EXTRA[@]+"${EXTRA[@]}"}
+
+    say ""
+    say "== arm $a ($NARMS): model=$(basename "$R_MODEL") route=$R_ROUTE set=$R_SET kind=$R_KIND =="
+    say "  ARGS: $args"
+    say "  ENV: ${RUN_ENV[*]}"
+    env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
+        ./llama-bench -m "$R_MODEL" $args > "$log" 2>&1
+    local rc=$?
+    [ -f "$log" ] || : > "$log"
+
+    local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build
+    att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
+    mock=$(count_of "$log" 'MOCK launcher')
+    fault=$(countE_of "$log" "$HARD_RE")
+    eng_def=$(count_of "$log" 'launch form vendor (scal pass default')
+    eng_exp=$(count_of "$log" '(GGML_GAUDI_TPC_LAUNCH_FORM)')
+    cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
+    cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
+    pl=$(count_of "$log" '[gaudi-scal-pass] pass=')
+    ref=$(count_of "$log" 'submit refused')
+    # The scal pass's own submit refusal (gaudi-launch-hlthunk.cpp:6494).
+    scal_ref=$(count_of "$log" 'scal-pass: submit refused')
+    mis=$(count_of "$log" 'mailbox host wait missed')
+    bench_build="$(grep -a -m1 -E '(^| )build: ' "$log" 2>/dev/null | sed 's/.*build: //')"
+
+    say "  RUN rc=$rc log=$(basename "$log")"
+    say "  BUILD ${bench_build:-NONE}"
+    say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
+    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis"
+
+    local have_op=0 have_stage=0 have_pass=0 have_graph=0 have_gap=0 have_sync=0 have_token=0
+    local kindlist=''
+    if [ -f "$csv" ]; then
+        local k c
+        for k in op stage pass graph gap sync copy api token; do
+            c=$(grep -a -c "^$k," "$csv" 2>/dev/null); c=${c:-0}
+            kindlist="$kindlist $k=$c"
+            case "$k" in
+                op) have_op=$c ;; stage) have_stage=$c ;; pass) have_pass=$c ;;
+                graph) have_graph=$c ;; gap) have_gap=$c ;; sync) have_sync=$c ;;
+                token) have_token=$c ;;
+            esac
+        done
+    fi
+    # pass/op ratio: the one-op-per-pass signal. Ops that launch nothing emit an
+    # `op` row but no `pass` row, so the ratio sits just below 1; a collapsed
+    # carrier reads ~0.1.
+    local ratio ratio_ok
+    ratio=$(awk -v p="$have_pass" -v o="$have_op" 'BEGIN{ if (o > 0) printf "%.3f", p / o; else printf "n/a" }')
+    ratio_ok=$(awk -v p="$have_pass" -v o="$have_op" 'BEGIN{ if (o <= 0) { print "no"; exit } r = p / o; print (r >= 0.80 && r <= 1.05) ? "yes" : "no" }')
+    local lknob
+    lknob=$(grep -a -o 'GGML_GAUDI_BATCH_CHUNKS=[^ ]*' "$log" 2>/dev/null | tail -1)
+    say "  CSV${kindlist} file=$(basename "$csv")"
+    say "  CSVPEROP pass_rows=$have_pass op_rows=$have_op ratio=$ratio (want 0.80..1.05)"
+    say "  KNOBCAP ${lknob:-<not in [gaudi-knobs]>} (the launcher prints no resolved cap; the ratio is the effect)"
+    say "  CHUNKS $(last_line "$log" '--- chunks:' | sed 's/.*--- chunks: //; s/ ---$//')"
+    say "  L10 $(last_line "$log" '--- L10 census:' | sed 's/.*--- L10 census: //; s/ ---$//')"
+    say "  TG32 $(grep -a ' tg32 ' "$log" 2>/dev/null | tail -1)"
+
+    local bad=0
+    [ "$rc" -eq 0 ] || { say "  !! rc=$rc"; bad=1; }
+    [ "$att" = ok ] || { say "  !! attestation=$att"; bad=1; }
+    [ "$mock" -eq 0 ] || { say "  !! MOCK launcher lines=$mock"; bad=1; }
+    [ "$fault" -eq 0 ] || { say "  !! hard-fault strings=$fault"; bad=1; }
+    [ "$ref" -eq 0 ] || { say "  !! submit refused=$ref"; bad=1; }
+    [ "$scal_ref" -eq 0 ] || { say "  !! scal-pass: submit refused=$scal_ref"; bad=1; }
+    [ "$mis" -eq 0 ] || { say "  !! mailbox host wait missed=$mis"; bad=1; }
+    [ -s "$log" ] || { say "  !! log empty"; bad=1; }
+    # The per-pass line is trace-gated OFF (h1322 lever A); SCAL_PASS_TRACE is
+    # unset here, so it must be ABSENT on every arm.
+    [ "$pl" -eq 0 ] || { say "  !! per-pass [gaudi-scal-pass] pass= line present ($pl); SCAL_PASS_TRACE must stay off"; bad=1; }
+    # No arm sets a launch form: the explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line
+    # must never appear.
+    [ "$eng_exp" -eq 0 ] || { say "  !! unexpected explicit launch-form line ($eng_exp); no arm sets a launch form"; bad=1; }
+
+    # Engagement expectations, per route.
+    local req_def=0 req_cache=0 req_nocache=0
+    if [ "$R_ROUTE" = PASSON ]; then req_def=1; req_cache=1; else req_nocache=1; fi
+    if [ "$req_def" -eq 1 ]; then
+        [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+    else
+        [ "$eng_def" -eq 0 ] || { say "  !! S arm carries the scal-pass-default launch-form line ($eng_def)"; bad=1; }
+    fi
+    if [ "$req_cache" -eq 1 ]; then
+        [ "$cache_on" -ge 1 ] || { say "  !! missing '[gaudi-scal-cache] scal list cache: on' line"; bad=1; }
+    fi
+    if [ "$req_nocache" -eq 1 ]; then
+        [ "$cache_on" -eq 0 ] || { say "  !! cache engagement line on a cache-off (S) arm ($cache_on)"; bad=1; }
+        [ "$cache_final" -eq 0 ] || { say "  !! cache FINAL census on a cache-off (S) arm ($cache_final)"; bad=1; }
+    fi
+
+    # Row kinds and the one-op-per-pass proof.
+    [ -s "$csv" ] || { say "  !! CSV empty/missing"; bad=1; }
+    { [ "$have_op" -ge 1 ] && [ "$have_stage" -ge 1 ] && [ "$have_pass" -ge 1 ] \
+        && [ "$have_graph" -ge 1 ] && [ "$have_sync" -ge 1 ]; } || \
+        { say "  !! CSV missing op/stage/pass/graph/sync rows (op=$have_op stage=$have_stage pass=$have_pass graph=$have_graph sync=$have_sync)"; bad=1; }
+    # The one-op-per-pass signal: pass rows / op rows in [0.80, 1.05]. The pass
+    # rows stay named "batch" (gaudi-launch-hlthunk.cpp:6450), so the ratio, not
+    # the name, is the discriminator.
+    [ "$ratio_ok" = yes ] || { say "  !! pass/op ratio $ratio outside 0.80..1.05 (pass=$have_pass op=$have_op; cap not honoured or wrong carrier)"; bad=1; }
+    # token boundary: the 27B splits a token into many Gaudi graphs and emits
+    # `token` rows; the 1B decodes one Gaudi graph per token, so its `graph`
+    # rows ARE the boundaries and it emits no `token` row (h1321).
+    if [ "$R_IS1" -eq 1 ]; then
+        { [ "$have_graph" -ge 2 ] && [ "$have_gap" -ge 1 ]; } || \
+            { say "  !! 1B CSV missing token-boundary rows (graph=$have_graph gap=$have_gap; want graph>=2, gap>=1)"; bad=1; }
+    else
+        [ "$have_token" -ge 1 ] || { say "  !! CSV missing token rows (token=$have_token)"; bad=1; }
+    fi
+    grep -aq ' tg32 ' "$log" || { say "  !! no tg32 bench row"; bad=1; }
+
+    if [ "$bad" -ne 0 ]; then
+        say "ARM $a rev=$REV rc=$rc att=$att fault=$fault RESULT=fault"
+        say "[$PFX $CMD $a] STOPPED"
+        return 1
+    fi
+    say "ARM $a rev=$REV rc=$rc att=ok fault=0 RESULT=ok"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+CMD="${1:-}"
+ARM="${2:-}"
+case "$CMD" in
+    perop) ;;
+    ''|help|-h|--help) usage; exit 2 ;;
+    *) echo "$PFX: unknown subcommand '$CMD'" >&2; usage; exit 2 ;;
+esac
+
+[ -n "$ARM" ] || { echo "$PFX: need an arm" >&2; usage; exit 2; }
+case " $ALL_ARMS " in *" $ARM "*) ;; *) die "perop: '$ARM' is not an arm (one of: $ALL_ARMS)" ;; esac
+
+# Never a launch form "default" (it reset the card twice).
+[ "${GGML_GAUDI_TPC_LAUNCH_FORM:-}" = default ] && \
+    die "GGML_GAUDI_TPC_LAUNCH_FORM=default is never allowed (it reset the card twice)"
+
+# Every arm forces GGML_GAUDI_PASS_CACHE=0; a non-zero inherited value is
+# dropped by the unset loop and the arm re-sets it, so only note it.
+case "${GGML_GAUDI_PASS_CACHE:-}" in
+    ''|0|1) ;;
+    *) say "  NOTE inherited GGML_GAUDI_PASS_CACHE=${GGML_GAUDI_PASS_CACHE} dropped (every arm sets 0)" ;;
+esac
+
+init_tree
+lut_gate "$TREE_ABS" || { say "!! LUT gate failed -- no model load"; exit 1; }
+
+say "== $PFX $CMD $ARM $(date -u +%Y-%m-%dT%H:%M:%SZ) tree=$TREE_ABS rev=$REV container=$(hostname) =="
+say "  build_rev.txt=$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n')"
+say "  binaries: llama-bench=$(md5of ./llama-bench) libggml-gaudi.so=$(md5of ./libggml-gaudi.so) llama-cli=$(md5of ./llama-cli) test-backend-ops=$(md5of ./test-backend-ops)"
+say "  env at entry: $(env | grep -E '^(GGML_GAUDI_|GAUDI_)' | sort | tr '\n' ' ' | cut -c1-900)"
+
+run_arm || exit 3
+say "[$PFX $CMD $ARM] DONE"
+exit 0
