@@ -22,12 +22,14 @@
 #       ./h1327_perop_probe.sh perop <arm>
 #
 # Subcommand and arms (every arm is one llama-bench process, one model load):
-#   perop <arm>   K_S27  27B  SHIPPED (one op per pass, no scal knob)
-#                 K_P27  27B  PASSON  (one op per pass + the four scal knobs)
-#                 K_S1   1B   SHIPPED
-#                 K_P1   1B   PASSON
+#   perop <arm>   K_S27   27B  SHIPPED (one op per pass, no scal knob)
+#                 K_P27   27B  PASSON  (one op per pass + the four scal knobs)
+#                 K_P27T  27B  PASSON + GGML_GAUDI_SCAL_PASS_TIMING=1 (h1327: the pass's own
+#                              build / stage / submit / wait_prev split, one summary line at exit)
+#                 K_S1    1B   SHIPPED
+#                 K_P1    1B   PASSON
 #
-# The arm recipe (all four arms):
+# The arm recipe (all arms):
 #   GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0 GGML_GAUDI_PERF_LOGGER=1
 #   GGML_GAUDI_PERF_LOGGER_FREQUENCY=1 GGML_GAUDI_LPRE_SPLIT=<out>/<arm>_lpre.csv
 #   GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_PROFILE=<out>/<arm>_prof.csv
@@ -105,7 +107,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_P27 K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
+ALL_ARMS='K_S27 K_P27 K_P27T K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -201,6 +203,9 @@ build_recipe() {
     case "$CMD:$ARM" in
         perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
+        # h1327: K_P27 plus the pass's own host timing (one [scal-pass-timing] line at exit).
+        perop:K_P27T) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
+                   R_EXTRA=(GGML_GAUDI_SCAL_PASS_TIMING=1) ;;
         perop:K_S1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1 ;;
         perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
         # the gate/up GEMV's partition count (its default is the 24 hint, clamped to 17 items):
@@ -270,6 +275,9 @@ run_arm() {
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
     pl=$(count_of "$log" '[gaudi-scal-pass] pass=')
+    # h1327: the pass's own host timing summary (only the K_P27T arm sets the knob).
+    local tml
+    tml=$(count_of "$log" '[scal-pass-timing]')
     ref=$(count_of "$log" 'submit refused')
     # The scal pass's own submit refusal (gaudi-launch-hlthunk.cpp:6494).
     scal_ref=$(count_of "$log" 'scal-pass: submit refused')
@@ -279,7 +287,10 @@ run_arm() {
     say "  RUN rc=$rc log=$(basename "$log")"
     say "  BUILD ${bench_build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
-    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis"
+    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml"
+    if [ "$a" = K_P27T ]; then
+        say "  TIMING $(last_line "$log" '[scal-pass-timing]')"
+    fi
 
     local have_op=0 have_stage=0 have_pass=0 have_graph=0 have_gap=0 have_sync=0 have_token=0
     local kindlist=''
@@ -334,6 +345,12 @@ run_arm() {
     # No arm sets a launch form: the explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line
     # must never appear.
     [ "$eng_exp" -eq 0 ] || { say "  !! unexpected explicit launch-form line ($eng_exp); no arm sets a launch form"; bad=1; }
+    # The timing summary must be present on K_P27T and absent everywhere else.
+    if [ "$a" = K_P27T ]; then
+        [ "$tml" -ge 1 ] || { say "  !! K_P27T has no [scal-pass-timing] line (the knob did not arrive)"; bad=1; }
+    else
+        [ "$tml" -eq 0 ] || { say "  !! [scal-pass-timing] line on an arm that does not set the knob ($tml)"; bad=1; }
+    fi
 
     # Engagement expectations, per route.
     local req_def=0 req_cache=0 req_nocache=0
