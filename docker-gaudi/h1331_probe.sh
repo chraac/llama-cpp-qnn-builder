@@ -58,6 +58,15 @@
 #               engine 0; B: 1 op + protocol on engine 1) with no wait between
 #               them; A's signal writes 1 and B's 2 into the same host page
 #               word. Isolated only; the runner echoes its [H1325 XPROG] line.
+# xprog_launch / xprog_dispatch  the same shape with the builder's launch /
+#               dispatch bracket on BOTH programs (the [H1325 BRACKET] line).
+# mpair_e<E>    E engines, each with a kernel then a second that reads the
+#               first's output, in ONE hand-built static list (2E descriptors;
+#               E=17 needs 34 > the emitter's 30 and is refused by name).
+# mpair_split_e<E>  the same 2E kernels as two builder lists (first kernels,
+#               then second kernels + protocol), two staged/read-back areas.
+# cold_scal_r3_e17 / cold_legacy_r3_e17  the generic cold_scal/cold_legacy arm
+#               at ROUNDS=3 ENGINES=17 CHUNKS=1 plus the protocol chunk.
 # The summary line is
 #   [H1331 SUMMARY] arm=<arm> isolated=<us> p10=<us> p90=<us> | \
 #       warm: k4=<us> k16=<us> k32=<us> k64=<us> k200=<us> ok=<0|1>
@@ -180,7 +189,10 @@ PASS_ARMS=(
     base base_launch base_dispatch
     cold_scal_r1 cold_scal_r4_e1 cold_scal_r4_e17
     cold_legacy_r1 cold_legacy_r4_e1 cold_legacy_r4_e17
-    xprog
+    cold_scal_r3_e17 cold_legacy_r3_e17
+    xprog xprog_launch xprog_dispatch
+    mpair_e2 mpair_e4 mpair_e17
+    mpair_split_e2 mpair_split_e4 mpair_split_e17
 )
 # Pass 1 arms, already measured; still accepted by name, not in this order.
 EARLIER_ARMS=(
@@ -265,8 +277,26 @@ arm_spec() {
         cold_legacy_r1)      R_RUNG=cold_legacy_r1;    R_ROUNDS=1; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         cold_legacy_r4_e1)   R_RUNG=cold_legacy_r4_e1; R_ROUNDS=4; R_ENG=1;  R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         cold_legacy_r4_e17)  R_RUNG=cold_legacy_r4_e17;R_ROUNDS=4; R_ENG=17; R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
+        # The generic cold names take ROUNDS/ENGINES/CHUNKS from the knobs; the
+        # rung's cold_scal/cold_legacy arms read them (the fixed cold_* names
+        # still fix their shape by name). r3 x 17 is the production launch's
+        # round/engine shape with trivial kernels.
+        cold_scal_r3_e17)    R_RUNG=cold_scal;   R_ROUNDS=3; R_ENG=17; R_CHUNKS=1; R_KIND=cold ;;
+        cold_legacy_r3_e17)  R_RUNG=cold_legacy; R_ROUNDS=3; R_ENG=17; R_CHUNKS=1; R_KIND=cold; R_LEGACY=1 ;;
         # ---- xprog: two queued scal programs, isolated only ------------------
         xprog)               R_RUNG=xprog; R_KIND=xprog ;;
+        xprog_launch)        R_RUNG=xprog_launch; R_KIND=xprog ;;
+        xprog_dispatch)      R_RUNG=xprog_dispatch; R_KIND=xprog ;;
+        # ---- mpair: E engines, a kernel then a second that reads its output --
+        # mpair = ONE hand-built static list (2E descriptors); mpair_split =
+        # the same kernels as two builder lists. Both host-page, isolated plus
+        # the warm sweep; n_ops = 2E + the protocol signal.
+        mpair_e2)            R_RUNG=mpair_e2; R_KIND=cold ;;
+        mpair_e4)            R_RUNG=mpair_e4; R_KIND=cold ;;
+        mpair_e17)           R_RUNG=mpair_e17; R_KIND=cold ;;
+        mpair_split_e2)      R_RUNG=mpair_split_e2; R_KIND=cold ;;
+        mpair_split_e4)      R_RUNG=mpair_split_e4; R_KIND=cold ;;
+        mpair_split_e17)     R_RUNG=mpair_split_e17; R_KIND=cold ;;
         base)                R_RUNG=base;          R_KIND=k1 ;;
         base_launch)         R_RUNG=base_launch;   R_KIND=k1 ;;
         base_dispatch)       R_RUNG=base_dispatch; R_KIND=k1 ;;
@@ -299,6 +329,13 @@ arm_spec() {
         xprog)
             # 8 A ops + A's signal + B's op + B's signal, all on one SO
             R_NOPS=11 ;;
+        mpair_e2|mpair_e4|mpair_e17|mpair_split_e2|mpair_split_e4|mpair_split_e17)
+            # 2E ops + the protocol signal; E is the arm's number
+            case "$R_RUNG" in
+                *e2)  R_NOPS=5 ;;
+                *e4)  R_NOPS=9 ;;
+                *e17) R_NOPS=35 ;;
+            esac ;;
         *)
             R_NOPS=$(( R_ROUNDS * R_ENG * R_CHUNKS )) ;;
     esac
@@ -321,7 +358,7 @@ pick_reps() {
 # Returns 0 ran+passed, 1 ran+failed, 2 skipped (no REPS in 3..20 fits).
 run_one() {
     local arm=$1 K=$2 log="$OUT/${1}_k${2}.log"
-    local warm reps rc out need waitln
+    local warm reps rc out need waitln brkln
     if [ "$R_FIXED_REPS" -gt 0 ]; then
         warm=$R_FIXED_WARM
         reps=$R_FIXED_REPS
@@ -354,7 +391,7 @@ run_one() {
     case "$R_RUNG" in
         oneeng|sep|legacy_chain_a|legacy_chain_b)
             EN+=( "GAUDI_H1325_DESC=$R_DESC" ) ;;
-        notail|legacy)
+        notail|legacy|cold_scal|cold_legacy)
             EN+=( "GAUDI_H1325_ROUNDS=$R_ROUNDS" "GAUDI_H1325_ENGINES=$R_ENG"
                   "GAUDI_H1325_CHUNKS=$R_CHUNKS" ) ;;
     esac
@@ -389,6 +426,10 @@ run_one() {
     # line and this prints nothing (the say of an empty string is suppressed).
     waitln=$(grep -a -F '[H1325 WAIT]' "$log" | tail -1)
     [ -n "$waitln" ] && say "  $waitln"
+    # Bracket arms (xprog_launch / xprog_dispatch) put the program bytes on
+    # record; the line is absent for every other arm.
+    brkln=$(grep -a -F '[H1325 BRACKET]' "$log" | tail -1)
+    [ -n "$brkln" ] && say "  $brkln"
     out=$(grep -a -F '[H1325 OUT]' "$log" | tail -1)
     say "  ${out:-<no [H1325 OUT] line>}"
 

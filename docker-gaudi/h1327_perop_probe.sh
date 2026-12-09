@@ -24,6 +24,9 @@
 # Subcommand and arms (every arm is one llama-bench process, one model load):
 #   perop <arm>   K_S27   27B  SHIPPED (one op per pass, no scal knob)
 #                 K_P27   27B  PASSON  (one op per pass + the four scal knobs)
+#                 K_P27M  27B  PASSON + GGML_GAUDI_SCAL_PASS_ROUNDING=merge (h1331: the
+#                              op round, the publish round and the closer in ONE list
+#                              under the leading wait; otherwise exactly the K_P27 recipe)
 #                 K_P27T  27B  PASSON + GGML_GAUDI_SCAL_PASS_TIMING=1 (h1327: the pass's own
 #                              build / stage / submit / wait_prev split, one summary line at exit)
 #                 K_S1    1B   SHIPPED
@@ -87,6 +90,8 @@
 #   every arm  NO `[gaudi-scal-pass] pass=` line (SCAL_PASS_TRACE stays off),
 #            NO explicit `(GGML_GAUDI_TPC_LAUNCH_FORM)` line, and NO
 #            `scal-pass: submit refused` (gaudi-launch-hlthunk.cpp:6494).
+#            h1331: the [gaudi-knobs] census carries
+#            GGML_GAUDI_SCAL_PASS_ROUNDING=merge on K_P27M and on no other arm.
 #
 # Gates (any failure STOPs the invocation at once: exit 3 and a STOPPED line;
 # no retry, no next arm):
@@ -107,7 +112,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_P27 K_P27T K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
+ALL_ARMS='K_S27 K_P27 K_P27M K_P27T K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -203,6 +208,10 @@ build_recipe() {
     case "$CMD:$ARM" in
         perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
+        # h1331: K_P27 plus the merge rounding (the op round, the publish round
+        # and the closer in ONE list under the leading wait). Nothing else differs.
+        perop:K_P27M) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
+                   R_EXTRA=(GGML_GAUDI_SCAL_PASS_ROUNDING=merge) ;;
         # h1327: K_P27 plus the pass's own host timing (one [scal-pass-timing] line at exit).
         perop:K_P27T) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
                    R_EXTRA=(GGML_GAUDI_SCAL_PASS_TIMING=1) ;;
@@ -266,7 +275,7 @@ run_arm() {
     local rc=$?
     [ -f "$log" ] || : > "$log"
 
-    local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build
+    local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build rnd
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -275,6 +284,9 @@ run_arm() {
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
     pl=$(count_of "$log" '[gaudi-scal-pass] pass=')
+    # h1331: the merge rounding must arrive in the [gaudi-knobs] census on K_P27M
+    # and never on any other arm (the compose forwards it empty when unset).
+    rnd=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_ROUNDING=merge')
     # h1327: the pass's own host timing summary (only the K_P27T arm sets the knob).
     local tml
     tml=$(count_of "$log" '[scal-pass-timing]')
@@ -287,7 +299,7 @@ run_arm() {
     say "  RUN rc=$rc log=$(basename "$log")"
     say "  BUILD ${bench_build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
-    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml"
+    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml rounding=$rnd"
     if [ "$a" = K_P27T ]; then
         say "  TIMING $(last_line "$log" '[scal-pass-timing]')"
     fi
@@ -350,6 +362,12 @@ run_arm() {
         [ "$tml" -ge 1 ] || { say "  !! K_P27T has no [scal-pass-timing] line (the knob did not arrive)"; bad=1; }
     else
         [ "$tml" -eq 0 ] || { say "  !! [scal-pass-timing] line on an arm that does not set the knob ($tml)"; bad=1; }
+    fi
+    # h1331: the merge rounding must reach the process on K_P27M only.
+    if [ "$a" = K_P27M ]; then
+        [ "$rnd" -ge 1 ] || { say "  !! K_P27M: [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the knob did not arrive)"; bad=1; }
+    else
+        [ "$rnd" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_ROUNDING=merge on an arm that does not set it ($rnd)"; bad=1; }
     fi
 
     # Engagement expectations, per route.

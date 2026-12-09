@@ -41,6 +41,9 @@
 #                          untraced; the explicit form's engagement line is an
 #                          unconditional fprintf and lands before the prompt
 #                          echo, so it is still in the log). 1 model load each.
+#   text1b M_TEXT | text27b M_TEXT   (h1331) the SAME text gate under the scal
+#                          pass with GGML_GAUDI_SCAL_PASS_ROUNDING=merge and the
+#                          pass's default form (no explicit form). 1 model load.
 #   bench1b  <S|P|PF|P24> [form]   ONE untraced process:
 #   bench27b <S|P|PF|P24> [form]   ./llama-bench -p 512 -n 16,64,256 -r 3 \
 #                                      -ngl 99 -lm dio
@@ -104,6 +107,9 @@
 #                   `Backend GAUDI:` OK line.
 #   text            S: no explicit-form line, no scal-pass-default line. PF:
 #                   exactly one explicit line naming the form, no default line.
+#                   M_TEXT (h1331): the scal-pass-default line once, no explicit
+#                   form line, and the [gaudi-knobs] census carries
+#                   GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the merge knob arrived).
 #                   The generated span (cli_text_diff.py's definition) must be
 #                   >= 40 bytes; its sha256 is printed. The span is the lines
 #                   strictly between the `> France` echo and the `[ Prompt:`
@@ -156,6 +162,7 @@ R_MODEL=''
 R_ROUTE=''
 R_FORM=''
 R_DECODE24=0
+R_MERGE=0   # h1331: the M_TEXT arm's GGML_GAUDI_SCAL_PASS_ROUNDING=merge
 DISP=''
 
 usage() {
@@ -165,7 +172,7 @@ usage() {
     echo "usage:"
     echo "  $0 device"
     echo "  $0 sep <form> | suite <form>"
-    echo "  $0 text1b <S|PF> [form] | text27b <S|PF> [form]"
+    echo "  $0 text1b <S|PF|M_TEXT> [form] | text27b <S|PF|M_TEXT> [form]"
     echo "  $0 bench1b <S|P|PF|P24> [form] | bench27b <S|P|PF|P24> [form]"
     echo "  (ONE arm per invocation)"
 }
@@ -365,6 +372,10 @@ run_arm() {
     if [ "$R_DECODE24" -eq 1 ]; then
         EXTRA+=(GGML_GAUDI_DECODE_PARTS=24)
     fi
+    if [ "$R_MERGE" -eq 1 ]; then
+        # h1331: the M_TEXT arm — the same text gate with the merge rounding.
+        EXTRA+=(GGML_GAUDI_SCAL_PASS_ROUNDING=merge)
+    fi
     if [ "$R_KIND" = device ] && [ "$PROF" -eq 1 ]; then
         EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1)
     fi
@@ -395,7 +406,7 @@ run_arm() {
     local rc=$?
     [ -f "$log" ] || : > "$log"
 
-    local att mock fault ref mis pl eng_def eng_tag cache_on cache_final build
+    local att mock fault ref mis pl eng_def eng_tag cache_on cache_final build rnd
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -406,6 +417,8 @@ run_arm() {
     eng_tag=$(count_of "$log" '(GGML_GAUDI_TPC_LAUNCH_FORM)')
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
+    # h1331: the merge knob's arrival, from the unconditional [gaudi-knobs] census.
+    rnd=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_ROUNDING=merge')
     build="$(grep -a -m1 -E '(^| )build: ' "$log" 2>/dev/null | sed 's/.*build: //')"
     local explicit_n=0
     [ -n "$R_FORM" ] && { explicit_n=$(explicit_form_lines "$log" "$R_FORM") || true; }
@@ -414,7 +427,7 @@ run_arm() {
     say "  BUILD ${build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
     say "  PASS_CACHE_ENV ${GGML_GAUDI_PASS_CACHE:-<unset>} PROFILE_BUILD=$([ "$PROF" -eq 1 ] && echo profiling || echo release)"
-    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis"
+    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis rounding=$rnd"
 
     local reset_hits='' reset_n=0
     reset_hits=$(grep -a -i -E -- "$RESET_RE" "$log" 2>/dev/null || true)
@@ -500,11 +513,23 @@ run_arm() {
             ;;
         text)
             if [ "$R_ROUTE" = PASS ]; then
-                [ "$explicit_n" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=$explicit_n (want exactly 1)"; bad=1; }
-                [ "$eng_def" -eq 0 ] || { say "  !! PF carries the scal-pass-default line ($eng_def)"; bad=1; }
+                if [ -n "$R_FORM" ]; then
+                    [ "$explicit_n" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=$explicit_n (want exactly 1)"; bad=1; }
+                    [ "$eng_def" -eq 0 ] || { say "  !! PF carries the scal-pass-default line ($eng_def)"; bad=1; }
+                else
+                    # h1331 M_TEXT: the pass with its default form and the merge rounding.
+                    [ "$eng_def" -ge 1 ] || { say "  !! M_TEXT missing 'launch form vendor (scal pass default' line"; bad=1; }
+                    [ "$eng_tag" -eq 0 ] || { say "  !! M_TEXT carries an explicit form line ($eng_tag)"; bad=1; }
+                fi
             else
                 [ "$eng_tag" -eq 0 ] || { say "  !! S carries an explicit form line ($eng_tag)"; bad=1; }
                 [ "$eng_def" -eq 0 ] || { say "  !! S carries the scal-pass-default line ($eng_def)"; bad=1; }
+            fi
+            # h1331: the merge rounding must arrive on M_TEXT and on no other arm.
+            if [ "$R_MERGE" -eq 1 ]; then
+                [ "$rnd" -ge 1 ] || { say "  !! M_TEXT: [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the knob did not arrive)"; bad=1; }
+            else
+                [ "$rnd" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_ROUNDING=merge on an arm that does not set it ($rnd)"; bad=1; }
             fi
             local span sha nbytes
             if span=$(text_span "$log"); then
@@ -581,14 +606,16 @@ case "$CMD" in
         FORM="$ARM"
         ;;
     text1b|text27b)
-        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S or PF" >&2; usage; exit 2; }
+        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, PF or M_TEXT" >&2; usage; exit 2; }
         case "$ARM" in
-            S|PF) ;;
-            *) die "$CMD: arm must be S or PF (got '$ARM')" ;;
+            S|PF|M_TEXT) ;;
+            *) die "$CMD: arm must be S, PF or M_TEXT (got '$ARM')" ;;
         esac
         if [ "$ARM" = PF ]; then
             [ -n "$FORM" ] || die "$CMD PF needs a form (PF = pass + form; e.g. '$CMD PF vendor_wait')"
             validate_form "$FORM"
+        elif [ "$ARM" = M_TEXT ]; then
+            [ -z "$FORM" ] || die "$CMD M_TEXT takes no form (it runs the pass's default form with the merge rounding)"
         else
             [ -z "$FORM" ] || die "$CMD S takes no form"
         fi
@@ -634,13 +661,17 @@ init_tree
 lut_gate "$TREE_ABS" || { say "!! LUT gate failed -- no model load"; exit 1; }
 
 # Recipe -> the run_arm globals.
-R_KIND=''; R_MODEL=''; R_ROUTE=''; R_FORM=''; R_DECODE24=0
+R_KIND=''; R_MODEL=''; R_ROUTE=''; R_FORM=''; R_DECODE24=0; R_MERGE=0
 case "$CMD" in
     device)   R_KIND=device; R_MODEL="$M1";  R_ROUTE=PASS ;;
     sep)      R_KIND=sep;                   R_ROUTE=PASS; R_FORM="$FORM" ;;
     suite)    R_KIND=suite;                 R_ROUTE=PASS; R_FORM="$FORM" ;;
-    text1b)   R_KIND=text;  R_MODEL="$M1";  R_ROUTE=$([ "$ARM" = PF ] && echo PASS || echo SHIPPED); R_FORM="$FORM" ;;
-    text27b)  R_KIND=text;  R_MODEL="$M27"; R_ROUTE=$([ "$ARM" = PF ] && echo PASS || echo SHIPPED); R_FORM="$FORM" ;;
+    text1b)   R_KIND=text;  R_MODEL="$M1"
+              [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
+              R_FORM="$FORM"; [ "$ARM" = M_TEXT ] && R_MERGE=1 || true ;;
+    text27b)  R_KIND=text;  R_MODEL="$M27"
+              [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
+              R_FORM="$FORM"; [ "$ARM" = M_TEXT ] && R_MERGE=1 || true ;;
     bench1b)  R_KIND=bench; R_MODEL="$M1"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
               R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true ;;
