@@ -59,16 +59,15 @@ case "$ARM" in
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
+declare -n ENVAR="$ENVNAME"   # the arm's environment array, by name
 {
     echo "=== h1334 $ARM @ rev=$REV $(date -u +%FT%TZ) budget=${BUD}s ==="
-    echo "env: ${!ENVNAME}"   # the array's elements, space separated
+    echo "env-array: $ENVNAME"
+    echo "env: ${ENVAR[*]}"
     echo "cmd: $BIN ${ARGS[*]}"
 } >"$log" 2>&1
 
-# `${!ENVNAME}` prints the elements but not the name; keep the name on its own line for the reader.
-echo "env-array: $ENVNAME" >>"$log"
-
-$linebuf env "${!ENVNAME}" "$BIN" "${ARGS[@]}" </dev/null >>"$log" 2>&1 &
+$linebuf env "${ENVAR[@]}" "$BIN" "${ARGS[@]}" </dev/null >>"$log" 2>&1 &
 pid=$!
 ( sleep "$BUD"; kill -9 "$pid" 2>/dev/null ) & wd=$!
 t0=$(date +%s)
