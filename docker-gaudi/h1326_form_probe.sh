@@ -393,8 +393,11 @@ run_arm() {
     fi
     if [ "$R_QUEUE" -eq 1 ]; then
         # h1331: Q_TEXT / PQ / suiteq — the depth-2 launch queue (the source
-        # forces the per-launch barrier bracket on every program).
-        EXTRA+=(GGML_GAUDI_SCAL_PASS_QUEUE=2)
+        # forces the per-launch barrier bracket on every program). L10 is pinned
+        # ON here (the production carrier's compose default) because the arm's
+        # gate proves the prepared-pass cache ran under the queue; this touches
+        # no other arm.
+        EXTRA+=(GGML_GAUDI_SCAL_PASS_QUEUE=2 GGML_GAUDI_PASS_CACHE=1)
     fi
     if [ "$R_KIND" = device ] && [ "$PROF" -eq 1 ]; then
         EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1)
@@ -427,6 +430,7 @@ run_arm() {
     [ -f "$log" ] || : > "$log"
 
     local att mock fault ref mis pl eng_def eng_tag cache_on cache_final build rnd qdep eng_q
+    local l10_line l10_hits l10_rate list_line list_hits list_rate
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -442,6 +446,20 @@ run_arm() {
     # h1331: the depth-2 launch queue's arrival (census) and engagement line.
     qdep=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_QUEUE=2')
     eng_q=$(count_of "$log" 'launch queue depth 2')
+    # L10 under the queue: the atexit FINAL line proves the prepared-pass cache
+    # ran, and its hit count proves it replayed (not merely that it missed).
+    # Format: "[gaudi-timing] --- L10 pass cache FINAL: N hits, M misses (P % hit), ..."
+    l10_line=$(last_line "$log" 'L10 pass cache FINAL')
+    l10_hits=$(printf '%s' "$l10_line" | sed -n 's/.*FINAL: \([0-9][0-9]*\) hits.*/\1/p')
+    l10_rate=$(printf '%s' "$l10_line" | sed -n 's/.*(\([0-9][0-9.]*\) % hit).*/\1/p')
+    l10_hits=${l10_hits:-0}
+    # The scal list cache's FINAL line, for the summary only (no gate here): its
+    # hit rate tracks L10's, because a rebuilt pass only hits while its chunk
+    # addresses (cb_va, part of the key) are stable. See the report.
+    list_line=$(last_line "$log" 'scal list cache FINAL')
+    list_hits=$(printf '%s' "$list_line" | sed -n 's/.*FINAL: \([0-9][0-9]*\) hits.*/\1/p')
+    list_rate=$(printf '%s' "$list_line" | sed -n 's/.*(\([0-9][0-9.]*\) % hit).*/\1/p')
+    list_hits=${list_hits:-0}
     build="$(grep -a -m1 -E '(^| )build: ' "$log" 2>/dev/null | sed 's/.*build: //')"
     local explicit_n=0
     [ -n "$R_FORM" ] && { explicit_n=$(explicit_form_lines "$log" "$R_FORM") || true; }
@@ -450,7 +468,7 @@ run_arm() {
     say "  BUILD ${build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
     say "  PASS_CACHE_ENV ${GGML_GAUDI_PASS_CACHE:-<unset>} PROFILE_BUILD=$([ "$PROF" -eq 1 ] && echo profiling || echo release)"
-    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis rounding=$rnd qdepth=$qdep eng_queue=$eng_q"
+    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis rounding=$rnd qdepth=$qdep eng_queue=$eng_q l10=${l10_hits}/${l10_rate:-?}% list=${list_hits}/${list_rate:-?}%"
 
     local reset_hits='' reset_n=0
     reset_hits=$(grep -a -i -E -- "$RESET_RE" "$log" 2>/dev/null || true)
@@ -611,6 +629,11 @@ run_arm() {
     if [ "$R_QUEUE" -eq 1 ]; then
         [ "$qdep" -ge 1 ] || { say "  !! [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_QUEUE=2 (the queue knob did not arrive)"; bad=1; }
         [ "$eng_q" -ge 1 ] || { say "  !! missing the 'launch queue depth 2' engagement line"; bad=1; }
+        # L10 must be ON under the queue (the slot-keyed key makes them coexist):
+        # the FINAL census line is present and it replayed at least one pass.
+        [ -n "$l10_line" ] || { say "  !! missing '[gaudi-timing] --- L10 pass cache FINAL:' line under the queue (L10 did not run)"; bad=1; }
+        [ "${l10_hits:-0}" -gt 0 ] || { say "  !! L10 pass cache FINAL under the queue has $l10_hits hits (want > 0: L10 must be engaged)"; bad=1; }
+        say "  L10_UNDER_QUEUE hits=${l10_hits:-0} hit_rate=${l10_rate:-?}%"
     else
         [ "$qdep" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_QUEUE=2 on an arm that does not set it ($qdep)"; bad=1; }
         [ "$eng_q" -eq 0 ] || { say "  !! 'launch queue depth 2' engagement line on an arm that does not set the knob ($eng_q)"; bad=1; }
@@ -621,7 +644,7 @@ run_arm() {
         say "[$PFX $DISP] STOPPED"
         return 3
     fi
-    say "ARM $akey rev=$REV rc=$rc att=ok fault=0 RESULT=ok"
+    say "ARM $akey rev=$REV rc=$rc att=ok fault=0 l10_hits=${l10_hits:-0} l10_rate=${l10_rate:-?}% RESULT=ok"
     return 0
 }
 
