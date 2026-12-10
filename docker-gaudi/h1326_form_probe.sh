@@ -101,10 +101,6 @@
 #                 replayed prepared pass restores the stored layout), and the
 #                 opt-in build-skip cache is off while the form is active. Reset
 #                 risk as for the other forms.
-#   vendor_init_pf  vendor_init with ONE difference: a program without the
-#                 prefix launches with the class command's prefetch bit set
-#                 (0x1f) instead of cleared (0x0f) (h1331). UNTESTED on the
-#                 card; reset risk as for the other forms.
 #
 # Routes. SHIPPED = none of the four scal knobs. PASS = GGML_GAUDI_SCAL_OPERANDS=1
 # GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor.
@@ -204,7 +200,7 @@ SEP_FILTER='type_a=f16,type_b=f32,m=16,n=1,k=256'
 SUITE_WANT='1237/1237 tests passed'
 TEXT_PROMPT='France'
 TEXT_MIN=40
-FORM_LIST='vendor vendor_wait vendor_op vendor_init vendor_init_pf'
+FORM_LIST='vendor vendor_wait vendor_op vendor_init'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|Going to reset device|PMMU0_PAGE_FAULT_WR_PERM|page fault on va 0x0|DCORE0_TPC0_AXI_ERR_RSP|Killing user process|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
 RESET_RE='PMMU0_PAGE_FAULT_WR_PERM|page fault on va 0x0|tpc_hbw_rresp_err|DCORE0_TPC0_AXI_ERR_RSP|Going to reset device'
 
@@ -262,7 +258,7 @@ validate_form() {   # <form>
         ''|default)
             die "GGML_GAUDI_TPC_LAUNCH_FORM=$1 is never allowed (\"default\" reset the card twice)"
             ;;
-        vendor|vendor_wait|vendor_op|vendor_init|vendor_init_pf)
+        vendor|vendor_wait|vendor_op|vendor_init)
             ;;
         *)
             die "unknown form '$1' (accepted: $FORM_LIST)"
