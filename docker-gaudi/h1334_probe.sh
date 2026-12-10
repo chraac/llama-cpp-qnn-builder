@@ -1,0 +1,105 @@
+#!/bin/bash
+# h1334 -- the first MME op in the backend: the existing claim under the DEFAULT scal pass, judged by
+# test-backend-ops. Plan: agent-plans/llama.cpp/gaudi/plans/h1334-first-mme-op-in-the-backend-handover.md
+#
+# Usage: h1334_probe.sh <arm>          one arm per invocation, one variable per arm
+#   a0c     control, claim OFF: the n=1 f16 cases (today's TPC GEMV)
+#   a0      claim ON (h839's engaging env): the n=1 f16 cases. Does the claim's raw-ring program deliver
+#           while the pass's vendor route is the TPC transport, and does the SOB poll see it retire?
+#   a0cg    a0 + GGML_GAUDI_MME_CG=1: completion on the group instead of the SOB poll
+#   a3c     control, claim OFF: every type_a=f16 case
+#   a3      claim ON: every type_a=f16 case. The ship criterion: every admitted n>1 case OK, no FAIL,
+#           one seam line per claimed case
+#   a4bf16  claim ON + GGML_GAUDI_MME_DT=bf16: type_a=bf16,type_b=f32. bf16's first card run
+#   suite   the operator suite with no route knob: the default path's regression (the claim is off by default)
+#
+# Judge by the log text, not the exit status: a device fault leaves a clean-looking tail.
+# The probe runs in /mnt/build_gaudi, the only tree the device container mounts; run_device.sh syncs the
+# chosen --build-dir there, so a run from another tree swaps the card host's build_gaudi (an exclusive,
+# announced card action -- see the plan's "Shared resources").
+set -u
+[ -d /mnt/build_gaudi ] || { echo "h1334: not in the device container (/mnt/build_gaudi)" >&2; exit 1; }
+cd /mnt/build_gaudi || exit 1
+REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
+OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi"; mkdir -p "$OUT" || exit 1
+BIN=./test-backend-ops
+[ -f "$BIN" ] || { echo "h1334: test-backend-ops not found in /mnt/build_gaudi" >&2; exit 1; }
+
+ATTR='hlthunk launcher: card'
+PASSLINE='launch form vendor_init (scal pass default'
+FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
+RESET_RE='Going to reset|reset device|no usable device|fd=-1|Device or resource busy'
+
+# The non-claim knobs h839 ran the claim with (it engaged and produced a graph-level result). They stay
+# in every claim arm and in its control, so the claim knob is the only variable between the two.
+XPORT=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
+        GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_STAGING_CG=1
+        GGML_GAUDI_BATCH_WAIT=words GGML_GAUDI_CCB_AREA=host_shared
+        GGML_GAUDI_CS_TIMEOUT_S=900 GGML_GAUDI_CLAIM_SCOPED_DRAIN=1 )
+# nibble 5: every card-proven MME carrier emits it; unset is 4 (gaudi-scal-stream.cpp:824-833).
+E_CLAIM=( "${XPORT[@]}" GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg )
+E_CLAIM_CG=( "${E_CLAIM[@]}" GGML_GAUDI_MME_CG=1 )
+E_CLAIM_BF16=( "${E_CLAIM[@]}" GGML_GAUDI_MME_DT=bf16 )
+E_CTRL=( "${XPORT[@]}" )
+E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
+
+linebuf=""
+command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
+
+ARM="${1:-}"
+case "$ARM" in
+    a0c)    ENVNAME=E_CTRL;       BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
+    a0)     ENVNAME=E_CLAIM;      BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
+    a0cg)   ENVNAME=E_CLAIM_CG;   BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
+    a3c)    ENVNAME=E_CTRL;       BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    a3)     ENVNAME=E_CLAIM;      BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
+    suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite>" >&2; exit 2 ;;
+esac
+
+log="$OUT/h1334_${ARM}.${REV}.log"
+{
+    echo "=== h1334 $ARM @ rev=$REV $(date -u +%FT%TZ) budget=${BUD}s ==="
+    echo "env: ${!ENVNAME}"   # the array's elements, space separated
+    echo "cmd: $BIN ${ARGS[*]}"
+} >"$log" 2>&1
+
+# `${!ENVNAME}` prints the elements but not the name; keep the name on its own line for the reader.
+echo "env-array: $ENVNAME" >>"$log"
+
+$linebuf env "${!ENVNAME}" "$BIN" "${ARGS[@]}" </dev/null >>"$log" 2>&1 &
+pid=$!
+( sleep "$BUD"; kill -9 "$pid" 2>/dev/null ) & wd=$!
+t0=$(date +%s)
+wait "$pid"; rc=$?
+kill "$wd" 2>/dev/null
+wall=$(( $(date +%s) - t0 ))
+
+{
+    echo "---- h1334 $ARM summary rev=$REV rc=$rc wall=${wall}s ----"
+    echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
+    echo "  pass default line: $(grep -ac "$PASSLINE" "$log")"
+    echo "  seam: BOUND=$(grep -ac 'mme-mulmat seam BOUND' "$log")" \
+         "DISPATCHED=$(grep -ac 'mme-mulmat seam DISPATCHED' "$log")" \
+         "RETIRED=$(grep -ac 'mme-mulmat seam RETIRED' "$log")" \
+         "ENGAGED=$(grep -ac 'mme-mulmat seam ENGAGED' "$log")" \
+         "STALL=$(grep -ac 'mme-mulmat seam STALL' "$log")"
+    echo "  cases: OK=$(grep -acE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*OK' "$log")" \
+         "FAIL=$(grep -acE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log")" \
+         "not_supported=$(grep -ac 'not supported' "$log")"
+    grep -aE 'tests passed|backends passed' "$log" | tail -3 | sed 's/^/    /'
+    grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
+    grep -aE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log" | head -10 | cut -c1-200 | sed 's/^/    FAIL /'
+    echo "  mid-run fault lines: $(head -n -40 "$log" 2>/dev/null | grep -aEc "$FAULT_RE" || true)"
+    echo "  reset/busy lines: $(grep -acE "$RESET_RE" "$log")"
+    grep -aE "$RESET_RE" "$log" | sort | uniq -c | head -6 | sed 's/^/    /'
+    if command -v journalctl >/dev/null 2>&1; then
+        echo "  kernel journal (last 15 lines):"
+        journalctl -k -n 15 --no-pager 2>/dev/null | sed 's/^/    /'
+    fi
+    echo "  last 6 lines:"
+    tail -6 "$log" | cut -c1-200 | sed 's/^/    /'
+} | tee -a "$log"
+echo "  log=$log"
+exit 0
