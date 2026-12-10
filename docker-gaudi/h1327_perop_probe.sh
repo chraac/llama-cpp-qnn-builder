@@ -231,9 +231,14 @@ init_tree() {
     BASE_ENV=(GGML_GAUDI_KERNEL_PATH="$TREE_ABS/kernels" GGML_GAUDI_REQUIRE_LUTS=1
               GGML_GAUDI_LAUNCH=hlthunk)
     # Unset every inherited GGML_GAUDI_*: every arm sets its whole recipe
-    # explicitly, and BATCH must fall back to its default (on).
+    # explicitly, and BATCH must fall back to its default (on). The ONE
+    # exception is GGML_GAUDI_MAILBOX_HOST (h1331): a caller-side ablation knob
+    # -- with it "0" the pass loses its closer wait + signal chunks and retires
+    # through the copy-read word wait instead, on BOTH routes -- so an arm can be
+    # run with it without a new arm name. Default on; no arm's recipe changes.
     UNSET_ARGS=()
     for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
+        [ "$_k" = GGML_GAUDI_MAILBOX_HOST ] && continue
         UNSET_ARGS+=(-u "$_k")
     done
     UNSET_ARGS+=(-u GAUDI_SUBMIT)
