@@ -257,10 +257,15 @@ init_tree() {
     export LD_LIBRARY_PATH="$TREE_ABS:${LD_LIBRARY_PATH:-/usr/local/lib}"
     BASE_ENV=(GGML_GAUDI_KERNEL_PATH="$TREE_ABS/kernels" GGML_GAUDI_REQUIRE_LUTS=1
               GGML_GAUDI_LAUNCH=hlthunk)
-    # Unset every inherited GGML_GAUDI_* EXCEPT PASS_CACHE (the product default).
+    # Unset every inherited GGML_GAUDI_* EXCEPT PASS_CACHE (the product default)
+    # and FAULT_TRACE (h1331: a diagnostic the caller turns on from outside, so
+    # an arm can be run with the backend's fault reporter armed; default off, it
+    # changes no arm's recipe).
     UNSET_ARGS=()
     for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
-        [ "$_k" = GGML_GAUDI_PASS_CACHE ] && continue
+        case "$_k" in
+            GGML_GAUDI_PASS_CACHE|GGML_GAUDI_FAULT_TRACE) continue ;;
+        esac
         UNSET_ARGS+=(-u "$_k")
     done
     UNSET_ARGS+=(-u GAUDI_SUBMIT)
