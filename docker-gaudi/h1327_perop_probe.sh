@@ -115,7 +115,7 @@
 # and the `graph` row holds no device time -- the wait sits in `sync`/`gap`).
 #
 # Engagement gates (h1325's, per route):
-#   P arms   `launch form vendor (scal pass default` >= 1 AND
+#   P arms   `launch form vendor_init (scal pass default` >= 1 AND
 #            `[gaudi-scal-cache] scal list cache: on` >= 1.
 #   S arms   NEITHER scal-list-cache line (cache_on == 0, cache_final == 0).
 #            The L10 prepared-pass cache FINAL census is a DIFFERENT line and is
@@ -360,7 +360,7 @@ run_arm() {
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
-    eng_def=$(count_of "$log" 'launch form vendor (scal pass default')
+    eng_def=$(count_of "$log" 'launch form vendor_init (scal pass default')
     eng_exp=$(count_of "$log" '(GGML_GAUDI_TPC_LAUNCH_FORM)')
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
@@ -503,7 +503,7 @@ run_arm() {
         # their explicit line is gated above.
         case "$a" in
             K_P27CI|K_P1CI) [ "$eng_def" -eq 0 ] || { say "  !! $a: carries the scal-pass-default launch-form line ($eng_def) under an explicit form"; bad=1; } ;;
-            *) [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; } ;;
+            *) [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor_init (scal pass default' line"; bad=1; } ;;
         esac
     else
         [ "$eng_def" -eq 0 ] || { say "  !! S arm carries the scal-pass-default launch-form line ($eng_def)"; bad=1; }

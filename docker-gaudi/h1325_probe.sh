@@ -64,7 +64,7 @@
 #   profile arms   a non-empty CSV with op, pass, graph and sync rows (27B also
 #                  a token row; 1B graph>=2 and gap>=1); the chunks: line; the
 #                  tg32 bench row.
-#   P arms         the `launch form vendor (scal pass default` line AND the
+#   P arms         the `launch form vendor_init (scal pass default` line AND the
 #                  `[gaudi-scal-cache] scal list cache: on, budget` line.
 #   S arms         neither line.
 #   L0_*           the launch-form line, but NO cache line (cache off).
@@ -271,7 +271,7 @@ run_arm() {
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
-    eng_def=$(count_of "$log" 'launch form vendor (scal pass default')
+    eng_def=$(count_of "$log" 'launch form vendor_init (scal pass default')
     eng_exp=$(count_of "$log" '(GGML_GAUDI_TPC_LAUNCH_FORM)')
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
@@ -348,7 +348,7 @@ run_arm() {
     fi
 
     if [ "$req_def" -eq 1 ]; then
-        [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+        [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor_init (scal pass default' line"; bad=1; }
     else
         [ "$eng_def" -eq 0 ] || { say "  !! S/L0/SV arm carries the scal-pass-default launch-form line ($eng_def)"; bad=1; }
     fi

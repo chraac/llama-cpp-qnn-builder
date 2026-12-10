@@ -123,7 +123,7 @@
 #   every arm       rc=0; a card attestation; no MOCK launcher; no hard-fault
 #                   string; no "submit refused"; no "mailbox host wait missed";
 #                   a non-empty log.
-#   device          `launch form vendor (scal pass default` once; the
+#   device          `launch form vendor_init (scal pass default` once; the
 #                   `[gaudi-scal-cache] scal list cache: on` line; the
 #                   `--- chunks:` line; a tg32 row; NO explicit-form line; no
 #                   per-pass `[gaudi-scal-pass] pass=` line (trace stays off).
@@ -585,7 +585,7 @@ run_arm() {
     # ---- per-kind gates ------------------------------------------------------
     case "$R_KIND" in
         device)
-            [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+            [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor_init (scal pass default' line"; bad=1; }
             [ "$eng_tag" -eq 0 ] || { say "  !! device carries an explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line ($eng_tag)"; bad=1; }
             [ "$cache_on" -ge 1 ] || { say "  !! missing '[gaudi-scal-cache] scal list cache: on' line"; bad=1; }
             # The `--- chunks:` census prints only under GGML_GAUDI_LAUNCH_TIMING,
@@ -636,7 +636,7 @@ run_arm() {
                 [ "$eng_def" -eq 0 ] || { say "  !! suite carries the scal-pass-default line ($eng_def)"; bad=1; }
             else
                 # h1331 suiteq: the pass with its default form + the queue knob.
-                [ "$eng_def" -ge 1 ] || { say "  !! suiteq missing 'launch form vendor (scal pass default' line"; bad=1; }
+                [ "$eng_def" -ge 1 ] || { say "  !! suiteq missing 'launch form vendor_init (scal pass default' line"; bad=1; }
                 [ "$eng_tag" -eq 0 ] || { say "  !! suiteq carries an explicit form line ($eng_tag)"; bad=1; }
             fi
             grep -aq -F "$SUITE_WANT" "$log" || { say "  !! missing '$SUITE_WANT'"; bad=1; }
@@ -650,7 +650,7 @@ run_arm() {
                     [ "$eng_def" -eq 0 ] || { say "  !! PF carries the scal-pass-default line ($eng_def)"; bad=1; }
                 else
                     # h1331 M_TEXT: the pass with its default form and the merge rounding.
-                    [ "$eng_def" -ge 1 ] || { say "  !! M_TEXT missing 'launch form vendor (scal pass default' line"; bad=1; }
+                    [ "$eng_def" -ge 1 ] || { say "  !! M_TEXT missing 'launch form vendor_init (scal pass default' line"; bad=1; }
                     [ "$eng_tag" -eq 0 ] || { say "  !! M_TEXT carries an explicit form line ($eng_tag)"; bad=1; }
                 fi
             else
@@ -673,7 +673,7 @@ run_arm() {
                     [ "$explicit_n" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=$explicit_n (want exactly 1)"; bad=1; }
                     [ "$eng_def" -eq 0 ] || { say "  !! PF carries the scal-pass-default line ($eng_def)"; bad=1; }
                 else
-                    [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+                    [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor_init (scal pass default' line"; bad=1; }
                     [ "$eng_tag" -eq 0 ] || { say "  !! P/PM/P24 carries an explicit form line ($eng_tag)"; bad=1; }
                 fi
                 # h1326 Item 1: vendor_init keeps the scal list cache ACTIVE (the
@@ -710,7 +710,7 @@ run_arm() {
                     [ "$eng_def" -eq 0 ] || { say "  !! prof PI carries the scal-pass-default line ($eng_def)"; bad=1; }
                 else
                     # The product carrier's engagement: the pass with its default form.
-                    [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+                    [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor_init (scal pass default' line"; bad=1; }
                     [ "$eng_tag" -eq 0 ] || { say "  !! prof P carries an explicit form line ($eng_tag)"; bad=1; }
                 fi
                 # This arm is the traced one (OP_TRACE=1): the per-pass line the
