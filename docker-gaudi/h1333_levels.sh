@@ -16,7 +16,16 @@
 # (since h1332 that is the scal pass + vendor_init). OPT-OUT = GGML_GAUDI_SCAL_PASS=0
 # (the shipped route). A form is never named here.
 #
-# Every arm writes $RUN_LOG_PATH/gaudi/h1333/<arm>[_r<N>].log and ends with a
+# Wave 2 (the chain ladder, needs the rung controls of dev h1333):
+#   obw <flagless|optout> <N> <chain> [proof]
+#     ./gaudi-bringup operand_bw gemv with GAUDI_OBW_N=<N> and
+#     GAUDI_OBW_CHAIN=<chain>. `proof` adds GAUDI_OBW_SAMPLES=1 and the route's
+#     per-pass trace knob (GGML_GAUDI_SCAL_PASS_TRACE=1 on the pass,
+#     GGML_GAUDI_BATCH_TRACE=1 on the legacy route) so the number of passes per
+#     timed sample can be counted between the sample markers. A proof run's
+#     timings are NOT a measurement (the trace prints inside the timed loop).
+#
+# Every arm writes $RUN_LOG_PATH/gaudi/h1333/<arm>[_<args>].log and ends with a
 # `build:` line carrying the rev and the exit code of the measured command.
 
 set -u
@@ -24,7 +33,7 @@ ARM="${1:-}"
 RND="${2:-1}"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1333"
 mkdir -p "$OUT"
-LOG="$OUT/${ARM}${2:+_r$RND}.log"
+LOG="$OUT/$(printf '%s' "$ARM${*:+_$*}" | tr ' ' '_').log"
 
 export GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 M27=/mnt/build_gaudi/models/Qwen3.8-27B-q4.gguf
@@ -34,9 +43,15 @@ M1=/mnt/build_gaudi/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf
 unset GGML_GAUDI_SCAL_PASS GGML_GAUDI_SCAL_OPERANDS GGML_GAUDI_SCAL_COPY \
       GGML_GAUDI_SCAL_PASS_ROUTE GGML_GAUDI_TPC_LAUNCH_FORM
 
-route() {  # route <flagless|optout>
-    if [ "$1" = optout ]; then export GGML_GAUDI_SCAL_PASS=0; fi
-    echo "[h1333] arm=$ARM round=$RND route=$1"
+route() {  # route <flagless|optout>  -- both directions: the knob never leaks
+    if [ "$1" = optout ]; then
+        export GGML_GAUDI_SCAL_PASS=0
+    else
+        unset GGML_GAUDI_SCAL_PASS GGML_GAUDI_SCAL_OPERANDS GGML_GAUDI_SCAL_COPY \
+              GGML_GAUDI_SCAL_PASS_ROUTE GGML_GAUDI_TPC_LAUNCH_FORM
+    fi
+    # the environment the measured process will inherit, printed as evidence
+    echo "[h1333] arm=$ARM round=$RND route=$1 env=[$(env | grep -E '^GGML_GAUDI_(SCAL_PASS|SCAL_OPERANDS|SCAL_COPY|SCAL_PASS_ROUTE|TPC_LAUNCH_FORM)=' | tr '\n' ' ')]"
 }
 
 run() {  # run <timeout_s> <label> <cmd...>   -- rc is echoed, never swallowed
@@ -70,6 +85,17 @@ perf_pass|perf_legacy)
     if [ "$ARM" = perf_legacy ]; then route optout; else route flagless; fi
     run 1800 "$ARM" ./test-backend-ops perf -b GAUDI0 -o MUL_MAT
     ;;
+obw)  # obw <flagless|optout> <N> <chain> [proof]
+    if [ $# -lt 3 ]; then echo "usage: $0 obw <flagless|optout> <N> <chain> [proof]" >&2; exit 2; fi
+    route "$1"
+    export GAUDI_OBW_N="$2" GAUDI_OBW_CHAIN="$3"
+    echo "[h1333] obw N=$2 chain=$3 mode=${4:-timed} env=[$(env | grep -E '^GAUDI_OBW_' | tr '\n' ' ')]"
+    if [ "${4:-}" = proof ]; then
+        export GAUDI_OBW_SAMPLES=1
+        if [ "$1" = optout ]; then export GGML_GAUDI_BATCH_TRACE=1; else export GGML_GAUDI_SCAL_PASS_TRACE=1; fi
+    fi
+    run 900 "obw-$1-N$2-c$3${4:+-$4}" ./gaudi-bringup operand_bw gemv
+    ;;
 m27x|m1x)  # one interleave round: both routes, order alternating with the round
     if [ "$ARM" = m27x ]; then M="$M27"; else M="$M1"; fi
     if [ $((RND % 2)) -eq 1 ]; then order="flagless optout"; else order="optout flagless"; fi
@@ -90,6 +116,7 @@ trace27)  # the per-pass census on the product carrier, flagless (Item 2's input
     ;;
 *)
     echo "usage: $0 <canary|suite0|obw_pass|obw_legacy|perf_pass|perf_legacy|m1x|m27x|text1b|text1b0|text27b|text270|trace27> [round]" >&2
+    echo "       $0 obw <flagless|optout> <N> <chain> [proof]" >&2
     exit 2
     ;;
 esac
