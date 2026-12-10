@@ -61,10 +61,13 @@
 #                          GGML_GAUDI_SCAL_PASS_QUEUE=2 (h1331, the depth-2 queue).
 #                          1 model load each. P vs PM is the product carrier's
 #                          split-vs-merge A/B; P vs PQ is the queue A/B.
-#   prof <27b|1b> <S|P>   (h1331) MODEL-LEVEL PROFILING of the product carrier:
+#   prof <27b|1b> <S|P|PI>   (h1331) MODEL-LEVEL PROFILING of the product carrier:
 #                          ./llama-bench -m <model> -p 0 -n 64 -r 1 -ngl 99 -lm dio -v
 #                          ONE process, decode only, one CSV per arm. S shipped;
-#                          P the scalar pass route (all four scal knobs). The
+#                          P the scalar pass route (all four scal knobs); PI the
+#                          same pass under the vendor_init launch form (h1326
+#                          Item 1), so the profile can be taken under the form
+#                          the lane is measuring. The
 #                          prepared-pass cache is pinned ON (the product default;
 #                          an unset GGML_GAUDI_PASS_CACHE is OFF in the source) and
 #                          the launch queue is OFF -- the production carrier.
@@ -225,7 +228,7 @@ usage() {
     echo "  $0 sep <form> | suite <form> | suiteq"
     echo "  $0 text1b <S|PF|M_TEXT|Q_TEXT> [form] | text27b <S|PF|M_TEXT|Q_TEXT> [form]"
     echo "  $0 bench1b <S|P|PM|PF|P24|PQ> [form] | bench27b <S|P|PM|PF|P24|PQ> [form]"
-    echo "  $0 prof <27b|1b> <S|P>"
+    echo "  $0 prof <27b|1b> <S|P|PI>"
     echo "  (ONE arm per invocation)"
 }
 
@@ -701,9 +704,15 @@ run_arm() {
             ;;
         prof)
             if [ "$R_ROUTE" = PASS ]; then
-                # The product carrier's engagement: the pass with its default form.
-                [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
-                [ "$eng_tag" -eq 0 ] || { say "  !! prof P carries an explicit form line ($eng_tag)"; bad=1; }
+                if [ -n "$R_FORM" ]; then
+                    # PI: the pass under an explicit launch form (vendor_init).
+                    [ "${explicit_n:-0}" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=${explicit_n:-0} (want exactly 1)"; bad=1; }
+                    [ "$eng_def" -eq 0 ] || { say "  !! prof PI carries the scal-pass-default line ($eng_def)"; bad=1; }
+                else
+                    # The product carrier's engagement: the pass with its default form.
+                    [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+                    [ "$eng_tag" -eq 0 ] || { say "  !! prof P carries an explicit form line ($eng_tag)"; bad=1; }
+                fi
                 # This arm is the traced one (OP_TRACE=1): the per-pass line the
                 # text/bench arms must NOT see is REQUIRED here.
                 [ "$pl" -ge 1 ] || { say "  !! missing per-pass [gaudi-scal-pass] pass= line (this prof arm is traced)"; bad=1; }
@@ -834,10 +843,10 @@ case "$CMD" in
             27b|1b) ;;
             *) die "prof: model must be 27b or 1b (got '$ARM')" ;;
         esac
-        [ -n "$FORM" ] || { echo "$PFX: prof needs a route: S or P" >&2; usage; exit 2; }
+        [ -n "$FORM" ] || { echo "$PFX: prof needs a route: S, P or PI" >&2; usage; exit 2; }
         case "$FORM" in
-            S|P) ;;
-            *) die "prof: route must be S or P (got '$FORM')" ;;
+            S|P|PI) ;;
+            *) die "prof: route must be S, P or PI (got '$FORM')" ;;
         esac
         ;;
 esac
@@ -901,9 +910,15 @@ case "$CMD" in
                   27b) R_MODEL="$M27" ;;
                   1b)  R_MODEL="$M1"  ;;
               esac
-              # The third positional is the ROUTE on this subcommand, never a
-              # launch form; R_FORM stays empty so no form knob is set.
-              [ "$FORM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS ;;
+              # The third positional is the ROUTE on this subcommand. S shipped;
+              # P the pass with its default form (R_FORM stays empty); PI the
+              # pass with the vendor_init launch form (h1326 Item 1), so the
+              # profile can be taken under the form the lane is measuring.
+              case "$FORM" in
+                  S)  R_ROUTE=SHIPPED ;;
+                  P)  R_ROUTE=PASS ;;
+                  PI) R_ROUTE=PASS; R_FORM=vendor_init ;;
+              esac ;;
 esac
 case "$R_KIND" in
     device)    DISP="device" ;;

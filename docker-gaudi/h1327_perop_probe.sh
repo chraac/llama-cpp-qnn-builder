@@ -150,7 +150,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_S27C K_P27 K_P27C K_P27M K_P27T K_P27Q K_P27QT K_S1 K_S1C K_P1 K_P1C G2_S G2_P G4_S G4_P G8_S G8_P'
+ALL_ARMS='K_S27 K_S27C K_P27 K_P27C K_P27CI K_P27M K_P27T K_P27Q K_P27QT K_S1 K_S1C K_P1 K_P1C K_P1CI G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -269,6 +269,10 @@ build_recipe() {
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
         # h1331: K_P27 with the prepared-pass cache engaged (the cache-on twin).
         perop:K_P27C) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1; R_PC=1 ;;
+        # h1326 Item 1: K_P27C under the vendor_init launch form (the prefix
+        # once per TPC engine per pass). Nothing else differs.
+        perop:K_P27CI) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1; R_PC=1
+                   R_EXTRA=(GGML_GAUDI_TPC_LAUNCH_FORM=vendor_init) ;;
         # h1331: K_P27 plus the merge rounding (segment-wise: each round-start
         # wait opens a list, the chunks up to the next wait merge into one).
         # Nothing else differs.
@@ -290,6 +294,9 @@ build_recipe() {
         perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
         # h1331: K_P1 with the prepared-pass cache engaged (the cache-on twin).
         perop:K_P1C) R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1; R_PC=1 ;;
+        # h1326 Item 1: K_P1C under the vendor_init launch form.
+        perop:K_P1CI) R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1; R_PC=1
+                   R_EXTRA=(GGML_GAUDI_TPC_LAUNCH_FORM=vendor_init) ;;
         # the gate/up GEMV's partition count (its default is the 24 hint, clamped to 17 items):
         # G<parts>_<S|P> is the one-op-per-pass carrier with the Q4 decode parts hint set
         parts:G*_S) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1
@@ -448,9 +455,19 @@ run_arm() {
     # The per-pass line is trace-gated OFF (h1322 lever A); SCAL_PASS_TRACE is
     # unset here, so it must be ABSENT on every arm.
     [ "$pl" -eq 0 ] || { say "  !! per-pass [gaudi-scal-pass] pass= line present ($pl); SCAL_PASS_TRACE must stay off"; bad=1; }
-    # No arm sets a launch form: the explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line
-    # must never appear.
-    [ "$eng_exp" -eq 0 ] || { say "  !! unexpected explicit launch-form line ($eng_exp); no arm sets a launch form"; bad=1; }
+    # No arm sets a launch form EXCEPT the *CI arms (h1326 Item 1: K_P27CI /
+    # K_P1CI run the pass under vendor_init): there the explicit
+    # (GGML_GAUDI_TPC_LAUNCH_FORM) line must appear exactly once and the
+    # scal-pass-default line never.
+    case "$a" in
+        K_P27CI|K_P1CI)
+            [ "$eng_exp" -eq 1 ] || { say "  !! $a: explicit launch-form line count=$eng_exp (want exactly 1)"; bad=1; }
+            [ "$eng_def" -eq 0 ] || { say "  !! $a: carries the scal-pass-default line ($eng_def)"; bad=1; }
+            ;;
+        *)
+            [ "$eng_exp" -eq 0 ] || { say "  !! unexpected explicit launch-form line ($eng_exp); this arm sets no launch form"; bad=1; }
+            ;;
+    esac
     # The timing summary must be present on the two timing arms and absent
     # everywhere else.
     if [ "$a" = K_P27T ] || [ "$a" = K_P27QT ]; then
@@ -498,7 +515,7 @@ run_arm() {
     # cache-on arm that never hits is a misconfiguration, not a result. The
     # cache-off arms are not gated here (their recipes are unchanged).
     case "$a" in
-        K_S27C|K_P27C|K_S1C|K_P1C)
+        K_S27C|K_P27C|K_S1C|K_P1C|K_P27CI|K_P1CI)
             [ "$pc_final" -ge 1 ] || { say "  !! $a: no 'L10 pass cache FINAL:' census line (the prepared-pass cache did not engage)"; bad=1; }
             [ "$pc_hits" -ge 1 ] || { say "  !! $a: 'L10 pass cache FINAL:' hits=$pc_hits (a cache-on arm that never hits is a misconfiguration, not a result)"; bad=1; }
             ;;
