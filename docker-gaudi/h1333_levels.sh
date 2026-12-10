@@ -85,16 +85,22 @@ perf_pass|perf_legacy)
     if [ "$ARM" = perf_legacy ]; then route optout; else route flagless; fi
     run 1800 "$ARM" ./test-backend-ops perf -b GAUDI0 -o MUL_MAT
     ;;
-obw)  # obw <flagless|optout> <N> <chain> [proof]
-    if [ $# -lt 3 ]; then echo "usage: $0 obw <flagless|optout> <N> <chain> [proof]" >&2; exit 2; fi
-    route "$1"
-    export GAUDI_OBW_N="$2" GAUDI_OBW_CHAIN="$3"
-    echo "[h1333] obw N=$2 chain=$3 mode=${4:-timed} env=[$(env | grep -E '^GAUDI_OBW_' | tr '\n' ' ')]"
-    if [ "${4:-}" = proof ]; then
-        export GAUDI_OBW_SAMPLES=1
-        if [ "$1" = optout ]; then export GGML_GAUDI_BATCH_TRACE=1; else export GGML_GAUDI_SCAL_PASS_TRACE=1; fi
+obw)  # obw <flagless|optout> <N> <chain> [proof]   ($1 is the arm word `obw`)
+    O_ROUTE="${2:-}" O_N="${3:-}" O_CHAIN="${4:-}" O_MODE="${5:-timed}"
+    if [ $# -lt 4 ] || { [ "$O_ROUTE" != flagless ] && [ "$O_ROUTE" != optout ]; } \
+       || ! [[ "$O_N" =~ ^[0-9]+$ ]] || ! [[ "$O_CHAIN" =~ ^[0-9]+$ ]] \
+       || { [ "$O_MODE" != timed ] && [ "$O_MODE" != proof ]; }; then
+        echo "usage: $0 obw <flagless|optout> <N> <chain> [proof]" >&2
+        exit 2
     fi
-    run 900 "obw-$1-N$2-c$3${4:+-$4}" ./gaudi-bringup operand_bw gemv
+    route "$O_ROUTE"
+    export GAUDI_OBW_N="$O_N" GAUDI_OBW_CHAIN="$O_CHAIN"
+    echo "[h1333] obw N=$O_N chain=$O_CHAIN mode=$O_MODE env=[$(env | grep -E '^GAUDI_OBW_' | tr '\n' ' ')]"
+    if [ "$O_MODE" = proof ]; then
+        export GAUDI_OBW_SAMPLES=1
+        if [ "$O_ROUTE" = optout ]; then export GGML_GAUDI_BATCH_TRACE=1; else export GGML_GAUDI_SCAL_PASS_TRACE=1; fi
+    fi
+    run 900 "obw-$O_ROUTE-N$O_N-c$O_CHAIN${O_MODE:+-$O_MODE}" ./gaudi-bringup operand_bw gemv
     ;;
 m27x|m1x)  # one interleave round: both routes, order alternating with the round
     if [ "$ARM" = m27x ]; then M="$M27"; else M="$M1"; fi
