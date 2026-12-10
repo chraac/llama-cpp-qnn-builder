@@ -87,10 +87,16 @@ wall=$(( $(date +%s) - t0 ))
          "RETIRED=$(grep -ac 'mme-mulmat seam RETIRED' "$log")" \
          "ENGAGED=$(grep -ac 'mme-mulmat seam ENGAGED' "$log")" \
          "STALL=$(grep -ac 'mme-mulmat seam STALL' "$log")"
-    echo "  cases: OK=$(grep -acE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*OK' "$log")" \
-         "FAIL=$(grep -acE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log")" \
-         "not_supported=$(grep -ac 'not supported' "$log")"
-    grep -aE 'tests passed|backends passed' "$log" | tail -3 | sed 's/^/    /'
+    # Count case lines in the run body only: the harness re-lists every failing signature under
+    # "Failing tests:", and a sentinel mismatch prints BEFORE the case name on the line, so the count
+    # must not be anchored to a line that starts with the op name (the first A3 run's FAIL=0 was wrong).
+    body=$(awk '/^Failing tests:/{exit} {print}' "$log")
+    echo "  cases: OK=$(printf '%s\n' "$body" | grep -acE '(MUL_MAT|MUL_MAT_ID)\(.*\): .*OK')" \
+         "FAIL=$(printf '%s\n' "$body" | grep -acE '(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL')" \
+         "sentinel_mismatch=$(printf '%s\n' "$body" | grep -ac 'sentinel mismatch')" \
+         "not_supported=$(printf '%s\n' "$body" | grep -ac 'not supported')"
+    grep -aE 'Backend [A-Z0-9]+: (OK|FAIL)|tests passed|backends passed' "$log" | sort -u | sed 's/^/    verdict: /'
+    printf '%s\n' "$body" | grep -aE 'sentinel mismatch|compare failed' | head -6 | cut -c1-200 | sed 's/^/    /'
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
     grep -aE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log" | head -10 | cut -c1-200 | sed 's/^/    FAIL /'
     echo "  mid-run fault lines: $(head -n -40 "$log" 2>/dev/null | grep -aEc "$FAULT_RE" || true)"
