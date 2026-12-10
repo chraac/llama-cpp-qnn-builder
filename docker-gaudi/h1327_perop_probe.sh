@@ -498,7 +498,13 @@ run_arm() {
     local req_def=0 req_cache=0 req_nocache=0
     if [ "$R_ROUTE" = PASSON ]; then req_def=1; req_cache=1; else req_nocache=1; fi
     if [ "$req_def" -eq 1 ]; then
-        [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+        # h1326 Item 1: the *CI arms run the pass under an explicit launch form
+        # (vendor_init), so the scal-pass-DEFAULT line is not theirs to print;
+        # their explicit line is gated above.
+        case "$a" in
+            K_P27CI|K_P1CI) [ "$eng_def" -eq 0 ] || { say "  !! $a: carries the scal-pass-default launch-form line ($eng_def) under an explicit form"; bad=1; } ;;
+            *) [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; } ;;
+        esac
     else
         [ "$eng_def" -eq 0 ] || { say "  !! S arm carries the scal-pass-default launch-form line ($eng_def)"; bad=1; }
     fi
