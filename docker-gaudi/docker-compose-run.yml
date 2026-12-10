@@ -497,6 +497,7 @@ services:
       # run services, and a build gate fails any knob the sources read and compose
       # does not forward.
       GGML_GAUDI_SCAL_PASS_QUEUE: ${GGML_GAUDI_SCAL_PASS_QUEUE:-}
+      GGML_GAUDI_FAULT_TRACE: ${GGML_GAUDI_FAULT_TRACE:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
       # exactly "0" = off (today's path: build, clear, stage with its completion
@@ -801,6 +802,7 @@ services:
       # run services, and a build gate fails any knob the sources read and compose
       # does not forward.
       GGML_GAUDI_SCAL_PASS_QUEUE: ${GGML_GAUDI_SCAL_PASS_QUEUE:-}
+      GGML_GAUDI_FAULT_TRACE: ${GGML_GAUDI_FAULT_TRACE:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
       # exactly "0" = off (today's path: build, clear, stage with its completion
