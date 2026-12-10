@@ -102,7 +102,9 @@
 #                 opt-in build-skip cache is off while the form is active. Reset
 #                 risk as for the other forms.
 #
-# Routes. SHIPPED = none of the four scal knobs. PASS = GGML_GAUDI_SCAL_OPERANDS=1
+# Routes. SHIPPED = GGML_GAUDI_SCAL_PASS=0, the explicit opt-out: since h1332
+# (2026-12-10) the scal pass is the backend's DEFAULT route and an arm with none
+# of the four scal knobs runs the PASS, not the shipped route. PASS = GGML_GAUDI_SCAL_OPERANDS=1
 # GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor.
 # The list cache stays at its default (32 MiB; this driver never sets it). A
 # form is set ONLY on a PASS arm, and a form arm always carries all four route
@@ -226,7 +228,7 @@ usage() {
     echo "usage:"
     echo "  $0 device"
     echo "  $0 sep <form> | suite <form> | suiteq"
-    echo "  $0 text1b <S|PF|M_TEXT|Q_TEXT> [form] | text27b <S|PF|M_TEXT|Q_TEXT> [form]"
+    echo "  $0 text1b <S|P|PF|M_TEXT|Q_TEXT> [form] | text27b <S|P|PF|M_TEXT|Q_TEXT> [form]"
     echo "  $0 bench1b <S|P|PM|PF|P24|PQ> [form] | bench27b <S|P|PM|PF|P24|PQ> [form]"
     echo "  $0 prof <27b|1b> <S|P|PI>"
     echo "  (ONE arm per invocation)"
@@ -445,6 +447,12 @@ run_arm() {
     if [ "$R_ROUTE" = PASS ]; then
         EXTRA+=(GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1
                 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor)
+    fi
+    if [ "$R_ROUTE" = SHIPPED ]; then
+        # h1332: the scal pass is the backend's DEFAULT route since 2026-12-10
+        # (GGML_GAUDI_SCAL_PASS unset/empty = ON). The shipped arm is the explicit
+        # opt-out; without this line an S arm would silently measure the pass.
+        EXTRA+=(GGML_GAUDI_SCAL_PASS=0)
     fi
     if [ -n "$R_FORM" ]; then
         EXTRA+=(GGML_GAUDI_TPC_LAUNCH_FORM="$R_FORM")
@@ -810,8 +818,8 @@ case "$CMD" in
     text1b|text27b)
         [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, PF, M_TEXT or Q_TEXT" >&2; usage; exit 2; }
         case "$ARM" in
-            S|PF|M_TEXT|Q_TEXT) ;;
-            *) die "$CMD: arm must be S, PF, M_TEXT or Q_TEXT (got '$ARM')" ;;
+            S|P|PF|M_TEXT|Q_TEXT) ;;
+            *) die "$CMD: arm must be S, P, PF, M_TEXT or Q_TEXT (got '$ARM')" ;;
         esac
         if [ "$ARM" = PF ]; then
             [ -n "$FORM" ] || die "$CMD PF needs a form (PF = pass + form; e.g. '$CMD PF vendor_wait')"

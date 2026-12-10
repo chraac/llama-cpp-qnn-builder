@@ -342,6 +342,10 @@ run_arm() {
     if [ "$R_ROUTE" = PASSON ]; then
         EXTRA+=(GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1
                 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor)
+    else
+        # h1332: the scal pass is the backend's DEFAULT route since 2026-12-10;
+        # the shipped arms are the explicit opt-out.
+        EXTRA+=(GGML_GAUDI_SCAL_PASS=0)
     fi
     if [ "${#R_EXTRA[@]}" -gt 0 ]; then EXTRA+=("${R_EXTRA[@]}"); fi
     merge_env ${EXTRA[@]+"${EXTRA[@]}"}
