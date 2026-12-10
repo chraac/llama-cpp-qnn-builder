@@ -52,6 +52,16 @@
 # cache's per-op benefit from the carrier's own per-op cost. They are K_S27 /
 # K_P27 / K_S1 / K_P1 plus that one bit and nothing else.
 #
+# MEASURED on the *C arms (h1331, dev 8bf65fe7ce) -- read before trusting one:
+#   27B  the cache engages (7871 hits / 609 misses) and the carrier is still
+#        one op per pass: all 49686 `[gaudi-pass]` lines carry "1 ops". The CSV
+#        pass/op ratio reads 10.783 because a replayed graph emits no `op` row,
+#        so the *C arms are gated on the per-pass lines, not on that ratio.
+#   1B   the cache NEVER engages on this carrier (0 hits, 0 stored: one token is
+#        ~310 one-op passes, beyond what the prepared-pass table stores), so the
+#        hits>0 gate stops K_S1C / K_P1C by design: there is no cache-on per-op
+#        measurement for the 1B here. Their data equals the cache-off arms'.
+#
 # The arm recipe (all arms):
 #   GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0 GGML_GAUDI_PERF_LOGGER=1
 #   GGML_GAUDI_PERF_LOGGER_FREQUENCY=1 GGML_GAUDI_LPRE_SPLIT=<out>/<arm>_lpre.csv
@@ -393,10 +403,19 @@ run_arm() {
     local ratio ratio_ok
     ratio=$(awk -v p="$have_pass" -v o="$have_op" 'BEGIN{ if (o > 0) printf "%.3f", p / o; else printf "n/a" }')
     ratio_ok=$(awk -v p="$have_pass" -v o="$have_op" 'BEGIN{ if (o <= 0) { print "no"; exit } r = p / o; print (r >= 0.80 && r <= 1.05) ? "yes" : "no" }')
+    # h1331: with the prepared-pass cache ON the CSV `op` rows count only BUILT
+    # ops (a replayed graph returns before the node loop), so the pass/op CSV
+    # ratio is meaningless on the *C arms -- it reads 10.783 on a correct
+    # carrier. The carrier proof there is the launcher's own per-pass line,
+    # printed for EVERY pass: on this carrier each one carries exactly one op.
+    local pl_total pl_one
+    pl_total=$(count_of "$log" '[gaudi-pass] ')
+    pl_one=$(count_of "$log" '[gaudi-pass] 1 ops,')
     local lknob
     lknob=$(grep -a -o 'GGML_GAUDI_BATCH_CHUNKS=[^ ]*' "$log" 2>/dev/null | tail -1)
     say "  CSV${kindlist} file=$(basename "$csv")"
-    say "  CSVPEROP pass_rows=$have_pass op_rows=$have_op ratio=$ratio (want 0.80..1.05)"
+    say "  CSVPEROP pass_rows=$have_pass op_rows=$have_op ratio=$ratio (want 0.80..1.05; informational on the *C arms)"
+    say "  PASSONE pass_lines=$pl_total one_op_lines=$pl_one (the *C arms' carrier proof)"
     say "  KNOBCAP ${lknob:-<not in [gaudi-knobs]>} (the launcher prints no resolved cap; the ratio is the effect)"
     local parts_bad=0 parts_hint=''
     if [ "$CMD" = parts ]; then
@@ -487,8 +506,15 @@ run_arm() {
         { say "  !! CSV missing op/stage/pass/graph/sync rows (op=$have_op stage=$have_stage pass=$have_pass graph=$have_graph sync=$have_sync)"; bad=1; }
     # The one-op-per-pass signal: pass rows / op rows in [0.80, 1.05]. The pass
     # rows stay named "batch" (gaudi-launch-hlthunk.cpp:6450), so the ratio, not
-    # the name, is the discriminator.
-    [ "$ratio_ok" = yes ] || { say "  !! pass/op ratio $ratio outside 0.80..1.05 (pass=$have_pass op=$have_op; cap not honoured or wrong carrier)"; bad=1; }
+    # the name, is the discriminator. On the *C arms the cache makes the CSV op
+    # rows count built ops only, so there the same property is proved from the
+    # launcher's per-pass lines instead (every pass carries exactly one op).
+    if [ "$R_PC" -eq 1 ]; then
+        { [ "$pl_total" -ge 1 ] && [ "$pl_one" -eq "$pl_total" ]; } || \
+            { say "  !! per-pass lines: $pl_one of $pl_total carry exactly one op (the *C arms' carrier proof; cap not honoured or wrong carrier)"; bad=1; }
+    else
+        [ "$ratio_ok" = yes ] || { say "  !! pass/op ratio $ratio outside 0.80..1.05 (pass=$have_pass op=$have_op; cap not honoured or wrong carrier)"; bad=1; }
+    fi
     # token boundary: the 27B splits a token into many Gaudi graphs and emits
     # `token` rows; the 1B decodes one Gaudi graph per token, so its `graph`
     # rows ARE the boundaries and it emits no `token` row (h1321).
