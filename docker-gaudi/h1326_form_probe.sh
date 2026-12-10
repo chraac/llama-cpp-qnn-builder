@@ -90,10 +90,12 @@
 #   vendor        the Synapse form that is the pass default (h1317 Item 36)
 #   vendor_wait   prefetch before the WAIT/SIGNAL programs only (Item 0a)
 #   vendor_op     prefetch before the OP programs only          (Item 0b)
-#   vendor_init   the hoist, once per engine per pass -- NOT YET BUILT (Item 1).
-#                 It is named here so the value exists; an arm on it is refused
-#                 by the source (no engagement line) and fails its gate, with no
-#                 card risk.
+#   vendor_init   the hoist, once per engine per pass (Item 1; built at dev
+#                 10cd65ab77's successor). A program without the prefix is never
+#                 first on its engine: the per-engine set is cleared at the first
+#                 op of a pass, the scal list cache is bypassed and the opt-in
+#                 build-skip cache is off while the form is active. Reset risk as
+#                 for the other forms.
 #
 # Routes. SHIPPED = none of the four scal knobs. PASS = GGML_GAUDI_SCAL_OPERANDS=1
 # GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor.
@@ -215,7 +217,7 @@ DISP=''
 usage() {
     sed -n '2,/^set -u/p' "$0" | sed -n 's/^# \{0,1\}//p'
     echo
-    echo "forms:  $FORM_LIST   (vendor_init: NOT YET BUILT)"
+    echo "forms:  $FORM_LIST   (vendor_init: built; it bypasses the scal list cache while active)"
     echo "usage:"
     echo "  $0 device"
     echo "  $0 sep <form> | suite <form> | suiteq"
@@ -251,13 +253,10 @@ validate_form() {   # <form>
         ''|default)
             die "GGML_GAUDI_TPC_LAUNCH_FORM=$1 is never allowed (\"default\" reset the card twice)"
             ;;
-        vendor|vendor_wait|vendor_op)
-            ;;
-        vendor_init)
-            say "  NOTE form vendor_init is NOT YET BUILT in this tree (Item 1); the source will refuse the launch and the arm will fail its engagement gate"
+        vendor|vendor_wait|vendor_op|vendor_init)
             ;;
         *)
-            die "unknown form '$1' (accepted: $FORM_LIST; vendor_init is not yet built)"
+            die "unknown form '$1' (accepted: $FORM_LIST)"
             ;;
     esac
 }
