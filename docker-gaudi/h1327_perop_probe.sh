@@ -23,7 +23,11 @@
 #
 # Subcommand and arms (every arm is one llama-bench process, one model load):
 #   perop <arm>   K_S27   27B  SHIPPED (one op per pass, no scal knob)
+#                 K_S27C  27B  SHIPPED + GGML_GAUDI_PASS_CACHE=1 (h1331: the cache-on
+#                              twin of K_S27, queue off)
 #                 K_P27   27B  PASSON  (one op per pass + the four scal knobs)
+#                 K_P27C  27B  PASSON  + GGML_GAUDI_PASS_CACHE=1 (h1331: the cache-on
+#                              twin of K_P27, queue off)
 #                 K_P27M  27B  PASSON + GGML_GAUDI_SCAL_PASS_ROUNDING=merge (h1331: the
 #                              segment-wise merge — each round-start wait opens its own
 #                              list and the chunks up to the next wait merge into one
@@ -36,13 +40,24 @@
 #                 K_P27QT 27B  K_P27Q + GGML_GAUDI_SCAL_PASS_TIMING=1 (the queue arm's
 #                              own wait_prev bucket: the deferred retirement)
 #                 K_S1    1B   SHIPPED
+#                 K_S1C   1B   SHIPPED + GGML_GAUDI_PASS_CACHE=1 (h1331: the cache-on
+#                              twin of K_S1)
 #                 K_P1    1B   PASSON
+#                 K_P1C   1B   PASSON  + GGML_GAUDI_PASS_CACHE=1 (h1331: the cache-on
+#                              twin of K_P1)
+#
+# The *C arms price the SAME per-op carrier with the prepared-pass cache ENGAGED
+# (h1331: the per-op price with the prepared-pass cache on, queue off). Every
+# other arm pins GGML_GAUDI_PASS_CACHE=0, so these twins are what separates the
+# cache's per-op benefit from the carrier's own per-op cost. They are K_S27 /
+# K_P27 / K_S1 / K_P1 plus that one bit and nothing else.
 #
 # The arm recipe (all arms):
 #   GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0 GGML_GAUDI_PERF_LOGGER=1
 #   GGML_GAUDI_PERF_LOGGER_FREQUENCY=1 GGML_GAUDI_LPRE_SPLIT=<out>/<arm>_lpre.csv
 #   GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_PROFILE=<out>/<arm>_prof.csv
 #   GGML_GAUDI_LAUNCH_TIMING=1
+#   (the *C arms set GGML_GAUDI_PASS_CACHE=1 and are otherwise identical)
 # and, on the K_P arms ONLY, the four scal route knobs:
 #   GGML_GAUDI_SCAL_OPERANDS=1 GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1
 #
@@ -92,12 +107,19 @@
 # Engagement gates (h1325's, per route):
 #   P arms   `launch form vendor (scal pass default` >= 1 AND
 #            `[gaudi-scal-cache] scal list cache: on` >= 1.
-#   S arms   NEITHER line (cache_on == 0, cache_final == 0).
+#   S arms   NEITHER scal-list-cache line (cache_on == 0, cache_final == 0).
+#            The L10 prepared-pass cache FINAL census is a DIFFERENT line and is
+#            present on the cache-on *C arms, the shipped route included.
 #   every arm  NO `[gaudi-scal-pass] pass=` line (SCAL_PASS_TRACE stays off),
 #            NO explicit `(GGML_GAUDI_TPC_LAUNCH_FORM)` line, and NO
 #            `scal-pass: submit refused` (gaudi-launch-hlthunk.cpp:6494).
 #            h1331: the [gaudi-knobs] census carries
 #            GGML_GAUDI_SCAL_PASS_ROUNDING=merge on K_P27M and on no other arm.
+#   *C arms  the run's log carries an `L10 pass cache FINAL:` line whose hit
+#            count is > 0 (h1331: the prepared-pass cache must actually be
+#            engaged under this carrier; a cache-on arm that never hits is a
+#            misconfiguration, not a result). Hits and hit rate are reported on
+#            the arm's SCAN line. The scal-list-cache gates above stay per route.
 #
 # Gates (any failure STOPs the invocation at once: exit 3 and a STOPPED line;
 # no retry, no next arm):
@@ -118,7 +140,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_P27 K_P27M K_P27T K_P27Q K_P27QT K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
+ALL_ARMS='K_S27 K_S27C K_P27 K_P27C K_P27M K_P27T K_P27Q K_P27QT K_S1 K_S1C K_P1 K_P1C G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -129,12 +151,13 @@ R_MODEL=''
 R_ROUTE=''
 R_SET='-'
 R_IS1=0
+R_PC=0
 R_EXTRA=()
 
 usage() {
     sed -n '2,/^set -u/p' "$0" | sed -n 's/^# \{0,1\}//p'
     echo
-    echo "arms: $ALL_ARMS   (S = SHIPPED, P = scal pass; K_* = one op per pass, BATCH_CHUNKS=1)"
+    echo "arms: $ALL_ARMS   (S = SHIPPED, P = scal pass; K_* = one op per pass, BATCH_CHUNKS=1; *C = prepared-pass cache ON, queue off)"
     echo "usage: $0 perop <arm>   (ONE arm per invocation)"
 }
 
@@ -145,6 +168,18 @@ say() { echo "$@"; }
 # fixed-string / regex counts that are 0 on a missing file (never empty)
 count_of() { local n; n=$(grep -a -F -c -- "$2" "$1" 2>/dev/null); echo "${n:-0}"; }
 countE_of() { local n; n=$(grep -a -E -c -- "$2" "$1" 2>/dev/null); echo "${n:-0}"; }
+
+# The prepared-pass cache's FINAL census -> "<hits> <hit-rate>" ("0 n/a" when
+# the line is absent, i.e. the cache is off). The LAST block is the real one
+# (the timing summary prints twice; the first block is zeros).
+pass_cache_final() {   # <log>
+    local line h r
+    line=$(last_line "$1" 'L10 pass cache FINAL:')
+    if [ -z "$line" ]; then echo "0 n/a"; return; fi
+    h=$(printf '%s\n' "$line" | sed -n 's/.*FINAL: \([0-9][0-9]*\) hits.*/\1/p')
+    r=$(printf '%s\n' "$line" | sed -n 's/.*(\([0-9][0-9.]*\) % hit).*/\1/p')
+    echo "${h:-0} ${r:-n/a}"
+}
 
 # A non-empty scal route knob is an attempt to route through the pass. The
 # compose file forwards these as EMPTY strings when the host leaves them unset,
@@ -210,10 +245,15 @@ merge_env() {   # <extra...> -> RUN_ENV (BASE_ENV minus overridden keys, then ex
 # <cmd>:<arm> -> R_KIND R_MODEL R_ROUTE R_SET R_IS1 R_EXTRA
 build_recipe() {
     R_EXTRA=()
+    R_PC=0
     local _n
     case "$CMD:$ARM" in
         perop:K_S27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1 ;;
+        # h1331: K_S27 with the prepared-pass cache engaged (the cache-on twin).
+        perop:K_S27C) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1; R_PC=1 ;;
         perop:K_P27) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1 ;;
+        # h1331: K_P27 with the prepared-pass cache engaged (the cache-on twin).
+        perop:K_P27C) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON;  R_IS1=0; R_SET=cap1; R_PC=1 ;;
         # h1331: K_P27 plus the merge rounding (segment-wise: each round-start
         # wait opens a list, the chunks up to the next wait merge into one).
         # Nothing else differs.
@@ -230,7 +270,11 @@ build_recipe() {
         perop:K_P27QT) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
                    R_EXTRA=(GGML_GAUDI_SCAL_PASS_QUEUE=2 GGML_GAUDI_SCAL_PASS_TIMING=1) ;;
         perop:K_S1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1 ;;
+        # h1331: K_S1 with the prepared-pass cache engaged (the cache-on twin).
+        perop:K_S1C) R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1; R_PC=1 ;;
         perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
+        # h1331: K_P1 with the prepared-pass cache engaged (the cache-on twin).
+        perop:K_P1C) R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1; R_PC=1 ;;
         # the gate/up GEMV's partition count (its default is the 24 hint, clamped to 17 items):
         # G<parts>_<S|P> is the one-op-per-pass carrier with the Q4 decode parts hint set
         parts:G*_S) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=SHIPPED; R_IS1=0; R_SET=cap1
@@ -267,10 +311,10 @@ run_arm() {
         say "  NOTE inherited GGML_GAUDI_BATCH=${GGML_GAUDI_BATCH} dropped (this carrier needs the batch default, ON)"
     fi
 
-    # All four arms: the one-op-per-pass carrier + the h1325 set-B instrumentation.
+    # All arms: the one-op-per-pass carrier + the h1325 set-B instrumentation.
     local -a EXTRA=()
     EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1
-            GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE=0
+            GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_PASS_CACHE="$R_PC"
             GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
             GGML_GAUDI_LPRE_SPLIT="$lpre" GGML_GAUDI_OP_TRACE=1)
     if [ "$R_ROUTE" = PASSON ]; then
@@ -290,6 +334,7 @@ run_arm() {
     [ -f "$log" ] || : > "$log"
 
     local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build rnd qdep eng_q
+    local pc_final pc_hits pc_rate pc_info
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -297,6 +342,12 @@ run_arm() {
     eng_exp=$(count_of "$log" '(GGML_GAUDI_TPC_LAUNCH_FORM)')
     cache_on=$(count_of "$log" '[gaudi-scal-cache] scal list cache: on')
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
+    # h1331: the prepared-pass cache's own FINAL census (a DIFFERENT line from
+    # the scal list cache above); engaged only on the *C arms.
+    pc_final=$(count_of "$log" 'L10 pass cache FINAL:')
+    pc_info=$(pass_cache_final "$log")
+    pc_hits=${pc_info%% *}
+    pc_rate=${pc_info#* }
     pl=$(count_of "$log" '[gaudi-scal-pass] pass=')
     # h1331: the merge rounding must arrive in the [gaudi-knobs] census on K_P27M
     # and never on any other arm (the compose forwards it empty when unset).
@@ -317,7 +368,7 @@ run_arm() {
     say "  RUN rc=$rc log=$(basename "$log")"
     say "  BUILD ${bench_build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
-    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml rounding=$rnd qdepth=$qdep eng_queue=$eng_q"
+    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml rounding=$rnd qdepth=$qdep eng_queue=$eng_q pcache_final=$pc_final pcache_hits=$pc_hits pcache_rate=$pc_rate"
     if [ "$a" = K_P27T ] || [ "$a" = K_P27QT ]; then
         say "  TIMING $(last_line "$log" '[scal-pass-timing]')"
     fi
@@ -357,6 +408,7 @@ run_arm() {
     fi
     say "  CHUNKS $(last_line "$log" '--- chunks:' | sed 's/.*--- chunks: //; s/ ---$//')"
     say "  L10 $(last_line "$log" '--- L10 census:' | sed 's/.*--- L10 census: //; s/ ---$//')"
+    say "  PCACHE $(last_line "$log" 'L10 pass cache FINAL:' | sed 's/.*--- L10 pass cache FINAL: //; s/ ---$//')"
     say "  TG32 $(grep -a ' tg32 ' "$log" 2>/dev/null | tail -1)"
 
     local bad=0
@@ -417,6 +469,17 @@ run_arm() {
         [ "$cache_final" -eq 0 ] || { say "  !! cache FINAL census on a cache-off (S) arm ($cache_final)"; bad=1; }
     fi
 
+    # h1331: the *C arms run with the prepared-pass cache ENGAGED (PASS_CACHE=1).
+    # The FINAL census must be present AND have hits: under this carrier a
+    # cache-on arm that never hits is a misconfiguration, not a result. The
+    # cache-off arms are not gated here (their recipes are unchanged).
+    case "$a" in
+        K_S27C|K_P27C|K_S1C|K_P1C)
+            [ "$pc_final" -ge 1 ] || { say "  !! $a: no 'L10 pass cache FINAL:' census line (the prepared-pass cache did not engage)"; bad=1; }
+            [ "$pc_hits" -ge 1 ] || { say "  !! $a: 'L10 pass cache FINAL:' hits=$pc_hits (a cache-on arm that never hits is a misconfiguration, not a result)"; bad=1; }
+            ;;
+    esac
+
     # Row kinds and the one-op-per-pass proof.
     [ -s "$csv" ] || { say "  !! CSV empty/missing"; bad=1; }
     { [ "$have_op" -ge 1 ] && [ "$have_stage" -ge 1 ] && [ "$have_pass" -ge 1 ] \
@@ -462,11 +525,11 @@ case " $ALL_ARMS " in *" $ARM "*) ;; *) die "$CMD: '$ARM' is not an arm (one of:
 [ "${GGML_GAUDI_TPC_LAUNCH_FORM:-}" = default ] && \
     die "GGML_GAUDI_TPC_LAUNCH_FORM=default is never allowed (it reset the card twice)"
 
-# Every arm forces GGML_GAUDI_PASS_CACHE=0; a non-zero inherited value is
-# dropped by the unset loop and the arm re-sets it, so only note it.
+# Every arm sets GGML_GAUDI_PASS_CACHE explicitly (0, or 1 on the *C arms); an
+# inherited value is dropped by the unset loop and the arm re-sets it, so only note it.
 case "${GGML_GAUDI_PASS_CACHE:-}" in
     ''|0|1) ;;
-    *) say "  NOTE inherited GGML_GAUDI_PASS_CACHE=${GGML_GAUDI_PASS_CACHE} dropped (every arm sets 0)" ;;
+    *) say "  NOTE inherited GGML_GAUDI_PASS_CACHE=${GGML_GAUDI_PASS_CACHE} dropped (every arm sets it: 0, or 1 on the *C arms)" ;;
 esac
 
 init_tree

@@ -61,6 +61,28 @@
 #                          GGML_GAUDI_SCAL_PASS_QUEUE=2 (h1331, the depth-2 queue).
 #                          1 model load each. P vs PM is the product carrier's
 #                          split-vs-merge A/B; P vs PQ is the queue A/B.
+#   prof <27b|1b> <S|P>   (h1331) MODEL-LEVEL PROFILING of the product carrier:
+#                          ./llama-bench -m <model> -p 0 -n 64 -r 1 -ngl 99 -lm dio -v
+#                          ONE process, decode only, one CSV per arm. S shipped;
+#                          P the scalar pass route (all four scal knobs). The
+#                          prepared-pass cache is pinned ON (the product default;
+#                          an unset GGML_GAUDI_PASS_CACHE is OFF in the source) and
+#                          the launch queue is OFF -- the production carrier.
+#                          Always sets GGML_GAUDI_OP_TRACE=1 (the batch carrier's
+#                          CSV rows are all `batch`, so per-op attribution needs
+#                          the launcher's own per-launch trace), GGML_GAUDI_PROFILE
+#                          and GGML_GAUDI_LAUNCH_TIMING=1. THIS ARM IS THE TRACED
+#                          ONE: unlike text/bench it requires the per-pass
+#                          `[gaudi-scal-pass] pass=` line on P (gated by
+#                          GGML_GAUDI_SCAL_PASS_TRACE, which it also sets).
+#                          `-v` is REQUIRED: without it llama-bench installs a null
+#                          ggml log callback (tools/llama-bench/llama-bench.cpp),
+#                          which drops every GGML_LOG_INFO/ERROR line -- the
+#                          per-pass trace, the per-launch OP_TRACE lines and a
+#                          `submit refused` alike. It REFUSES to run on a release
+#                          tree (no CSV is possible there); build with
+#                          -DGGML_GAUDI_PROFILING=on, e.g. --build-dir
+#                          ../build_gaudi_prof. 1 model load each.
 #
 # The form is ALWAYS the third positional on a text/bench PF arm ("PF" means
 # pass + form and the value cannot be guessed): <form> is required on sep,
@@ -134,6 +156,15 @@
 #                   PM (h1331) also needs GGML_GAUDI_SCAL_PASS_ROUNDING=merge in
 #                   that census, and every arm must have no `submit refused`
 #                   line.
+#   prof            rc=0; a non-empty log; no MOCK launcher, no hard-fault string,
+#                   no `submit refused`; a non-empty CSV with at least one row of
+#                   each of op/pass/graph/sync; an `L10 pass cache FINAL:` line
+#                   with hits > 0 (the prepared-pass cache is engaged on BOTH
+#                   routes); NO `launch queue depth 2 engaged` line (this arm is
+#                   queue-off by definition). P also needs the scal-pass-default
+#                   engagement line and the per-pass `[gaudi-scal-pass] pass=`
+#                   trace line (this is the traced arm); S must carry neither an
+#                   explicit-form nor a scal-pass-default line.
 #
 # P24 and the resolved parts. gaudi-launch-hlthunk.cpp:1208 is a COMMENT; :1210
 # reads GGML_GAUDI_DECODE_PARTS; there is no print of the resolved `parts`
@@ -156,6 +187,7 @@ M1="${H1326_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1326_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 BENCH_ARGS='-p 512 -n 16,64,256 -r 3 -ngl 99 -lm dio'
+PROF_BENCH_ARGS='-p 0 -n 64 -r 1 -ngl 99 -lm dio -v'
 TEXT_ARGS='-c 512 -p France -n 64 -ngl 99 --temp 0 -st -kvo'
 SEP_FILTER='type_a=f16,type_b=f32,m=16,n=1,k=256'
 SUITE_WANT='1237/1237 tests passed'
@@ -189,6 +221,7 @@ usage() {
     echo "  $0 sep <form> | suite <form> | suiteq"
     echo "  $0 text1b <S|PF|M_TEXT|Q_TEXT> [form] | text27b <S|PF|M_TEXT|Q_TEXT> [form]"
     echo "  $0 bench1b <S|P|PM|PF|P24|PQ> [form] | bench27b <S|P|PM|PF|P24|PQ> [form]"
+    echo "  $0 prof <27b|1b> <S|P>"
     echo "  (ONE arm per invocation)"
 }
 
@@ -353,6 +386,7 @@ run_arm() {
             akey="${CMD}_${ARM}"
             [ -n "$R_FORM" ] && akey="${akey}_${R_FORM}"
             ;;
+        prof) akey="prof_${ARM}_${FORM}" ;;
         *) die "internal: no kind" ;;
     esac
     local log
@@ -368,11 +402,12 @@ run_arm() {
         suite)           RARGV=(test -b GAUDI0) ;;
         text)            RARGV=(-m "$R_MODEL" $TEXT_ARGS) ;;
         bench)           RARGV=(-m "$R_MODEL" $BENCH_ARGS) ;;
+        prof)            RARGV=(-m "$R_MODEL" $PROF_BENCH_ARGS) ;;
         *) die "internal: no args" ;;
     esac
     local bin
     case "$R_KIND" in
-        device|bench) bin=./llama-bench ;;
+        device|bench|prof) bin=./llama-bench ;;
         sep|suite)    bin=./test-backend-ops ;;
         text)         bin=./llama-cli ;;
     esac
@@ -380,6 +415,16 @@ run_arm() {
         [ -f "$R_MODEL" ] || { say "  !! model missing: $R_MODEL"; say "[$PFX $DISP] STOPPED"; exit 1; }
     fi
     [ -x "$bin" ] || { say "  !! $TREE_ABS/$bin missing or not executable"; say "[$PFX $DISP] STOPPED"; exit 1; }
+
+    # A profiling arm on a release tree is a silent no-op (GGML_GAUDI_PROFILE
+    # does not exist there), so it would write no CSV at all. Refuse before
+    # touching any artifact instead of "passing" with an empty/missing CSV.
+    if [ "$R_KIND" = prof ] && [ "$PROF" -eq 0 ]; then
+        say "  !! prof arm needs the PROFILING tree: this is a release build (no GGML_GAUDI_PERF_LOGGER in libggml-gaudi.so), where GGML_GAUDI_PROFILE is a no-op and no CSV can be written"
+        say "  !! build one with -DGGML_GAUDI_PROFILING=on (e.g. --build-dir ../build_gaudi_prof) and point H1326_TREE at it; refusing to run"
+        say "[$PFX $DISP] STOPPED"
+        exit 1
+    fi
 
     rm -f "$log" "$csv"
 
@@ -408,6 +453,22 @@ run_arm() {
     fi
     if [ "$R_KIND" = device ] && [ "$PROF" -eq 1 ]; then
         EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1)
+    fi
+    if [ "$R_KIND" = prof ]; then
+        # h1331: model-level profiling of the product carrier. The prepared-pass
+        # cache is pinned ON: unset is OFF in the source
+        # (gaudi-launch-hlthunk.cpp:3777), and this arm's gate proves it engaged
+        # on both routes. The launch queue is OFF (nothing sets the queue knob).
+        # OP_TRACE names every launch in the log -- the batch carrier's own CSV
+        # rows are all `batch`, so per-op attribution needs it. PROFILE writes the
+        # CSV; LAUNCH_TIMING prints the `[gaudi-timing]` L10 FINAL census.
+        # SCAL_PASS_TRACE is the knob that actually gates the per-pass
+        # `[gaudi-scal-pass] pass=` line the P gate reads (h1322 lever A;
+        # gaudi-scal-pass-knobs.h:214) -- OP_TRACE is a DIFFERENT line. Both are
+        # GGML_LOG_INFO, which is why PROF_BENCH_ARGS carries -v: without it
+        # llama-bench nulls the ggml log callback and neither line is written.
+        EXTRA+=(GGML_GAUDI_PASS_CACHE=1 GGML_GAUDI_SCAL_PASS_TRACE=1
+                GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1)
     fi
     merge_env ${EXTRA[@]+"${EXTRA[@]}"}
 
@@ -502,7 +563,11 @@ run_arm() {
     [ "$ref" -eq 0 ]  || { say "  !! submit refused=$ref"; bad=1; }
     [ "$mis" -eq 0 ]  || { say "  !! mailbox host wait missed=$mis"; bad=1; }
     [ -s "$log" ]     || { say "  !! log empty"; bad=1; }
-    [ "$pl" -eq 0 ]   || { say "  !! per-pass [gaudi-scal-pass] pass= line present ($pl); trace must stay off"; bad=1; }
+    # The per-pass trace must stay OFF on every existing arm. The prof kind is the
+    # traced one: its P arms require the line (gated below), its S arms do not.
+    if [ "$R_KIND" != prof ]; then
+        [ "$pl" -eq 0 ] || { say "  !! per-pass [gaudi-scal-pass] pass= line present ($pl); trace must stay off"; bad=1; }
+    fi
 
     # ---- per-kind gates ------------------------------------------------------
     case "$R_KIND" in
@@ -621,6 +686,46 @@ run_arm() {
                 [ -n "$line" ] || say "  RESOLVED_PARTS NONE (the source prints no resolved-parts line; see the header)"
             fi
             ;;
+        prof)
+            if [ "$R_ROUTE" = PASS ]; then
+                # The product carrier's engagement: the pass with its default form.
+                [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
+                [ "$eng_tag" -eq 0 ] || { say "  !! prof P carries an explicit form line ($eng_tag)"; bad=1; }
+                # This arm is the traced one (OP_TRACE=1): the per-pass line the
+                # text/bench arms must NOT see is REQUIRED here.
+                [ "$pl" -ge 1 ] || { say "  !! missing per-pass [gaudi-scal-pass] pass= line (this prof arm is traced)"; bad=1; }
+            else
+                [ "$eng_def" -eq 0 ] || { say "  !! prof S carries the scal-pass-default line ($eng_def)"; bad=1; }
+                [ "$eng_tag" -eq 0 ] || { say "  !! prof S carries an explicit form line ($eng_tag)"; bad=1; }
+            fi
+            # The prepared-pass cache is the product configuration on BOTH routes
+            # (it is the batch carrier's mechanism, not the scal pass's).
+            [ -n "$l10_line" ] || { say "  !! missing '[gaudi-timing] --- L10 pass cache FINAL:' line (the prepared-pass cache did not run)"; bad=1; }
+            [ "${l10_hits:-0}" -gt 0 ] || { say "  !! L10 pass cache FINAL has $l10_hits hits (want > 0: the prepared-pass cache must be engaged)"; bad=1; }
+            say "  L10 hits=${l10_hits:-0} hit_rate=${l10_rate:-?}%"
+            # Queue-off by definition: this arm profiles the production carrier.
+            local qeng
+            qeng=$(count_of "$log" 'launch queue depth 2 engaged')
+            [ "$qeng" -eq 0 ] || { say "  !! 'launch queue depth 2 engaged' line present ($qeng); this prof arm is queue-off by definition"; bad=1; }
+            # The profiler's CSV: one row of each kind the launcher emits.
+            [ -s "$csv" ] || { say "  !! CSV empty/missing"; bad=1; }
+            local kk cc have_op=0 have_stage=0 have_pass=0 have_graph=0 have_gap=0 have_sync=0
+            local kindlist=''
+            if [ -f "$csv" ]; then
+                for kk in op stage pass graph gap sync copy api token; do
+                    cc=$(grep -a -c "^$kk," "$csv" 2>/dev/null); cc=${cc:-0}
+                    kindlist="$kindlist $kk=$cc"
+                    case "$kk" in
+                        op) have_op=$cc ;; stage) have_stage=$cc ;; pass) have_pass=$cc ;;
+                        graph) have_graph=$cc ;; gap) have_gap=$cc ;; sync) have_sync=$cc ;;
+                    esac
+                done
+            fi
+            say "  CSV${kindlist} file=$(basename "$csv")"
+            { [ "$have_op" -ge 1 ] && [ "$have_pass" -ge 1 ] && [ "$have_graph" -ge 1 ] \
+                && [ "$have_sync" -ge 1 ]; } || \
+                { say "  !! CSV missing op/pass/graph/sync rows (op=$have_op pass=$have_pass graph=$have_graph sync=$have_sync)"; bad=1; }
+            ;;
     esac
 
     # h1331: the merge rounding must arrive on the arms that set it (M_TEXT, PM)
@@ -660,7 +765,7 @@ CMD="${1:-}"
 ARM="${2:-}"
 FORM="${3:-}"
 case "$CMD" in
-    device|sep|suite|suiteq|text1b|text27b|bench1b|bench27b) ;;
+    device|sep|suite|suiteq|text1b|text27b|bench1b|bench27b|prof) ;;
     ''|help|-h|--help) usage; exit 2 ;;
     *) echo "$PFX: unknown subcommand '$CMD'" >&2; usage; exit 2 ;;
 esac
@@ -708,6 +813,18 @@ case "$CMD" in
                 validate_form "$FORM"
                 ;;
             *) die "$CMD: arm must be S, P, PM, PF, P24 or PQ (got '$ARM')" ;;
+        esac
+        ;;
+    prof)
+        [ -n "$ARM" ] || { echo "$PFX: prof needs a model: 27b or 1b" >&2; usage; exit 2; }
+        case "$ARM" in
+            27b|1b) ;;
+            *) die "prof: model must be 27b or 1b (got '$ARM')" ;;
+        esac
+        [ -n "$FORM" ] || { echo "$PFX: prof needs a route: S or P" >&2; usage; exit 2; }
+        case "$FORM" in
+            S|P) ;;
+            *) die "prof: route must be S or P (got '$FORM')" ;;
         esac
         ;;
 esac
@@ -766,6 +883,14 @@ case "$CMD" in
               [ "$ARM" = P24 ] && R_DECODE24=1 || true
               [ "$ARM" = PM ] && R_MERGE=1 || true
               [ "$ARM" = PQ ] && R_QUEUE=1 || true ;;
+    prof)     R_KIND=prof
+              case "$ARM" in
+                  27b) R_MODEL="$M27" ;;
+                  1b)  R_MODEL="$M1"  ;;
+              esac
+              # The third positional is the ROUTE on this subcommand, never a
+              # launch form; R_FORM stays empty so no form knob is set.
+              [ "$FORM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS ;;
 esac
 case "$R_KIND" in
     device)    DISP="device" ;;
