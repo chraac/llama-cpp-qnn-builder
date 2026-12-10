@@ -36,6 +36,9 @@
 #                          from the fetched env_X=... log names). 0 model loads.
 #   suite <form>           ./test-backend-ops test -b GAUDI0 under the pass
 #                          (1237/1237). 0 model loads.
+#   suiteq                 the same suite under the pass + GGML_GAUDI_SCAL_PASS_QUEUE=2
+#                          (h1331: the depth-2 launch queue, per-launch bracket
+#                          forced, no explicit form). 0 model loads.
 #   text1b <S|PF> [form]   ./llama-cli -m <1B> -c 512 -p France -n 64 -ngl 99
 #   text27b <S|PF> [form]  --temp 0 -st -kvo   (no -v: the text gates run
 #                          untraced; the explicit form's engagement line is an
@@ -44,15 +47,20 @@
 #   text1b M_TEXT | text27b M_TEXT   (h1331) the SAME text gate under the scal
 #                          pass with GGML_GAUDI_SCAL_PASS_ROUNDING=merge and the
 #                          pass's default form (no explicit form). 1 model load.
-#   bench1b  <S|P|PM|PF|P24> [form]   ONE untraced process:
-#   bench27b <S|P|PM|PF|P24> [form]   ./llama-bench -p 512 -n 16,64,256 -r 3 \
+#   text1b Q_TEXT | text27b Q_TEXT   (h1331) the SAME text gate under the scal
+#                          pass + GGML_GAUDI_SCAL_PASS_QUEUE=2 (the depth-2 launch
+#                          queue, per-launch bracket forced, no explicit form). 1
+#                          model load.
+#   bench1b  <S|P|PM|PF|P24|PQ> [form]   ONE untraced process:
+#   bench27b <S|P|PM|PF|P24|PQ> [form]   ./llama-bench -p 512 -n 16,64,256 -r 3 \
 #                                      -ngl 99 -lm dio
 #                          S shipped; P pass; PM pass +
 #                          GGML_GAUDI_SCAL_PASS_ROUNDING=merge (h1331);
 #                          PF pass+form; P24 pass +
-#                          GGML_GAUDI_DECODE_PARTS=24 (h1326 Item 2). 1 model
-#                          load each. P vs PM is the product carrier's
-#                          split-vs-merge A/B.
+#                          GGML_GAUDI_DECODE_PARTS=24 (h1326 Item 2); PQ pass +
+#                          GGML_GAUDI_SCAL_PASS_QUEUE=2 (h1331, the depth-2 queue).
+#                          1 model load each. P vs PM is the product carrier's
+#                          split-vs-merge A/B; P vs PQ is the queue A/B.
 #
 # The form is ALWAYS the third positional on a text/bench PF arm ("PF" means
 # pass + form and the value cannot be guessed): <form> is required on sep,
@@ -169,6 +177,7 @@ R_ROUTE=''
 R_FORM=''
 R_DECODE24=0
 R_MERGE=0   # h1331: M_TEXT / PM — GGML_GAUDI_SCAL_PASS_ROUNDING=merge
+R_QUEUE=0   # h1331: Q_TEXT / PQ / suiteq — GGML_GAUDI_SCAL_PASS_QUEUE=2
 DISP=''
 
 usage() {
@@ -177,9 +186,9 @@ usage() {
     echo "forms:  $FORM_LIST   (vendor_init: NOT YET BUILT)"
     echo "usage:"
     echo "  $0 device"
-    echo "  $0 sep <form> | suite <form>"
-    echo "  $0 text1b <S|PF|M_TEXT> [form] | text27b <S|PF|M_TEXT> [form]"
-    echo "  $0 bench1b <S|P|PM|PF|P24> [form] | bench27b <S|P|PM|PF|P24> [form]"
+    echo "  $0 sep <form> | suite <form> | suiteq"
+    echo "  $0 text1b <S|PF|M_TEXT|Q_TEXT> [form] | text27b <S|PF|M_TEXT|Q_TEXT> [form]"
+    echo "  $0 bench1b <S|P|PM|PF|P24|PQ> [form] | bench27b <S|P|PM|PF|P24|PQ> [form]"
     echo "  (ONE arm per invocation)"
 }
 
@@ -332,7 +341,7 @@ run_arm() {
     local akey
     case "$R_KIND" in
         device) akey=device ;;
-        sep|suite) akey="${R_KIND}_${R_FORM}" ;;
+        sep|suite) akey="${R_KIND}_${R_FORM}"; [ "$R_KIND" = suite ] && [ -z "$R_FORM" ] && akey=suiteq ;;
         text|bench)
             akey="${CMD}_${ARM}"
             [ -n "$R_FORM" ] && akey="${akey}_${R_FORM}"
@@ -382,6 +391,11 @@ run_arm() {
         # h1331: M_TEXT / PM — the same gate with the segment-wise merge rounding.
         EXTRA+=(GGML_GAUDI_SCAL_PASS_ROUNDING=merge)
     fi
+    if [ "$R_QUEUE" -eq 1 ]; then
+        # h1331: Q_TEXT / PQ / suiteq — the depth-2 launch queue (the source
+        # forces the per-launch barrier bracket on every program).
+        EXTRA+=(GGML_GAUDI_SCAL_PASS_QUEUE=2)
+    fi
     if [ "$R_KIND" = device ] && [ "$PROF" -eq 1 ]; then
         EXTRA+=(GGML_GAUDI_PROFILE="$csv" GGML_GAUDI_LAUNCH_TIMING=1)
     fi
@@ -412,7 +426,7 @@ run_arm() {
     local rc=$?
     [ -f "$log" ] || : > "$log"
 
-    local att mock fault ref mis pl eng_def eng_tag cache_on cache_final build rnd
+    local att mock fault ref mis pl eng_def eng_tag cache_on cache_final build rnd qdep eng_q
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -425,6 +439,9 @@ run_arm() {
     cache_final=$(count_of "$log" '[gaudi-scal-cache] scal list cache FINAL')
     # h1331: the merge knob's arrival, from the unconditional [gaudi-knobs] census.
     rnd=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_ROUNDING=merge')
+    # h1331: the depth-2 launch queue's arrival (census) and engagement line.
+    qdep=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_QUEUE=2')
+    eng_q=$(count_of "$log" 'launch queue depth 2')
     build="$(grep -a -m1 -E '(^| )build: ' "$log" 2>/dev/null | sed 's/.*build: //')"
     local explicit_n=0
     [ -n "$R_FORM" ] && { explicit_n=$(explicit_form_lines "$log" "$R_FORM") || true; }
@@ -433,7 +450,7 @@ run_arm() {
     say "  BUILD ${build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
     say "  PASS_CACHE_ENV ${GGML_GAUDI_PASS_CACHE:-<unset>} PROFILE_BUILD=$([ "$PROF" -eq 1 ] && echo profiling || echo release)"
-    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis rounding=$rnd"
+    say "  SCAN mock=$mock fault=$fault explicit=$explicit_n eng_tag=$eng_tag eng_default=$eng_def cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref missed=$mis rounding=$rnd qdepth=$qdep eng_queue=$eng_q"
 
     local reset_hits='' reset_n=0
     reset_hits=$(grep -a -i -E -- "$RESET_RE" "$log" 2>/dev/null || true)
@@ -511,8 +528,14 @@ run_arm() {
             say "  SEP $(grep -a -F 'tests passed' "$log" | tail -1 | sed 's/^ *//')"
             ;;
         suite)
-            [ "$explicit_n" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=$explicit_n (want exactly 1)"; bad=1; }
-            [ "$eng_def" -eq 0 ] || { say "  !! suite carries the scal-pass-default line ($eng_def)"; bad=1; }
+            if [ -n "$R_FORM" ]; then
+                [ "$explicit_n" -eq 1 ] || { say "  !! explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line naming '$R_FORM' count=$explicit_n (want exactly 1)"; bad=1; }
+                [ "$eng_def" -eq 0 ] || { say "  !! suite carries the scal-pass-default line ($eng_def)"; bad=1; }
+            else
+                # h1331 suiteq: the pass with its default form + the queue knob.
+                [ "$eng_def" -ge 1 ] || { say "  !! suiteq missing 'launch form vendor (scal pass default' line"; bad=1; }
+                [ "$eng_tag" -eq 0 ] || { say "  !! suiteq carries an explicit form line ($eng_tag)"; bad=1; }
+            fi
             grep -aq -F "$SUITE_WANT" "$log" || { say "  !! missing '$SUITE_WANT'"; bad=1; }
             has_backend_ok "$log" || { say "  !! missing a 'Backend GAUDI: ... OK' line"; bad=1; }
             say "  SUITE $(grep -a -F 'tests passed' "$log" | tail -1 | sed 's/^ *//')"
@@ -583,6 +606,16 @@ run_arm() {
         [ "$rnd" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_ROUNDING=merge on an arm that does not set it ($rnd)"; bad=1; }
     fi
 
+    # h1331: the depth-2 queue knob must arrive (census) and engage (the one
+    # launcher line) on Q_TEXT / PQ / suiteq, and on no other arm.
+    if [ "$R_QUEUE" -eq 1 ]; then
+        [ "$qdep" -ge 1 ] || { say "  !! [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_QUEUE=2 (the queue knob did not arrive)"; bad=1; }
+        [ "$eng_q" -ge 1 ] || { say "  !! missing the 'launch queue depth 2' engagement line"; bad=1; }
+    else
+        [ "$qdep" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_QUEUE=2 on an arm that does not set it ($qdep)"; bad=1; }
+        [ "$eng_q" -eq 0 ] || { say "  !! 'launch queue depth 2' engagement line on an arm that does not set the knob ($eng_q)"; bad=1; }
+    fi
+
     if [ "$bad" -ne 0 ]; then
         say "ARM $akey rev=$REV rc=$rc att=$att fault=$fault RESULT=fault"
         say "[$PFX $DISP] STOPPED"
@@ -597,7 +630,7 @@ CMD="${1:-}"
 ARM="${2:-}"
 FORM="${3:-}"
 case "$CMD" in
-    device|sep|suite|text1b|text27b|bench1b|bench27b) ;;
+    device|sep|suite|suiteq|text1b|text27b|bench1b|bench27b) ;;
     ''|help|-h|--help) usage; exit 2 ;;
     *) echo "$PFX: unknown subcommand '$CMD'" >&2; usage; exit 2 ;;
 esac
@@ -613,32 +646,38 @@ case "$CMD" in
         validate_form "$ARM"
         FORM="$ARM"
         ;;
+    suiteq)
+        [ -z "$ARM" ] || die "suiteq takes no form (it runs the pass with the queue knob)"
+        [ -z "$FORM" ] || die "suiteq takes no form"
+        ;;
     text1b|text27b)
-        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, PF or M_TEXT" >&2; usage; exit 2; }
+        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, PF, M_TEXT or Q_TEXT" >&2; usage; exit 2; }
         case "$ARM" in
-            S|PF|M_TEXT) ;;
-            *) die "$CMD: arm must be S, PF or M_TEXT (got '$ARM')" ;;
+            S|PF|M_TEXT|Q_TEXT) ;;
+            *) die "$CMD: arm must be S, PF, M_TEXT or Q_TEXT (got '$ARM')" ;;
         esac
         if [ "$ARM" = PF ]; then
             [ -n "$FORM" ] || die "$CMD PF needs a form (PF = pass + form; e.g. '$CMD PF vendor_wait')"
             validate_form "$FORM"
         elif [ "$ARM" = M_TEXT ]; then
             [ -z "$FORM" ] || die "$CMD M_TEXT takes no form (it runs the pass's default form with the merge rounding)"
+        elif [ "$ARM" = Q_TEXT ]; then
+            [ -z "$FORM" ] || die "$CMD Q_TEXT takes no form (it runs the pass's default form with the queue knob)"
         else
             [ -z "$FORM" ] || die "$CMD S takes no form"
         fi
         ;;
     bench1b|bench27b)
-        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, P, PM, PF or P24" >&2; usage; exit 2; }
+        [ -n "$ARM" ] || { echo "$PFX: $CMD needs S, P, PM, PF, P24 or PQ" >&2; usage; exit 2; }
         case "$ARM" in
-            S|P|PM|P24)
+            S|P|PM|P24|PQ)
                 [ -z "$FORM" ] || die "$CMD $ARM takes no form"
                 ;;
             PF)
                 [ -n "$FORM" ] || die "$CMD PF needs a form (PF = pass + form; e.g. '$CMD PF vendor_wait')"
                 validate_form "$FORM"
                 ;;
-            *) die "$CMD: arm must be S, P, PM, PF or P24 (got '$ARM')" ;;
+            *) die "$CMD: arm must be S, P, PM, PF, P24 or PQ (got '$ARM')" ;;
         esac
         ;;
 esac
@@ -669,25 +708,34 @@ init_tree
 lut_gate "$TREE_ABS" || { say "!! LUT gate failed -- no model load"; exit 1; }
 
 # Recipe -> the run_arm globals.
-R_KIND=''; R_MODEL=''; R_ROUTE=''; R_FORM=''; R_DECODE24=0; R_MERGE=0
+R_KIND=''; R_MODEL=''; R_ROUTE=''; R_FORM=''; R_DECODE24=0; R_MERGE=0; R_QUEUE=0
 case "$CMD" in
     device)   R_KIND=device; R_MODEL="$M1";  R_ROUTE=PASS ;;
     sep)      R_KIND=sep;                   R_ROUTE=PASS; R_FORM="$FORM" ;;
     suite)    R_KIND=suite;                 R_ROUTE=PASS; R_FORM="$FORM" ;;
+    suiteq)   R_KIND=suite;                 R_ROUTE=PASS; R_FORM=''; R_QUEUE=1 ;;
     text1b)   R_KIND=text;  R_MODEL="$M1"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = M_TEXT ] && R_MERGE=1 || true ;;
+              R_FORM="$FORM"
+              [ "$ARM" = M_TEXT ] && R_MERGE=1 || true
+              [ "$ARM" = Q_TEXT ] && R_QUEUE=1 || true ;;
     text27b)  R_KIND=text;  R_MODEL="$M27"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = M_TEXT ] && R_MERGE=1 || true ;;
+              R_FORM="$FORM"
+              [ "$ARM" = M_TEXT ] && R_MERGE=1 || true
+              [ "$ARM" = Q_TEXT ] && R_QUEUE=1 || true ;;
     bench1b)  R_KIND=bench; R_MODEL="$M1"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true
-              [ "$ARM" = PM ] && R_MERGE=1 || true ;;
+              R_FORM="$FORM"
+              [ "$ARM" = P24 ] && R_DECODE24=1 || true
+              [ "$ARM" = PM ] && R_MERGE=1 || true
+              [ "$ARM" = PQ ] && R_QUEUE=1 || true ;;
     bench27b) R_KIND=bench; R_MODEL="$M27"
               [ "$ARM" = S ] && R_ROUTE=SHIPPED || R_ROUTE=PASS
-              R_FORM="$FORM"; [ "$ARM" = P24 ] && R_DECODE24=1 || true
-              [ "$ARM" = PM ] && R_MERGE=1 || true ;;
+              R_FORM="$FORM"
+              [ "$ARM" = P24 ] && R_DECODE24=1 || true
+              [ "$ARM" = PM ] && R_MERGE=1 || true
+              [ "$ARM" = PQ ] && R_QUEUE=1 || true ;;
 esac
 case "$R_KIND" in
     device)    DISP="device" ;;

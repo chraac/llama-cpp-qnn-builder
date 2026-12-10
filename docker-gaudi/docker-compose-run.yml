@@ -488,6 +488,15 @@ services:
       # Forwarded in both run services; a runtime-read knob (read once per
       # process), not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUNDING: ${GGML_GAUDI_SCAL_PASS_ROUNDING:-}
+      # h1331/R2: GGML_GAUDI_SCAL_PASS_QUEUE — the scal pass's launch-queue depth.
+      # Unset, empty or exactly "1" = today's behaviour (retire the previous pass
+      # BEFORE submitting the next one). Exactly "2" = submit pass N, record it,
+      # and only THEN retire pass N-1, with at most two passes in flight; depth 2
+      # also forces the per-launch barrier bracket on every program. Any other
+      # value is a named warning and 1. Read once per process; forwarded in both
+      # run services, and a build gate fails any knob the sources read and compose
+      # does not forward.
+      GGML_GAUDI_SCAL_PASS_QUEUE: ${GGML_GAUDI_SCAL_PASS_QUEUE:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
       # exactly "0" = off (today's path: build, clear, stage with its completion
@@ -783,6 +792,15 @@ services:
       # Forwarded in both run services; a runtime-read knob (read once per
       # process), not in the card-only registry.
       GGML_GAUDI_SCAL_PASS_ROUNDING: ${GGML_GAUDI_SCAL_PASS_ROUNDING:-}
+      # h1331/R2: GGML_GAUDI_SCAL_PASS_QUEUE — the scal pass's launch-queue depth.
+      # Unset, empty or exactly "1" = today's behaviour (retire the previous pass
+      # BEFORE submitting the next one). Exactly "2" = submit pass N, record it,
+      # and only THEN retire pass N-1, with at most two passes in flight; depth 2
+      # also forces the per-launch barrier bracket on every program. Any other
+      # value is a named warning and 1. Read once per process; forwarded in both
+      # run services, and a build gate fails any knob the sources read and compose
+      # does not forward.
+      GGML_GAUDI_SCAL_PASS_QUEUE: ${GGML_GAUDI_SCAL_PASS_QUEUE:-}
       # h1322 lever E2 (h1324: ON BY DEFAULT): cache the scal pass's list layer.
       # Unset or empty = ON with the 32 MiB default budget (sized for the 27B);
       # exactly "0" = off (today's path: build, clear, stage with its completion

@@ -30,6 +30,11 @@
 #                              list; otherwise exactly the K_P27 recipe)
 #                 K_P27T  27B  PASSON + GGML_GAUDI_SCAL_PASS_TIMING=1 (h1327: the pass's own
 #                              build / stage / submit / wait_prev split, one summary line at exit)
+#                 K_P27Q  27B  PASSON + GGML_GAUDI_SCAL_PASS_QUEUE=2 (h1331: submit pass N
+#                              before retiring N-1, at most two in flight, per-launch
+#                              barrier bracket forced on every program)
+#                 K_P27QT 27B  K_P27Q + GGML_GAUDI_SCAL_PASS_TIMING=1 (the queue arm's
+#                              own wait_prev bucket: the deferred retirement)
 #                 K_S1    1B   SHIPPED
 #                 K_P1    1B   PASSON
 #
@@ -113,7 +118,7 @@ M1="${H1327_M1:-$TREE/models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_0.gguf}"
 M27="${H1327_M27:-$TREE/models/Qwen3.8-27B-q4.gguf}"
 PROFILE_ARGS='-p 0 -n 32 -r 1 -ngl 99 -lm dio -v'
 HARD_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|completion STALLED|no usable device|device reset|exceeds LUT cache|repack: reading the weight back failed|upload failed|submit_at: ioctl failed|staging_upload submit rejected|Device or resource busy|hlthunk_device_memory_alloc failed|needs a TPC LUT payload|Segmentation fault|Aborted \(core'
-ALL_ARMS='K_S27 K_P27 K_P27M K_P27T K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
+ALL_ARMS='K_S27 K_P27 K_P27M K_P27T K_P27Q K_P27QT K_S1 K_P1 G2_S G2_P G4_S G4_P G8_S G8_P'
 
 TREE_ABS=''
 OUT=''
@@ -217,6 +222,13 @@ build_recipe() {
         # h1327: K_P27 plus the pass's own host timing (one [scal-pass-timing] line at exit).
         perop:K_P27T) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
                    R_EXTRA=(GGML_GAUDI_SCAL_PASS_TIMING=1) ;;
+        # h1331: K_P27 plus the depth-2 launch queue (submit N before retiring
+        # N-1; the per-launch bracket is forced by the source).
+        perop:K_P27Q) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
+                   R_EXTRA=(GGML_GAUDI_SCAL_PASS_QUEUE=2) ;;
+        # h1331: K_P27Q plus the pass's own host timing.
+        perop:K_P27QT) R_KIND=profile; R_MODEL="$M27"; R_ROUTE=PASSON; R_IS1=0; R_SET=cap1
+                   R_EXTRA=(GGML_GAUDI_SCAL_PASS_QUEUE=2 GGML_GAUDI_SCAL_PASS_TIMING=1) ;;
         perop:K_S1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=SHIPPED; R_IS1=1; R_SET=cap1 ;;
         perop:K_P1)  R_KIND=profile; R_MODEL="$M1";  R_ROUTE=PASSON;  R_IS1=1; R_SET=cap1 ;;
         # the gate/up GEMV's partition count (its default is the 24 hint, clamped to 17 items):
@@ -277,7 +289,7 @@ run_arm() {
     local rc=$?
     [ -f "$log" ] || : > "$log"
 
-    local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build rnd
+    local att mock fault eng_def eng_exp cache_on cache_final pl ref scal_ref mis bench_build rnd qdep eng_q
     att=ok;  grep -aq 'hlthunk launcher: card' "$log" || att=NO_ATTEST
     mock=$(count_of "$log" 'MOCK launcher')
     fault=$(countE_of "$log" "$HARD_RE")
@@ -289,6 +301,10 @@ run_arm() {
     # h1331: the merge rounding must arrive in the [gaudi-knobs] census on K_P27M
     # and never on any other arm (the compose forwards it empty when unset).
     rnd=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_ROUNDING=merge')
+    # h1331: the depth-2 launch queue must arrive on the K_P27Q arms only, in the
+    # [gaudi-knobs] census and as the launcher's one engagement line.
+    qdep=$(count_of "$log" 'GGML_GAUDI_SCAL_PASS_QUEUE=2')
+    eng_q=$(count_of "$log" 'launch queue depth 2')
     # h1327: the pass's own host timing summary (only the K_P27T arm sets the knob).
     local tml
     tml=$(count_of "$log" '[scal-pass-timing]')
@@ -301,8 +317,8 @@ run_arm() {
     say "  RUN rc=$rc log=$(basename "$log")"
     say "  BUILD ${bench_build:-NONE}"
     say "  ATTEST $(last_line "$log" 'hlthunk launcher: card')"
-    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml rounding=$rnd"
-    if [ "$a" = K_P27T ]; then
+    say "  SCAN mock=$mock fault=$fault eng_default=$eng_def eng_explicit=$eng_exp cache_on=$cache_on cache_final=$cache_final passlines=$pl refused=$ref scal_refused=$scal_ref missed=$mis timing_lines=$tml rounding=$rnd qdepth=$qdep eng_queue=$eng_q"
+    if [ "$a" = K_P27T ] || [ "$a" = K_P27QT ]; then
         say "  TIMING $(last_line "$log" '[scal-pass-timing]')"
     fi
 
@@ -359,12 +375,25 @@ run_arm() {
     # No arm sets a launch form: the explicit (GGML_GAUDI_TPC_LAUNCH_FORM) line
     # must never appear.
     [ "$eng_exp" -eq 0 ] || { say "  !! unexpected explicit launch-form line ($eng_exp); no arm sets a launch form"; bad=1; }
-    # The timing summary must be present on K_P27T and absent everywhere else.
-    if [ "$a" = K_P27T ]; then
-        [ "$tml" -ge 1 ] || { say "  !! K_P27T has no [scal-pass-timing] line (the knob did not arrive)"; bad=1; }
+    # The timing summary must be present on the two timing arms and absent
+    # everywhere else.
+    if [ "$a" = K_P27T ] || [ "$a" = K_P27QT ]; then
+        [ "$tml" -ge 1 ] || { say "  !! $a has no [scal-pass-timing] line (the knob did not arrive)"; bad=1; }
     else
         [ "$tml" -eq 0 ] || { say "  !! [scal-pass-timing] line on an arm that does not set the knob ($tml)"; bad=1; }
     fi
+    # h1331: the depth-2 queue must reach the process (census) and engage (the
+    # launcher's one line) on the K_P27Q arms, and on no other arm.
+    case "$a" in
+        K_P27Q|K_P27QT)
+            [ "$qdep" -ge 1 ] || { say "  !! $a: [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_QUEUE=2 (the knob did not arrive)"; bad=1; }
+            [ "$eng_q" -ge 1 ] || { say "  !! $a: missing the 'launch queue depth 2' engagement line"; bad=1; }
+            ;;
+        *)
+            [ "$qdep" -eq 0 ] || { say "  !! [gaudi-knobs] carries GGML_GAUDI_SCAL_PASS_QUEUE=2 on an arm that does not set it ($qdep)"; bad=1; }
+            [ "$eng_q" -eq 0 ] || { say "  !! 'launch queue depth 2' engagement line on an arm that does not set the knob ($eng_q)"; bad=1; }
+            ;;
+    esac
     # h1331: the merge rounding must reach the process on K_P27M only.
     if [ "$a" = K_P27M ]; then
         [ "$rnd" -ge 1 ] || { say "  !! K_P27M: [gaudi-knobs] census does not carry GGML_GAUDI_SCAL_PASS_ROUNDING=merge (the knob did not arrive)"; bad=1; }
