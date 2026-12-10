@@ -39,7 +39,10 @@ XPORT=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
 # nibble 5: every card-proven MME carrier emits it; unset is 4 (gaudi-scal-stream.cpp:824-833).
 E_CLAIM=( "${XPORT[@]}" GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg )
 E_CLAIM_CG=( "${E_CLAIM[@]}" GGML_GAUDI_MME_CG=1 )
-E_CLAIM_BF16=( "${E_CLAIM[@]}" GGML_GAUDI_MME_DT=bf16 )
+# h1334 A3: the f16 GEMM gate also requires GGML_GAUDI_WEIGHT_ON_DEVICE (strict_on: set, non-empty and not
+# exactly "0"; off by default). The first A3 run did not set it, so no multi-token case was admitted.
+E_CLAIM_GEMM=( "${E_CLAIM[@]}" GGML_GAUDI_WEIGHT_ON_DEVICE=1 )
+E_CLAIM_BF16=( "${E_CLAIM_GEMM[@]}" GGML_GAUDI_MME_DT=bf16 )
 E_CTRL=( "${XPORT[@]}" )
 E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
 
@@ -52,7 +55,7 @@ case "$ARM" in
     a0)     ENVNAME=E_CLAIM;      BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
     a0cg)   ENVNAME=E_CLAIM_CG;   BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
     a3c)    ENVNAME=E_CTRL;       BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
-    a3)     ENVNAME=E_CLAIM;      BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    a3)     ENVNAME=E_CLAIM_GEMM;  BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
     *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite>" >&2; exit 2 ;;
