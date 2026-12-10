@@ -260,11 +260,13 @@ init_tree() {
     # Unset every inherited GGML_GAUDI_* EXCEPT PASS_CACHE (the product default)
     # and FAULT_TRACE (h1331: a diagnostic the caller turns on from outside, so
     # an arm can be run with the backend's fault reporter armed; default off, it
-    # changes no arm's recipe).
+    # changes no arm's recipe) and SCAL_PASS_TIMING (h1331: the pass's own host
+    # cost line, `[scal-pass-timing]`; the same kind of caller-side diagnostic,
+    # so any arm can be run with it without a new arm name).
     UNSET_ARGS=()
     for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
         case "$_k" in
-            GGML_GAUDI_PASS_CACHE|GGML_GAUDI_FAULT_TRACE) continue ;;
+            GGML_GAUDI_PASS_CACHE|GGML_GAUDI_FAULT_TRACE|GGML_GAUDI_SCAL_PASS_TIMING) continue ;;
         esac
         UNSET_ARGS+=(-u "$_k")
     done
