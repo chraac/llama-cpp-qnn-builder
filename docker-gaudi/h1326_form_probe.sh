@@ -91,11 +91,13 @@
 #   vendor_wait   prefetch before the WAIT/SIGNAL programs only (Item 0a)
 #   vendor_op     prefetch before the OP programs only          (Item 0b)
 #   vendor_init   the hoist, once per engine per pass (Item 1; built at dev
-#                 10cd65ab77's successor). A program without the prefix is never
-#                 first on its engine: the per-engine set is cleared at the first
-#                 op of a pass, the scal list cache is bypassed and the opt-in
-#                 build-skip cache is off while the form is active. Reset risk as
-#                 for the other forms.
+#                 c87d50e50c, list cache keyed by layout at 3fabdea047). A program
+#                 without the prefix is never first on its engine: the per-engine
+#                 set is cleared at the first op of a pass, the scal list cache
+#                 stays active with the per-chunk prefix layout in its key (a
+#                 replayed prepared pass restores the stored layout), and the
+#                 opt-in build-skip cache is off while the form is active. Reset
+#                 risk as for the other forms.
 #
 # Routes. SHIPPED = none of the four scal knobs. PASS = GGML_GAUDI_SCAL_OPERANDS=1
 # GGML_GAUDI_SCAL_PASS=1 GGML_GAUDI_SCAL_COPY=1 GGML_GAUDI_SCAL_PASS_ROUTE=vendor.
@@ -217,7 +219,7 @@ DISP=''
 usage() {
     sed -n '2,/^set -u/p' "$0" | sed -n 's/^# \{0,1\}//p'
     echo
-    echo "forms:  $FORM_LIST   (vendor_init: built; it bypasses the scal list cache while active)"
+    echo "forms:  $FORM_LIST   (vendor_init: built; its list-cache key carries the prefix layout)"
     echo "usage:"
     echo "  $0 device"
     echo "  $0 sep <form> | suite <form> | suiteq"
@@ -671,6 +673,9 @@ run_arm() {
                     [ "$eng_def" -ge 1 ] || { say "  !! missing 'launch form vendor (scal pass default' line"; bad=1; }
                     [ "$eng_tag" -eq 0 ] || { say "  !! P/PM/P24 carries an explicit form line ($eng_tag)"; bad=1; }
                 fi
+                # h1326 Item 1: vendor_init keeps the scal list cache ACTIVE (the
+                # key carries the per-chunk prefix layout), so its census is
+                # expected here as for every other form.
                 [ "$cache_final" -ge 1 ] || { say "  !! missing '[gaudi-scal-cache] scal list cache FINAL:' census"; bad=1; }
             else
                 [ "$eng_tag" -eq 0 ] || { say "  !! S carries an explicit form line ($eng_tag)"; bad=1; }
