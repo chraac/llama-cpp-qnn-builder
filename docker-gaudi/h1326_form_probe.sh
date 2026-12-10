@@ -299,12 +299,16 @@ init_tree() {
     # SCAL_PASS_BARRIERS (h1331: the per-launch ALLOC_BARRIER_V2 +
     # DISPATCH_BARRIER pair that the depth-2 queue forces on every program; the
     # source accepts none/dispatch/launch, so passing it from outside prices the
-    # bracket at depth 1 without a new arm name). All three are default off.
+    # bracket at depth 1 without a new arm name) and MAILBOX_HOST (h1331: with it
+    # "0" a pass loses its closer wait and signal chunks and retires through the
+    # copy-read word wait instead, on BOTH routes -- the per-pass protocol
+    # ablation, priced here where a pass is hundreds of microseconds long). All
+    # four are default off / default on; no arm's recipe changes.
     UNSET_ARGS=()
     for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
         case "$_k" in
             GGML_GAUDI_PASS_CACHE|GGML_GAUDI_FAULT_TRACE|GGML_GAUDI_SCAL_PASS_TIMING) continue ;;
-            GGML_GAUDI_SCAL_PASS_BARRIERS) continue ;;
+            GGML_GAUDI_SCAL_PASS_BARRIERS|GGML_GAUDI_MAILBOX_HOST) continue ;;
         esac
         UNSET_ARGS+=(-u "$_k")
     done
