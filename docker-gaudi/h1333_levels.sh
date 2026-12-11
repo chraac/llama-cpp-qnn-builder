@@ -87,6 +87,9 @@ perf_pass|perf_legacy)
     ;;
 obw)  # obw <flagless|optout> <N> <chain> [timed|proof] [form] [merge]   ($1 is the arm word `obw`)
     O_ROUTE="${2:-}" O_N="${3:-}" O_CHAIN="${4:-}" O_MODE="${5:-timed}" O_FORM="${6:-}" O_MERGE="${7:-}"
+    # `merge` may be given in the form position (an empty argument does not
+    # survive the transport): "obw flagless 17408 13 timed merge".
+    if [ "$O_FORM" = merge ] && [ -z "$O_MERGE" ]; then O_MERGE=merge; O_FORM=""; fi
     if [ $# -lt 4 ] || { [ "$O_ROUTE" != flagless ] && [ "$O_ROUTE" != optout ]; } \
        || ! [[ "$O_N" =~ ^[0-9]+$ ]] || ! [[ "$O_CHAIN" =~ ^[0-9]+$ ]] \
        || { [ "$O_MODE" != timed ] && [ "$O_MODE" != proof ]; } \
