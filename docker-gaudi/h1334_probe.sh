@@ -105,6 +105,21 @@ E_SW_C1=( "${E_SW_FLAG[@]}" GGML_GAUDI_BATCH_CHUNKS=1 )
 # Round 4: the row stride. Round 3 found the cost per row jumping about fourfold between K=256 and K=1024 and
 # flat to K=4096; every K there is a power of two. These shapes sit just off them.
 E_SW_ST=( "${E_SW_FLAG[@]}" )
+# h1338 one-token f16 weight-size sweep: where the merged MME stops beating the TPC GEMV, judged on
+# the SAME binary (rev 4c54ad2947). m1sweep is the merged MME (E_CLAIM_MERGE_PERF) plus the pass/launch
+# timing knobs the merged logs have never carried. m1sweepc is the TPC control on that binary (XPORT +
+# device weights + one op per pass, NO MME knob) -- the claim knob (GGML_GAUDI_MME_MUL_MAT) is the only
+# variable against m1sweep. m1sweepc24 adds the TPC's faster 24-partition fan-out, so the gate beats the
+# TPC's BEST case. Do NOT add GGML_GAUDI_MME_STREAM_SUBMIT (it binds compute0 twice).
+E_M1SWEEP=( "${E_CLAIM_MERGE_PERF[@]}" GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1 )
+E_M1SWEEPC=( "${XPORT[@]}" GGML_GAUDI_WEIGHT_ON_DEVICE=1 GGML_GAUDI_BATCH_CHUNKS=1
+             GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1 )
+E_M1SWEEPC24=( "${E_M1SWEEPC[@]}" GGML_GAUDI_DECODE_PARTS=24 )
+# Every shape runs as a SEPARATE process (each process prints its own [scal-pass-timing] at exit; one
+# --test-file process would emit a single aggregate line and lose per-shape attribution). "m:k" pairs,
+# all type_a=f16,type_b=f32,n=1.
+M1_SHAPES="4096:4096 4096:6144 4096:8192 4096:12288 4096:14336 2048:14336 8192:14336"
+SHAPES=""
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -166,7 +181,11 @@ case "$ARM" in
     # Round 4: the row stride.
     swstridetest) ENVNAME=E_SW_ST;  BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
     swstride) ENVNAME=E_SW_ST;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
+    # h1338 one-token f16 weight-size sweep: one process per shape in M1_SHAPES (see the loop below).
+    m1sweep)    ENVNAME=E_M1SWEEP;    BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
+    m1sweepc)   ENVNAME=E_M1SWEEPC;   BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
+    m1sweepc24) ENVNAME=E_M1SWEEPC24; BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -175,11 +194,38 @@ declare -n ENVAR="$ENVNAME"   # the arm's environment array, by name
     echo "=== h1334 $ARM @ rev=$REV $(date -u +%FT%TZ) budget=${BUD}s ==="
     echo "env-array: $ENVNAME"
     echo "env: ${ENVAR[*]}"
-    echo "cmd: $BIN ${ARGS[*]}"
+    if [ -n "$SHAPES" ]; then
+        echo "shapes (one process each): $SHAPES"
+        echo "cmd: $BIN perf -b GAUDI0 --test-file <generated one-case .cases> (one process per shape)"
+    else
+        echo "cmd: $BIN ${ARGS[*]}"
+    fi
 } >"$log" 2>&1
 
-$linebuf env "${ENVAR[@]}" "$BIN" "${ARGS[@]}" </dev/null >>"$log" 2>&1 &
-pid=$!
+if [ -n "$SHAPES" ]; then
+    # h1338: one process per shape. A separate process gives each shape its own [scal-pass-timing] line
+    # at exit (attributable) and a fresh claim sync object (well under the 16,384-dispatch ceiling).
+    # The built-in perf case list has only (m=4096,k=4096) and (m=4096,k=14336), so every shape is
+    # written as a one-line --test-file case. timeout 100 bounds each shape so the 600 s arm budget
+    # cannot be exhausted by one wedged shape.
+    (
+        cdir="$OUT/h1338_cases"; mkdir -p "$cdir" || exit 1
+        for pair in $SHAPES; do
+            m=${pair%%:*}; k=${pair##*:}
+            cf="$cdir/m${m}_k${k}.cases"
+            # test-backend-ops --test-file line: op=28 (MUL_MAT), out type=0 (f32), out ne=[m,1,1,1],
+            # 0 op_params, 2 sources -- src0 f16[k,m,1,1] (weights A), src1 f32[k,1,1,1] (act B) -- name.
+            echo "28 0 ${m} 1 1 1 0 2 1 ${k} ${m} 1 1 0 0 0 0 0 ${k} 1 1 1 0 0 0 0 m${m}_k${k}" > "$cf"
+            echo "=== shape m=${m} n=1 k=${k} start=$(date -u +%FT%TZ) casefile=$cf ==="
+            timeout 100 env "${ENVAR[@]}" "$BIN" perf -b GAUDI0 --test-file "$cf" </dev/null
+            echo "=== shape m=${m} n=1 k=${k} exit=$? end=$(date -u +%FT%TZ) ==="
+        done
+    ) >>"$log" 2>&1 &
+    pid=$!
+else
+    $linebuf env "${ENVAR[@]}" "$BIN" "${ARGS[@]}" </dev/null >>"$log" 2>&1 &
+    pid=$!
+fi
 ( sleep "$BUD"; kill -9 "$pid" 2>/dev/null ) & wd=$!
 t0=$(date +%s)
 wait "$pid"; rc=$?
@@ -237,6 +283,16 @@ wall=$(( $(date +%s) - t0 ))
                 | sort | uniq -c | sort -rn | head -6 | sed 's/^/    /'
             echo "  launcher build: $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] build' || echo '(none)')"
             echo "  launcher wait:  $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] wait' || echo '(none)')"
+            ;;
+        m1sweep*)
+            # h1338: one [scal-pass-timing] per shape process -- print every one, plus every launcher
+            # build/wait line, so device wait and host build/submit are separable per shape.
+            echo "  scal-pass-timing (one per shape process):"
+            printf '%s\n' "$body" | grep -a '^\[scal-pass-timing\]' | sed 's/^/    /' || true
+            echo "  launcher build lines:"
+            printf '%s\n' "$body" | grep -a '^\[gaudi-timing\] build' | sed 's/^/    /' || true
+            echo "  launcher wait lines:"
+            printf '%s\n' "$body" | grep -a '^\[gaudi-timing\] wait' | sed 's/^/    /' || true
             ;;
     esac
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
