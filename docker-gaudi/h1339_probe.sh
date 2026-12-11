@@ -34,6 +34,7 @@ REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1339"; mkdir -p "$OUT" || exit 1
 M27="${M27:-models/Qwen3.8-27B-auto.gguf}"
 [ -f "$M27" ] || { echo "h1339: model missing: $M27" >&2; exit 1; }
+M27Q4="${M27Q4:-models/Qwen3.8-27B-q4.gguf}"
 
 ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
@@ -49,6 +50,10 @@ CLAIM=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
 
 ARM="${1:-}"
 BASE=0
+Q4=0
+TAG=h1339
+MODEL="$M27"
+LM=none
 case "$ARM" in
     roff)  N=128; VERB="";     EXTRA=() ;;
     ron)   N=128; VERB="";     EXTRA=( "${CLAIM[@]}" ) ;;
@@ -67,20 +72,33 @@ case "$ARM" in
     qbase) N=32;  VERB="-v";   BASE=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 ) ;;
     qoff)  N=32;  VERB="-v";   EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 ) ;;
     qon)   N=32;  VERB="-v";   EXTRA=( "${CLAIM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 ) ;;
-    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon>" >&2; exit 2 ;;
+    # The q4 27B (the product model) on the DEFAULT route: no MME knob (the claim takes f16/bf16
+    # weights only) and no device-weights knob, `-lm dio`. xprod is the product carrier, xop one op
+    # per pass with the caches on, xop0 its cache-off twin (the only arm whose launch trace names
+    # every pass). Logs and CSVs go to h1340/.
+    xprod) N=32;  VERB="-v";   Q4=1; EXTRA=() ;;
+    xop)   N=32;  VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 ) ;;
+    xop0)  N=32;  VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_PASS_CACHE=0 ) ;;
+    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xop|xop0>" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
 if [ "$BASE" = 1 ]; then
     ENVBASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
               GGML_GAUDI_WEIGHT_ON_DEVICE=1 GGML_GAUDI_DEVICE_MAX_ALLOC_MB=12288 )
 fi
+if [ "$Q4" = 1 ]; then
+    [ -f "$M27Q4" ] || { echo "h1339: model missing: $M27Q4" >&2; exit 1; }
+    TAG=h1340; MODEL="$M27Q4"; LM=dio
+    OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1340"; mkdir -p "$OUT" || exit 1
+    ENVBASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
+fi
 
 # The CSV paths are fixed per arm (no duplicates in one env array: getenv returns the first match).
 case "$ARM" in
-    pbase|poff|pon|qbase|qoff|qon)
-        INSTR=( GGML_GAUDI_PROFILE="$OUT/h1339_prof_${ARM}.csv"
+    pbase|poff|pon|qbase|qoff|qon|xprod|xop|xop0)
+        INSTR=( GGML_GAUDI_PROFILE="$OUT/${TAG}_prof_${ARM}.csv"
                 GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
-                GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/h1339_lpre_${ARM}.csv"
+                GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/${TAG}_lpre_${ARM}.csv"
                 GGML_GAUDI_OP_TRACE=1 GGML_GAUDI_SCAL_PASS_TIMING=1 ) ;;
     *)  INSTR=() ;;
 esac
@@ -96,12 +114,12 @@ peak_rss() {
     echo "$vhwm"
 }
 
-log="$OUT/h1339_${ARM}.${REV}.log"
-out="$OUT/h1339_${ARM}.${REV}.out"
+log="$OUT/${TAG}_${ARM}.${REV}.log"
+out="$OUT/${TAG}_${ARM}.${REV}.out"
 {
-    echo "=== h1339 $ARM @ rev=$REV $(date -u +%FT%TZ) model=$M27 ==="
+    echo "=== $TAG $ARM @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
     echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
-    echo "argv: ./llama-bench -m $M27 -p 0 -n $N -r 1 -ngl 99 -lm none $VERB"
+    echo "argv: ./llama-bench -m $MODEL -p 0 -n $N -r 1 -ngl 99 -lm $LM $VERB"
     echo "env: ${ENVBASE[*]} ${EXTRA[*]:-} ${INSTR[*]:-}"
     echo "--- BEGIN $ARM ---"
 } >"$log" 2>&1
@@ -110,7 +128,7 @@ out="$OUT/h1339_${ARM}.${REV}.out"
 # process. The caller bounds the arm instead.
 # shellcheck disable=SC2086
 env "${ENVBASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} ${INSTR[@]+"${INSTR[@]}"} \
-    ./llama-bench -m "$M27" -p 0 -n "$N" -r 1 -ngl 99 -lm none $VERB >"$out" 2>>"$log" &
+    ./llama-bench -m "$MODEL" -p 0 -n "$N" -r 1 -ngl 99 -lm "$LM" $VERB >"$out" 2>>"$log" &
 pid=$!
 rss=$(peak_rss "$pid")
 wait "$pid"; rc=$?
@@ -134,9 +152,9 @@ wait "$pid"; rc=$?
     echo "  --- census (needs -v and GGML_GAUDI_LAUNCH_TIMING) ---"
     grep -E 'chunks: .* total|L10 census|L10 pass cache FINAL|scal list cache FINAL' "$log" | tail -n 6 | sed 's/^/     /' || true
     echo "  --- profile CSV rows by kind ---"
-    if [ -f "$OUT/h1339_prof_${ARM}.csv" ]; then
-        awk -F, 'NR>1{c[$1]++} END{for(k in c) printf "     %-8s %d\n", k, c[k]}' "$OUT/h1339_prof_${ARM}.csv"
-        tail -n 2 "$OUT/h1339_lpre_${ARM}.csv" 2>/dev/null | sed 's/^/     lpre: /' || true
+    if [ -f "$OUT/${TAG}_prof_${ARM}.csv" ]; then
+        awk -F, 'NR>1{c[$1]++} END{for(k in c) printf "     %-8s %d\n", k, c[k]}' "$OUT/${TAG}_prof_${ARM}.csv"
+        tail -n 2 "$OUT/${TAG}_lpre_${ARM}.csv" 2>/dev/null | sed 's/^/     lpre: /' || true
     fi
     echo "  --- failure sites ---"
     grep -m5 'host map failed\|failed to run\|error loading model\|failed to load model\|unable to allocate\|Compute error\|failed to compute\|op not supported\|stall' "$log" | sed 's/^/  !! /' || true
