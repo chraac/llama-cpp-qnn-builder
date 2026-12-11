@@ -58,7 +58,11 @@ case "$ARM" in
     a3)     ENVNAME=E_CLAIM_GEMM;  BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite>" >&2; exit 2 ;;
+    perff16c)  ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
+    perff16)   ENVNAME=E_CLAIM_GEMM;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
+    perfbf16c) ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=bf16') ;;
+    perfbf16)  ENVNAME=E_CLAIM_BF16;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=bf16') ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -97,6 +101,12 @@ wall=$(( $(date +%s) - t0 ))
          "not_supported=$(printf '%s\n' "$body" | grep -ac 'not supported')"
     grep -aE 'Backend [A-Z0-9]+: (OK|FAIL)|tests passed|backends passed' "$log" | sort -u | sed 's/^/    verdict: /'
     printf '%s\n' "$body" | grep -aE 'sentinel mismatch|compare failed' | head -6 | cut -c1-200 | sed 's/^/    /'
+    # perf mode: one line per case, "<n> runs - <us> us/run - <flops>"; a case the backend does not
+    # claim prints "not supported" and is not timed.
+    if printf '%s\n' "$body" | grep -aqE 'runs - .* us/run'; then
+        echo "  perf lines:"
+        printf '%s\n' "$body" | grep -aE 'runs - .* us/run' | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-220 | sed 's/^/    /'
+    fi
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
     grep -aE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log" | head -10 | cut -c1-200 | sed 's/^/    FAIL /'
     echo "  mid-run fault lines: $(head -n -40 "$log" 2>/dev/null | grep -aEc "$FAULT_RE" || true)"
