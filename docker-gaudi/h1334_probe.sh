@@ -120,6 +120,12 @@ E_M1SWEEPC24=( "${E_M1SWEEPC[@]}" GGML_GAUDI_DECODE_PARTS=24 )
 # all type_a=f16,type_b=f32,n=1.
 M1_SHAPES="4096:4096 4096:6144 4096:8192 4096:12288 4096:14336 2048:14336 8192:14336"
 SHAPES=""
+# h1338: the two per-submit trace lines (scal-stream "vendor compute0 submitted", scal-tpc-pass "submitted
+# N launches") are behind GGML_GAUDI_SCAL_PASS_TRACE. tr0 is the default route with the knob UNSET: neither
+# line may appear. tr1 sets the knob: both come back, with the launcher's own per-pass line. The knob is
+# the only variable.
+E_TR0=( "${E_FLAGLESS[@]}" )
+E_TR1=( "${E_FLAGLESS[@]}" GGML_GAUDI_SCAL_PASS_TRACE=1 )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -185,7 +191,10 @@ case "$ARM" in
     m1sweep)    ENVNAME=E_M1SWEEP;    BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
     m1sweepc)   ENVNAME=E_M1SWEEPC;   BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
     m1sweepc24) ENVNAME=E_M1SWEEPC24; BUD=600; SHAPES="$M1_SHAPES"; ARGS=() ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24>" >&2; exit 2 ;;
+    # h1338: every MUL_MAT perf case on the default route, trace off (tr0) and trace on (tr1).
+    tr0) ENVNAME=E_TR0; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
+    tr1) ENVNAME=E_TR1; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -278,9 +287,11 @@ wall=$(( $(date +%s) - t0 ))
         sw*)
             echo "  scal-pass-timing: $(printf '%s\n' "$body" | grep -am1 '^\[scal-pass-timing\]' || echo '(none)')"
             echo "  pass composition (count x launches/programs/B/lists/staged):"
-            printf '%s\n' "$body" | grep -a 'scal-tpc-pass: submitted' \
+            _comp=$(printf '%s\n' "$body" | grep -a 'scal-tpc-pass: submitted' \
                 | sed -E 's/.*submitted ([0-9]+) launches in ([0-9]+) program\(s\), ([0-9]+) B total, lists ([0-9]+) B.*staged=([0-9]+) B.*/\1 launches \2 programs \3 B lists \4 B staged \5 B/' \
-                | sort | uniq -c | sort -rn | head -6 | sed 's/^/    /'
+                | sort | uniq -c | sort -rn | head -6)
+            if [ -n "$_comp" ]; then printf '%s\n' "$_comp" | sed 's/^/    /'
+            else echo "    (none: the submit line is behind GGML_GAUDI_SCAL_PASS_TRACE since h1338)"; fi
             echo "  launcher build: $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] build' || echo '(none)')"
             echo "  launcher wait:  $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] wait' || echo '(none)')"
             ;;
@@ -293,6 +304,13 @@ wall=$(( $(date +%s) - t0 ))
             printf '%s\n' "$body" | grep -a '^\[gaudi-timing\] build' | sed 's/^/    /' || true
             echo "  launcher wait lines:"
             printf '%s\n' "$body" | grep -a '^\[gaudi-timing\] wait' | sed 's/^/    /' || true
+            ;;
+        tr*)
+            # h1338: the gate on the two per-submit trace lines. tr0 must show 0 and 0; tr1 must show both.
+            echo "  vendor-submitted lines: $(grep -ac 'scal-stream: vendor compute0 submitted' "$log")"
+            echo "  pass-submitted lines:   $(grep -ac 'scal-tpc-pass: submitted' "$log")"
+            echo "  launcher pass lines:    $(grep -ac '\[gaudi-scal-pass\] pass=' "$log")"
+            echo "  log bytes: $(stat -c %s "$log" 2>/dev/null || echo 0)"
             ;;
     esac
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
