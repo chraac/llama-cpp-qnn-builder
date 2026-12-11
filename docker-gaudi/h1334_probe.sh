@@ -57,6 +57,18 @@ E_BD_MME=( "${XPORT[@]}" GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=s
            GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1
            GGML_GAUDI_PROFILE=/mnt/run_logs/gaudi/h1334_bd_mme.csv
            GGML_GAUDI_LPRE_SPLIT=/mnt/run_logs/gaudi/h1334_bd_mme_lpre.csv )
+# h1334 device-wait sweeps (Item A8): the claim OFF and no profile CSV, so each arm is a rate plus the
+# scal pass's own buckets. One variable per arm: the GEMV's partition count (GGML_GAUDI_DECODE_PARTS
+# overrides the graph-size rule), the pass's chunk cap, or the K of the shape (the .cases file).
+E_SW_BASE=( "${XPORT[@]}" GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1 )
+E_SW_K8=(   "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=8 )
+E_SW_K24=(  "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=24 )
+E_SW_P4=(   "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=4 )
+E_SW_P16=(  "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=16 )
+E_SW_P24=(  "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=24 )
+E_SW_C32=(  "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=32 )
+E_SW_C64=(  "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=64 )
+E_SW_C128=( "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=128 )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -78,7 +90,18 @@ case "$ARM" in
     # the 16,384-dispatch sync-object ceiling (852 ops x 4 graphs + 1 warm-up).
     bdtpc)  ENVNAME=E_BD_TPC; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     bdmme)  ENVNAME=E_BD_MME; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme>" >&2; exit 2 ;;
+    # Device-wait sweeps, claim off. swktest is the .cases file's correctness gate (perf never compares
+    # values); the other K arms time its five shapes at two partition counts.
+    swktest) ENVNAME=E_SW_BASE; BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swk8)   ENVNAME=E_SW_K8;   BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swk24)  ENVNAME=E_SW_K24;  BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swp4)   ENVNAME=E_SW_P4;   BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swp16)  ENVNAME=E_SW_P16;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swp24)  ENVNAME=E_SW_P24;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swc32)  ENVNAME=E_SW_C32;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swc64)  ENVNAME=E_SW_C64;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swc128) ENVNAME=E_SW_C128; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -133,6 +156,15 @@ wall=$(( $(date +%s) - t0 ))
                 | awk '{s+=$1; n++; if ($1>m) m=$1} END {if (n) printf "    seam RETIRED wall (MME dispatch to SOB): n=%d mean=%.1f us max=%d us\n", n, s/n, m; else print "    seam RETIRED wall: (none)"}'
             _csv="/mnt/run_logs/gaudi/h1334_bd_${ARM#bd}.csv"
             echo "  csv: $(wc -l < "$_csv" 2>/dev/null || echo 0) rows, $(stat -c %s "$_csv" 2>/dev/null || echo 0) B -> $_csv"
+            ;;
+        sw*)
+            echo "  scal-pass-timing: $(printf '%s\n' "$body" | grep -am1 '^\[scal-pass-timing\]' || echo '(none)')"
+            echo "  pass composition (count x launches/programs/B/lists/staged):"
+            printf '%s\n' "$body" | grep -a 'scal-tpc-pass: submitted' \
+                | sed -E 's/.*submitted ([0-9]+) launches in ([0-9]+) program\(s\), ([0-9]+) B total, lists ([0-9]+) B.*staged=([0-9]+) B.*/\1 launches \2 programs \3 B lists \4 B staged \5 B/' \
+                | sort | uniq -c | sort -rn | head -6 | sed 's/^/    /'
+            echo "  launcher build: $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] build' || echo '(none)')"
+            echo "  launcher wait:  $(printf '%s\n' "$body" | grep -am1 '^\[gaudi-timing\] wait' || echo '(none)')"
             ;;
     esac
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
