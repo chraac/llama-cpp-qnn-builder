@@ -69,6 +69,13 @@ E_SW_P24=(  "${E_SW_BASE[@]}" GGML_GAUDI_DECODE_PARTS=24 )
 E_SW_C32=(  "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=32 )
 E_SW_C64=(  "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=64 )
 E_SW_C128=( "${E_SW_BASE[@]}" GGML_GAUDI_BATCH_CHUNKS=128 )
+# Round 2: the DEFAULT route (no transport knob but the kernel path) against the h839 set above — the
+# first TPC control inherited that set from the claim's arms — and the GEMV without its cast launch
+# (GGML_GAUDI_WIDE_ACT=0: the upconvert body, the shipped A/B).
+E_SW_FLAG=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_SCAL_PASS_TIMING=1 )
+E_SW_FLAG24=( "${E_SW_FLAG[@]}" GGML_GAUDI_DECODE_PARTS=24 )
+E_SW_FLAGX0=( "${E_SW_FLAG[@]}" GGML_GAUDI_WIDE_ACT=0 )
+E_SW_X0=( "${E_SW_BASE[@]}" GGML_GAUDI_WIDE_ACT=0 )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -101,7 +108,14 @@ case "$ARM" in
     swc32)  ENVNAME=E_SW_C32;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     swc64)  ENVNAME=E_SW_C64;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     swc128) ENVNAME=E_SW_C128; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128>" >&2; exit 2 ;;
+    # Round 2: the default route, and the GEMV without its cast launch.
+    swx0test) ENVNAME=E_SW_X0;     BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swflag)   ENVNAME=E_SW_FLAG;    BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    swflagk)  ENVNAME=E_SW_FLAG;    BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swflagk24) ENVNAME=E_SW_FLAG24; BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swx0)     ENVNAME=E_SW_X0;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swflagx0) ENVNAME=E_SW_FLAGX0;  BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
