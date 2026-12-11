@@ -136,6 +136,9 @@ services:
       # and the MME). Unset/empty/"0" = the shipped own-transport path; ON = the
       # merged program. Forwarded so --env reaches the container.
       GGML_GAUDI_MME_IN_PASS: ${GGML_GAUDI_MME_IN_PASS:-}
+      # h1337 diagnostic bisect: the merged-program DIAG bitmask (meaningful only
+      # under MME_IN_PASS). Forwarded so --env reaches the container.
+      GGML_GAUDI_MME_IN_PASS_DIAG: ${GGML_GAUDI_MME_IN_PASS_DIAG:-}
       # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
@@ -1039,6 +1042,9 @@ services:
       # and the MME). Unset/empty/"0" = the shipped own-transport path; ON = the
       # merged program. Forwarded so --env reaches the container.
       GGML_GAUDI_MME_IN_PASS: ${GGML_GAUDI_MME_IN_PASS:-}
+      # h1337 diagnostic bisect: the merged-program DIAG bitmask (meaningful only
+      # under MME_IN_PASS). Forwarded so --env reaches the container.
+      GGML_GAUDI_MME_IN_PASS_DIAG: ${GGML_GAUDI_MME_IN_PASS_DIAG:-}
       # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.

@@ -57,6 +57,11 @@ E_CLAIM_MERGE_PERF=( "${E_CLAIM_MERGE_GEMM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 )
 # padding-only end -- the end of the card-proven barrier-less mixed form. One
 # variable against m1perf.
 E_CLAIM_MERGE_PERF_PAD=( "${E_CLAIM_MERGE_PERF[@]}" GGML_GAUDI_SCAL_PASS_LIST_END=pad )
+# h1337 diagnostic bisect: the a3 case set with the merged knob and the DIAG
+# bitmask (1 no widen fence, 2 no cast->MME fence, 4 no per-op resets, 8 no
+# per-op re-arms, 16 print dcore0 OBJ 0x401/0x400). The DIAG value comes from the
+# harness env (run_device.sh --env GGML_GAUDI_MME_IN_PASS_DIAG=N), default 16.
+E_CLAIM_MERGE_DIAG=( "${E_CLAIM_MERGE_GEMM[@]}" "GGML_GAUDI_MME_IN_PASS_DIAG=${GGML_GAUDI_MME_IN_PASS_DIAG:-16}" )
 E_CLAIM_BF16=( "${E_CLAIM_GEMM[@]}" GGML_GAUDI_MME_DT=bf16 )
 E_CTRL=( "${XPORT[@]}" )
 E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
@@ -114,6 +119,9 @@ case "$ARM" in
     m1perf) ENVNAME=E_CLAIM_MERGE_PERF; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     m1perfpad) ENVNAME=E_CLAIM_MERGE_PERF_PAD; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     m1a3)   ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    # h1337 diagnostic bisect: the a3 case set + the DIAG bitmask (short budget
+    # so a stalled arm ends quickly). Set the value with --env.
+    m1a3d)  ENVNAME=E_CLAIM_MERGE_DIAG; BUD=180; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
     perff16c)  ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
@@ -150,7 +158,7 @@ case "$ARM" in
     # Round 4: the row stride.
     swstridetest) ENVNAME=E_SW_ST;  BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
     swstride) ENVNAME=E_SW_ST;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1a3|m1a3d|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
