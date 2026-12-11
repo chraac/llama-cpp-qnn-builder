@@ -76,6 +76,9 @@ E_SW_FLAG=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_SCAL_PASS
 E_SW_FLAG24=( "${E_SW_FLAG[@]}" GGML_GAUDI_DECODE_PARTS=24 )
 E_SW_FLAGX0=( "${E_SW_FLAG[@]}" GGML_GAUDI_WIDE_ACT=0 )
 E_SW_X0=( "${E_SW_BASE[@]}" GGML_GAUDI_WIDE_ACT=0 )
+# Round 3: where the per-op floor sits. The rows sweep (m at K=1024, plus K=64 and 256 at m=4096) asks
+# whether it is row work or K work; one op per pass (GGML_GAUDI_BATCH_CHUNKS=1) gives the pass round trip.
+E_SW_C1=( "${E_SW_FLAG[@]}" GGML_GAUDI_BATCH_CHUNKS=1 )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -115,7 +118,12 @@ case "$ARM" in
     swflagk24) ENVNAME=E_SW_FLAG24; BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
     swx0)     ENVNAME=E_SW_X0;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
     swflagx0) ENVNAME=E_SW_FLAGX0;  BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0>" >&2; exit 2 ;;
+    # Round 3: the floor.
+    swrowstest) ENVNAME=E_SW_FLAG;  BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_rows.cases) ;;
+    swrows)   ENVNAME=E_SW_FLAG;    BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_rows.cases) ;;
+    swc1k)    ENVNAME=E_SW_C1;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
+    swc1r)    ENVNAME=E_SW_C1;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_rows.cases) ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
