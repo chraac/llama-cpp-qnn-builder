@@ -85,22 +85,28 @@ perf_pass|perf_legacy)
     if [ "$ARM" = perf_legacy ]; then route optout; else route flagless; fi
     run 1800 "$ARM" ./test-backend-ops perf -b GAUDI0 -o MUL_MAT
     ;;
-obw)  # obw <flagless|optout> <N> <chain> [proof]   ($1 is the arm word `obw`)
-    O_ROUTE="${2:-}" O_N="${3:-}" O_CHAIN="${4:-}" O_MODE="${5:-timed}"
+obw)  # obw <flagless|optout> <N> <chain> [timed|proof] [form] [merge]   ($1 is the arm word `obw`)
+    O_ROUTE="${2:-}" O_N="${3:-}" O_CHAIN="${4:-}" O_MODE="${5:-timed}" O_FORM="${6:-}" O_MERGE="${7:-}"
     if [ $# -lt 4 ] || { [ "$O_ROUTE" != flagless ] && [ "$O_ROUTE" != optout ]; } \
        || ! [[ "$O_N" =~ ^[0-9]+$ ]] || ! [[ "$O_CHAIN" =~ ^[0-9]+$ ]] \
-       || { [ "$O_MODE" != timed ] && [ "$O_MODE" != proof ]; }; then
-        echo "usage: $0 obw <flagless|optout> <N> <chain> [proof]" >&2
+       || { [ "$O_MODE" != timed ] && [ "$O_MODE" != proof ]; } \
+       || { [ -n "$O_FORM" ] && [ "$O_FORM" != vendor ] && [ "$O_FORM" != vendor_op ] && [ "$O_FORM" != vendor_wait ]; } \
+       || { [ -n "$O_MERGE" ] && [ "$O_MERGE" != merge ]; } \
+       || { [ -n "$O_FORM$O_MERGE" ] && [ "$O_ROUTE" != flagless ]; }; then
+        echo "usage: $0 obw <flagless|optout> <N> <chain> [timed|proof] [vendor|vendor_op|vendor_wait] [merge]" >&2
+        echo "  a form or merge is accepted only on the flagless (pass) route; 'default' is never accepted" >&2
         exit 2
     fi
     route "$O_ROUTE"
     export GAUDI_OBW_N="$O_N" GAUDI_OBW_CHAIN="$O_CHAIN"
-    echo "[h1333] obw N=$O_N chain=$O_CHAIN mode=$O_MODE env=[$(env | grep -E '^GAUDI_OBW_' | tr '\n' ' ')]"
+    [ -n "$O_FORM" ] && export GGML_GAUDI_TPC_LAUNCH_FORM="$O_FORM"
+    [ -n "$O_MERGE" ] && export GGML_GAUDI_SCAL_PASS_ROUNDING="$O_MERGE"
+    echo "[h1333] obw N=$O_N chain=$O_CHAIN mode=$O_MODE form=${O_FORM:-default} merge=${O_MERGE:-off} env=[$(env | grep -E '^GAUDI_OBW_|^GGML_GAUDI_TPC_LAUNCH_FORM=|^GGML_GAUDI_SCAL_PASS_ROUNDING=' | tr '\n' ' ')]"
     if [ "$O_MODE" = proof ]; then
         export GAUDI_OBW_SAMPLES=1
         if [ "$O_ROUTE" = optout ]; then export GGML_GAUDI_BATCH_TRACE=1; else export GGML_GAUDI_SCAL_PASS_TRACE=1; fi
     fi
-    run 900 "obw-$O_ROUTE-N$O_N-c$O_CHAIN${O_MODE:+-$O_MODE}" ./gaudi-bringup operand_bw gemv
+    run 900 "obw-$O_ROUTE-N$O_N-c$O_CHAIN-$O_MODE${O_FORM:+-$O_FORM}${O_MERGE:+-$O_MERGE}" ./gaudi-bringup operand_bw gemv
     ;;
 m27x|m1x)  # one interleave round: both routes, order alternating with the round
     if [ "$ARM" = m27x ]; then M="$M27"; else M="$M1"; fi
