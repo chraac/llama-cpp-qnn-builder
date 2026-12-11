@@ -346,6 +346,7 @@ services:
       GAUDI_Q8_TOK: ${GAUDI_Q8_TOK:-}
       GAUDI_GDN_KERNEL: ${GAUDI_GDN_KERNEL:-}
       GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
+      GAUDI_CHAIN_SKIP_READBACK: ${GAUDI_CHAIN_SKIP_READBACK:-}
       GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
       GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
       # h489: the runtime knobs the backend reads through its typed helpers
@@ -1562,6 +1563,7 @@ services:
       GAUDI_Q8_TOK: ${GAUDI_Q8_TOK:-}
       GAUDI_GDN_KERNEL: ${GAUDI_GDN_KERNEL:-}
       GAUDI_M6_CONTEXT: ${GAUDI_M6_CONTEXT:-}
+      GAUDI_CHAIN_SKIP_READBACK: ${GAUDI_CHAIN_SKIP_READBACK:-}
       GAUDI_M6_WINDOW: ${GAUDI_M6_WINDOW:-}
       GAUDI_M6_BLOCK: ${GAUDI_M6_BLOCK:-}
       # h463/h461: the band instrument's paths. tools/band.sh reads these from
