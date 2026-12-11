@@ -175,6 +175,12 @@ wall=$(( $(date +%s) - t0 ))
          "ENGAGED=$(grep -ac 'mme-mulmat seam ENGAGED' "$log")" \
          "QUEUED_IN_PASS=$(grep -ac 'mme-mulmat seam QUEUED-IN-PASS' "$log")" \
          "STALL=$(grep -ac 'mme-mulmat seam STALL' "$log")"
+    # h1337: the launcher's own stall signature. STALL= above counts only the seam's
+    # line; a merged pass that never publishes its words shows up here instead (a
+    # mailbox/word wait that times out, then the widen launch that failed).
+    echo "  launcher stall: not_reached=$(grep -ac 'not reached' "$log")" \
+         "widen_failed=$(grep -ac 'device C widen failed' "$log")" \
+         "word_stuck=$(grep -ac 'batch: word STUCK' "$log")"
     # Count case lines in the run body only: the harness re-lists every failing signature under
     # "Failing tests:", and a sentinel mismatch prints BEFORE the case name on the line, so the count
     # must not be anchored to a line that starts with the op name (the first A3 run's FAIL=0 was wrong).
