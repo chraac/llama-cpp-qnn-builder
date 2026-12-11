@@ -45,6 +45,18 @@ E_CLAIM_GEMM=( "${E_CLAIM[@]}" GGML_GAUDI_WEIGHT_ON_DEVICE=1 )
 E_CLAIM_BF16=( "${E_CLAIM_GEMM[@]}" GGML_GAUDI_MME_DT=bf16 )
 E_CTRL=( "${XPORT[@]}" )
 E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
+# h1334 breakdown (Item A7): the PROFILING build's CSV rows plus the scal pass's own buckets, on the ONE
+# f16 case the breakdown is about. The L10 prepared-pass cache and the scal list cache stay at their
+# defaults (ON): the profile has to show what the measured 299.74 / 293.89 us per op actually pays.
+# The CSV path is fixed per arm (no duplicates in one env array: getenv returns the first match).
+E_BD_TPC=( "${XPORT[@]}" GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1
+           GGML_GAUDI_PROFILE=/mnt/run_logs/gaudi/h1334_bd_tpc.csv
+           GGML_GAUDI_LPRE_SPLIT=/mnt/run_logs/gaudi/h1334_bd_tpc_lpre.csv )
+E_BD_MME=( "${XPORT[@]}" GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
+           GGML_GAUDI_WEIGHT_ON_DEVICE=1
+           GGML_GAUDI_SCAL_PASS_TIMING=1 GGML_GAUDI_LAUNCH_TIMING=1
+           GGML_GAUDI_PROFILE=/mnt/run_logs/gaudi/h1334_bd_mme.csv
+           GGML_GAUDI_LPRE_SPLIT=/mnt/run_logs/gaudi/h1334_bd_mme_lpre.csv )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -62,7 +74,11 @@ case "$ARM" in
     perff16)   ENVNAME=E_CLAIM_GEMM;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
     perfbf16c) ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=bf16') ;;
     perfbf16)  ENVNAME=E_CLAIM_BF16;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=bf16') ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16>" >&2; exit 2 ;;
+    # Breakdown: the single f16 one-token case (m=4096, n=1, k=14336), so the claim arm stays far below
+    # the 16,384-dispatch sync-object ceiling (852 ops x 4 graphs + 1 warm-up).
+    bdtpc)  ENVNAME=E_BD_TPC; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    bdmme)  ENVNAME=E_BD_MME; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -107,6 +123,18 @@ wall=$(( $(date +%s) - t0 ))
         echo "  perf lines:"
         printf '%s\n' "$body" | grep -aE 'runs - .* us/run' | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-220 | sed 's/^/    /'
     fi
+    # breakdown arms: the pass's own buckets and the claim's two waits, from the run body
+    case "$ARM" in
+        bdtpc|bdmme)
+            echo "  scal-pass-timing: $(printf '%s\n' "$body" | grep -am1 '^\[scal-pass-timing\]' || echo '(none)')"
+            printf '%s\n' "$body" | grep -a '^\[h840-scoped\]' | sed -E 's/.*\(([0-9]+) us\).*/\1/' \
+                | awk '{s+=$1; n++; if ($1>m) m=$1} END {if (n) printf "    h840-scoped cast drain: n=%d mean=%.1f us max=%d us\n", n, s/n, m; else print "    h840-scoped cast drain: (none)"}'
+            printf '%s\n' "$body" | grep -a 'seam RETIRED' | sed -E 's/.*wall=([0-9]+) us.*/\1/' \
+                | awk '{s+=$1; n++; if ($1>m) m=$1} END {if (n) printf "    seam RETIRED wall (MME dispatch to SOB): n=%d mean=%.1f us max=%d us\n", n, s/n, m; else print "    seam RETIRED wall: (none)"}'
+            _csv="/mnt/run_logs/gaudi/h1334_bd_${ARM#bd}.csv"
+            echo "  csv: $(wc -l < "$_csv" 2>/dev/null || echo 0) rows, $(stat -c %s "$_csv" 2>/dev/null || echo 0) B -> $_csv"
+            ;;
+    esac
     grep -aE 'mme-mulmat seam (STALL|RETIRED|DISPATCHED|ENGAGED)' "$log" | tail -6 | cut -c1-200 | sed 's/^/    /'
     grep -aE '^\s+(MUL_MAT|MUL_MAT_ID)\(.*\): .*FAIL' "$log" | head -10 | cut -c1-200 | sed 's/^/    FAIL /'
     echo "  mid-run fault lines: $(head -n -40 "$log" 2>/dev/null | grep -aEc "$FAULT_RE" || true)"
