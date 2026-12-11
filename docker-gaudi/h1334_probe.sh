@@ -79,6 +79,9 @@ E_SW_X0=( "${E_SW_BASE[@]}" GGML_GAUDI_WIDE_ACT=0 )
 # Round 3: where the per-op floor sits. The rows sweep (m at K=1024, plus K=64 and 256 at m=4096) asks
 # whether it is row work or K work; one op per pass (GGML_GAUDI_BATCH_CHUNKS=1) gives the pass round trip.
 E_SW_C1=( "${E_SW_FLAG[@]}" GGML_GAUDI_BATCH_CHUNKS=1 )
+# Round 4: the row stride. Round 3 found the cost per row jumping about fourfold between K=256 and K=1024 and
+# flat to K=4096; every K there is a power of two. These shapes sit just off them.
+E_SW_ST=( "${E_SW_FLAG[@]}" )
 
 linebuf=""
 command -v stdbuf >/dev/null 2>&1 && linebuf="stdbuf -oL"
@@ -123,6 +126,9 @@ case "$ARM" in
     swrows)   ENVNAME=E_SW_FLAG;    BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_rows.cases) ;;
     swc1k)    ENVNAME=E_SW_C1;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_ksweep.cases) ;;
     swc1r)    ENVNAME=E_SW_C1;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_rows.cases) ;;
+    # Round 4: the row stride.
+    swstridetest) ENVNAME=E_SW_ST;  BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
+    swstride) ENVNAME=E_SW_ST;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
     *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
 esac
 
