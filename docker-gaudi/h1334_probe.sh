@@ -42,6 +42,17 @@ E_CLAIM_CG=( "${E_CLAIM[@]}" GGML_GAUDI_MME_CG=1 )
 # h1334 A3: the f16 GEMM gate also requires GGML_GAUDI_WEIGHT_ON_DEVICE (strict_on: set, non-empty and not
 # exactly "0"; off by default). The first A3 run did not set it, so no multi-token case was admitted.
 E_CLAIM_GEMM=( "${E_CLAIM[@]}" GGML_GAUDI_WEIGHT_ON_DEVICE=1 )
+# h1337 Item 1: the claim's MME dispatch rides the pass's scheduler program (one
+# program, TPC list + MME list, no host wait between the cast and the MME). The
+# ONLY variable against the a3/perff16 rows above is GGML_GAUDI_MME_IN_PASS=1.
+# Do NOT add GGML_GAUDI_MME_STREAM_SUBMIT here: it binds compute0 a second time.
+E_CLAIM_MERGE=( "${E_CLAIM[@]}" GGML_GAUDI_MME_IN_PASS=1 )
+E_CLAIM_MERGE_GEMM=( "${E_CLAIM_MERGE[@]}" GGML_GAUDI_WEIGHT_ON_DEVICE=1 )
+# h1337 Arm A: one op per pass (GGML_GAUDI_BATCH_CHUNKS=1). The merged pass holds
+# a single pending MME dispatch; in a 16-op pass the other claims are refused and
+# fall back to the TPC path, which would fill the log with refusals and make the
+# per-run figure a mixture. Chunks=1 forces every claim to be merged.
+E_CLAIM_MERGE_PERF=( "${E_CLAIM_MERGE_GEMM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 )
 E_CLAIM_BF16=( "${E_CLAIM_GEMM[@]}" GGML_GAUDI_MME_DT=bf16 )
 E_CTRL=( "${XPORT[@]}" )
 E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
@@ -93,6 +104,11 @@ case "$ARM" in
     a0cg)   ENVNAME=E_CLAIM_CG;   BUD=300;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16,type_b=f32,m=16,n=1') ;;
     a3c)    ENVNAME=E_CTRL;       BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     a3)     ENVNAME=E_CLAIM_GEMM;  BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    # h1337 Item 1: claim ON + the merged-program knob ON. m1perf is the timing
+    # arm (nothing compared) with ONE OP PER PASS so every claim merges; m1a3
+    # compares every type_a=f16 case.
+    m1perf) ENVNAME=E_CLAIM_MERGE_PERF; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    m1a3)   ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
     perff16c)  ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
@@ -129,7 +145,7 @@ case "$ARM" in
     # Round 4: the row stride.
     swstridetest) ENVNAME=E_SW_ST;  BUD=600; ARGS=(test -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
     swstride) ENVNAME=E_SW_ST;      BUD=600; ARGS=(perf -b GAUDI0 --test-file /mnt/build_gaudi/h1334_stride.cases) ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1a3|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
@@ -157,6 +173,7 @@ wall=$(( $(date +%s) - t0 ))
          "DISPATCHED=$(grep -ac 'mme-mulmat seam DISPATCHED' "$log")" \
          "RETIRED=$(grep -ac 'mme-mulmat seam RETIRED' "$log")" \
          "ENGAGED=$(grep -ac 'mme-mulmat seam ENGAGED' "$log")" \
+         "QUEUED_IN_PASS=$(grep -ac 'mme-mulmat seam QUEUED-IN-PASS' "$log")" \
          "STALL=$(grep -ac 'mme-mulmat seam STALL' "$log")"
     # Count case lines in the run body only: the harness re-lists every failing signature under
     # "Failing tests:", and a sentinel mismatch prints BEFORE the case name on the line, so the count
