@@ -35,6 +35,9 @@ OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1339"; mkdir -p "$OUT" || exit 1
 M27="${M27:-models/Qwen3.8-27B-auto.gguf}"
 [ -f "$M27" ] || { echo "h1339: model missing: $M27" >&2; exit 1; }
 M27Q4="${M27Q4:-models/Qwen3.8-27B-q4.gguf}"
+# h1342 close-out: the 1B regression rows (llama-bench pp32/tg16, both 1B models, one container).
+M1BQ8="${M1BQ8:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf}"
+M1BQ4="${M1BQ4:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf}"
 
 ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
@@ -51,6 +54,8 @@ CLAIM=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
 ARM="${1:-}"
 BASE=0
 Q4=0
+H1342=0
+B1=0
 TAG=h1339
 MODEL="$M27"
 LM=none
@@ -82,7 +87,21 @@ case "$ARM" in
     # The product carrier's pass-cache-off twin: the only arm whose log names every op of every pass,
     # which is what the pass-composition table is keyed on. It supplies identity; xprod is the base.
     xprod0) N=32; VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_PASS_CACHE=0 ) ;;
-    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0>" >&2; exit 2 ;;
+    # h1342 -- the chunk cap as a cut. `capN` is the product carrier with GGML_GAUDI_BATCH_CHUNKS=N
+    # (caches on); `capNt` its pass-cache-off twin, whose log names every op of every pass and so
+    # says where the cap cut each pass. The cap is checked before a dispatch is added, so a cut
+    # always falls on a dispatch boundary. `fold` is the product carrier with the pass-key fold
+    # timer. Logs and CSVs go to h1342/.
+    cap[0-9]*)
+        CAP="${ARM#cap}"; TWIN=0
+        case "$CAP" in *t) TWIN=1; CAP="${CAP%t}" ;; esac
+        case "$CAP" in ''|*[!0-9]*) echo "usage: $0 cap<N>[t] (N in 1..448)" >&2; exit 2 ;; esac
+        N=32; VERB="-v"; Q4=1; H1342=1
+        if [ "$TWIN" = 1 ]; then EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP GGML_GAUDI_PASS_CACHE=0 )
+        else                    EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP ); fi ;;
+    fold)  N=32;  VERB="-v";   Q4=1; H1342=1; EXTRA=( GGML_GAUDI_FOLD_TIME=1 ) ;;
+    b1)    N=16;  VERB="";     B1=1 ;;
+    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|capN|capNt|fold|b1>" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
 if [ "$BASE" = 1 ]; then
@@ -93,12 +112,15 @@ if [ "$Q4" = 1 ]; then
     [ -f "$M27Q4" ] || { echo "h1339: model missing: $M27Q4" >&2; exit 1; }
     TAG=h1340; MODEL="$M27Q4"; LM=dio
     OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1340"; mkdir -p "$OUT" || exit 1
+    if [ "$H1342" = 1 ]; then
+        TAG=h1342; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1342"; mkdir -p "$OUT" || exit 1
+    fi
     ENVBASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
 fi
 
 # The CSV paths are fixed per arm (no duplicates in one env array: getenv returns the first match).
 case "$ARM" in
-    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0)
+    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0|cap[0-9]*|fold)
         INSTR=( GGML_GAUDI_PROFILE="$OUT/${TAG}_prof_${ARM}.csv"
                 GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
                 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/${TAG}_lpre_${ARM}.csv"
@@ -119,6 +141,35 @@ peak_rss() {
 
 log="$OUT/${TAG}_${ARM}.${REV}.log"
 out="$OUT/${TAG}_${ARM}.${REV}.out"
+
+# h1342 close-out: the 1B rows. Untraced, the caches at their defaults, one bench per model.
+if [ "$B1" = 1 ]; then
+    TAG=h1342; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1342"; mkdir -p "$OUT" || exit 1
+    log="$OUT/${TAG}_${ARM}.${REV}.log"; out="$OUT/${TAG}_${ARM}.${REV}.out"
+    : >"$log"; : >"$out"
+    rc=0
+    for m in "$M1BQ8" "$M1BQ4"; do
+        [ -f "$m" ] || { echo "h1342 b1: model missing: $m" >&2; exit 1; }
+        {
+            echo "=== $TAG $ARM @ rev=$REV $(date -u +%FT%TZ) model=$m ==="
+            echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
+            echo "argv: ./llama-bench -m $m -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio"
+            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels"
+        } >>"$log" 2>&1
+        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels \
+            ./llama-bench -m "$m" -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio >>"$out" 2>>"$log" || rc=$?
+    done
+    {
+        echo "--- END $ARM rc=$rc ---"
+        echo "  attest: $(grep -m1 "$ATTR" "$log")"
+        grep -q 'MOCK' "$log" && echo "  !! MOCK -- nothing ran"
+        echo "  --- llama-bench table rows ---"
+        grep -E '^\|.*(pp[0-9]+|tg[0-9]+)' "$out" | sed 's/^/     /' || true
+        if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+        echo "build: $REV arm=$ARM rc=$rc"
+    } | tee -a "$log"
+    exit $rc
+fi
 {
     echo "=== $TAG $ARM @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
     echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
