@@ -79,7 +79,10 @@ case "$ARM" in
     xprod) N=32;  VERB="-v";   Q4=1; EXTRA=() ;;
     xop)   N=32;  VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 ) ;;
     xop0)  N=32;  VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=1 GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_PASS_CACHE=0 ) ;;
-    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xop|xop0>" >&2; exit 2 ;;
+    # The product carrier's pass-cache-off twin: the only arm whose log names every op of every pass,
+    # which is what the pass-composition table is keyed on. It supplies identity; xprod is the base.
+    xprod0) N=32; VERB="-v";   Q4=1; EXTRA=( GGML_GAUDI_PASS_CACHE=0 ) ;;
+    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0>" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
 if [ "$BASE" = 1 ]; then
@@ -95,7 +98,7 @@ fi
 
 # The CSV paths are fixed per arm (no duplicates in one env array: getenv returns the first match).
 case "$ARM" in
-    pbase|poff|pon|qbase|qoff|qon|xprod|xop|xop0)
+    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0)
         INSTR=( GGML_GAUDI_PROFILE="$OUT/${TAG}_prof_${ARM}.csv"
                 GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
                 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/${TAG}_lpre_${ARM}.csv"
