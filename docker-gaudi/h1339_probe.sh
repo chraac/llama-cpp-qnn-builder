@@ -100,8 +100,15 @@ case "$ARM" in
         if [ "$TWIN" = 1 ]; then EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP GGML_GAUDI_PASS_CACHE=0 )
         else                    EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP ); fi ;;
     fold)  N=32;  VERB="-v";   Q4=1; H1342=1; EXTRA=( GGML_GAUDI_FOLD_TIME=1 ) ;;
+    # h1342x -- xprod with a long decode window, for the h579 launch split. With the pass cache on
+    # every launch() call of a 32-token run sits in the warm-up tokens (measured: op rows in tokens
+    # 3..32 are zero), so the ALL row is the warm-up builds whatever N is; the long window says
+    # whether misses come back over a long decode and gives a second sample of the warm-up row.
+    # Same instruments as xprod (the h579 timer and the launch-timing buckets are in every arm).
+    # Logs and CSVs go to h1342/.
+    xlong) N=1000; VERB="-v";  Q4=1; H1342=1; EXTRA=() ;;
     b1)    N=16;  VERB="";     B1=1 ;;
-    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|capN|capNt|fold|b1>" >&2; exit 2 ;;
+    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|capN|capNt|fold|xlong|b1>" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
 if [ "$BASE" = 1 ]; then
@@ -120,7 +127,7 @@ fi
 
 # The CSV paths are fixed per arm (no duplicates in one env array: getenv returns the first match).
 case "$ARM" in
-    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0|cap[0-9]*|fold)
+    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0|cap[0-9]*|fold|xlong)
         INSTR=( GGML_GAUDI_PROFILE="$OUT/${TAG}_prof_${ARM}.csv"
                 GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
                 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/${TAG}_lpre_${ARM}.csv"
