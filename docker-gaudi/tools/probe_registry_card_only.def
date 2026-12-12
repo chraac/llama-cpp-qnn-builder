@@ -161,6 +161,8 @@ GAUDI_SPMU_TRC_EN | spmu counter selection: the defaults (events 5/6/8, reg deri
 GAUDI_STAGE_XDROW_GROUP | stage probe rung (h1237 item 1): the xdrow_blk128 witness's x_d group G; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STAGE_XD_PATTERN | stage probe rung (h1237 item 0): the NON-periodic x_d host pattern; read by gaudi-bringup only, set in the in-container command line (the h1237_probe.sh form); no shipped-backend reader
 GAUDI_STAGE_XD_IN_PLANE | stage probe rung (h1233): stuffs x_d into the x_q dead bytes for the in-plane body; read by gaudi-bringup only, set in-container; no shipped-backend reader
+GAUDI_STAGE_VLM_KB | stage probe rung (h1348 Item 1): the vlm_size_probe window in KB (four 256-B vectors per KB); read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
+GAUDI_STAGE_X_EDGE | stage probe rung (h1348): the edge-case f32 activation (ties at .5, an all-zero block, a tiny amax, a one-element block) for the chain / fq arms; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
 GAUDI_SW_K | sram_cb shape; ad-hoc
@@ -433,6 +435,7 @@ KERNEL wait_idx_const | optin | h1317 item 10: wait_idx with the target read rem
 KERNEL wait_idx_const_flush | optin | HAZARD — FAULTED THE DEVICE at pass 0 on 2026-12-07 (cause not established; do not run in a production pass, isolate in the h1222 rung first). h1317 item 11: wait_idx_const with cache_flush() as its first operation — the const protocol (no target read, compare >= 1) plus the flush before the invalidate, selected for the closer wait by GGML_GAUDI_BATCH_PUBLISH_CONST + GGML_GAUDI_BATCH_WAIT_FLUSH together (own ELF; card-only, no sim test by design)
 KERNEL wait_nop | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL wait_so | shipped | dispatch default; op bite: test-backend-ops
+KERNEL vlm_size_probe | test | h1348 Item 1: the vector local memory size probe ELF for the fused quantizer + GEMV body's local plane, loaded by name from the stage_probe rung (GAUDI_STAGE_BODY=vlm; card-only, no sim test by design)
 KERNEL x2_probe | test | kernel/probe body; kernel bite: kernels/tests/x2_probe_test.cpp
 KERNEL x2_zp_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 

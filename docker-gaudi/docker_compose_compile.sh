@@ -140,6 +140,19 @@ echo "cmake_options: $_build_options"
 echo "gaudi_image: $_gaudi_image"
 echo "------------------------------------------------------------"
 
+# h1348: a second tree (--output) carries its own kernel objects and staged
+# spill reports. The host gate set reads <builder>/build_gaudi/kernels unless
+# BUDGET_CENSUS_DIR / SPILL_REPORT_DIR say otherwise, so a populated second tree
+# passed the full gate set only when both were pointed at it by hand (h1345).
+# Point them at this build's own tree when it already holds staged reports; a
+# fresh tree keeps today's default (the chicken-and-egg of a new spill-budget
+# row, which needs one staging build, is unchanged).
+if [ "$_run_gates" -eq 1 ] && ls "$_llama_cpp_output_dir/kernels"/*.spill.txt >/dev/null 2>&1; then
+    export BUDGET_CENSUS_DIR="${BUDGET_CENSUS_DIR:-$_llama_cpp_output_dir/kernels}"
+    export SPILL_REPORT_DIR="${SPILL_REPORT_DIR:-$_llama_cpp_output_dir/kernels}"
+    echo "census dirs: $BUDGET_CENSUS_DIR"
+fi
+
 # h440: the card-free host gate set runs BEFORE the container, so a drifted
 # probe registry / manifest / compose-forwarding surface fails the build here
 # instead of producing a build that looks green. It also runs the checker's
