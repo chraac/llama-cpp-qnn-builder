@@ -55,6 +55,7 @@ ARM="${1:-}"
 BASE=0
 Q4=0
 H1342=0
+H1343=0
 B1=0
 TAG=h1339
 MODEL="$M27"
@@ -92,11 +93,14 @@ case "$ARM" in
     # says where the cap cut each pass. The cap is checked before a dispatch is added, so a cut
     # always falls on a dispatch boundary. `fold` is the product carrier with the pass-key fold
     # timer. Logs and CSVs go to h1342/.
+    # h1343: an optional r<K> suffix names a REPEAT of the same cap (cap50r2 is the second sample of
+    # cap50), so a second sample never overwrites the first run's log, CSV and lpre row in place.
     cap[0-9]*)
         CAP="${ARM#cap}"; TWIN=0
         case "$CAP" in *t) TWIN=1; CAP="${CAP%t}" ;; esac
-        case "$CAP" in ''|*[!0-9]*) echo "usage: $0 cap<N>[t] (N in 1..448)" >&2; exit 2 ;; esac
-        N=32; VERB="-v"; Q4=1; H1342=1
+        case "$CAP" in *r[0-9]) CAP="${CAP%r*}" ;; esac
+        case "$CAP" in ''|*[!0-9]*) echo "usage: $0 cap<N>[t][r<K>] (N in 1..448)" >&2; exit 2 ;; esac
+        N=32; VERB="-v"; Q4=1; H1342=1; H1343=1
         if [ "$TWIN" = 1 ]; then EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP GGML_GAUDI_PASS_CACHE=0 )
         else                    EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$CAP ); fi ;;
     fold)  N=32;  VERB="-v";   Q4=1; H1342=1; EXTRA=( GGML_GAUDI_FOLD_TIME=1 ) ;;
@@ -107,7 +111,8 @@ case "$ARM" in
     # Same instruments as xprod (the h579 timer and the launch-timing buckets are in every arm).
     # Logs and CSVs go to h1342/.
     xlong) N=1000; VERB="-v";  Q4=1; H1342=1; EXTRA=() ;;
-    b1)    N=16;  VERB="";     B1=1 ;;
+    # h1343: the 1B rows are a close-out gate again; they log to h1343/ so h1342's stay.
+    b1)    N=16;  VERB="";     B1=1; H1343=1 ;;
     *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|capN|capNt|fold|xlong|b1>" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
@@ -121,6 +126,11 @@ if [ "$Q4" = 1 ]; then
     OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1340"; mkdir -p "$OUT" || exit 1
     if [ "$H1342" = 1 ]; then
         TAG=h1342; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1342"; mkdir -p "$OUT" || exit 1
+    fi
+    # h1343: the cap arms (the second cut and the ladder) log to h1343/, so a rerun of h1342's
+    # cap60 / cap60t never overwrites h1342's logs in place.
+    if [ "$H1343" = 1 ]; then
+        TAG=h1343; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1343"; mkdir -p "$OUT" || exit 1
     fi
     ENVBASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
 fi
@@ -152,6 +162,9 @@ out="$OUT/${TAG}_${ARM}.${REV}.out"
 # h1342 close-out: the 1B rows. Untraced, the caches at their defaults, one bench per model.
 if [ "$B1" = 1 ]; then
     TAG=h1342; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1342"; mkdir -p "$OUT" || exit 1
+    if [ "$H1343" = 1 ]; then
+        TAG=h1343; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1343"; mkdir -p "$OUT" || exit 1
+    fi
     log="$OUT/${TAG}_${ARM}.${REV}.log"; out="$OUT/${TAG}_${ARM}.${REV}.out"
     : >"$log"; : >"$out"
     rc=0
