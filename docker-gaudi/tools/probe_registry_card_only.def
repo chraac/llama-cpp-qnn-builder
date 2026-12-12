@@ -310,6 +310,8 @@ KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; n
 KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_blk128bias | test | h1253: the old fused body is DEMOTED to a SIMULATOR-ONLY bitwise reference (four sim tests compare against it); no dispatch name reaches it on the device; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
+KERNEL gemv_q4_0_blk128shuf_xp_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
+KERNEL gemv_q4_0_blk128bias_xr_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
