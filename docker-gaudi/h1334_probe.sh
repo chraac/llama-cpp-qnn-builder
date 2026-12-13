@@ -150,6 +150,11 @@ case "$ARM" in
     # through the claim's flushes instead of the chunk cap's. One variable
     # against m1perf.
     m1perfdef) ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
+    # h1357: the six one-token shapes the 27B bf16 decode claims (its rdef BOUND
+    # lines), one process per shape, at the pass's normal chunking and f16. The
+    # LM head (248320 x 5120, 2.5 GB of weights) goes last. Asks whether the
+    # card reset rdef took is shape-specific or needs the 27B's mixed graph.
+    m1shapesdef) ENVNAME=E_CLAIM_MERGE_GEMM; BUD=900; SHAPES="5120:17408 12288:5120 5120:6144 17408:5120 10240:5120 248320:5120"; ARGS=() ;;
     m1a3)   ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     # h1337 diagnostic bisect: the a3 case set + the DIAG bitmask (short budget
     # so a stalled arm ends quickly). Set the value with --env.
@@ -199,7 +204,7 @@ case "$ARM" in
     # h1338: every MUL_MAT perf case on the default route, trace off (tr0) and trace on (tr1).
     tr0) ENVNAME=E_TR0; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
     tr1) ENVNAME=E_TR1; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1perfdef|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1perfdef|m1shapesdef|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
