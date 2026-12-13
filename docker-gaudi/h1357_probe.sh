@@ -17,24 +17,27 @@
 # tree first.
 #
 # ARMS
-#   rbase  BASE                      UNTRACED rate, claim off (the product baseline)
-#   rdef   BASE + CLAIM              UNTRACED rate, claim on at the DEFAULT chunking
+#   rbase  BASE + MUL_MAT=0          UNTRACED rate, the opt-out (pre-flip default)
+#   rflip  BASE, flagless            UNTRACED rate, the flipped default
+#   rdef   BASE + CLAIM              UNTRACED rate, the claim pinned explicitly
 #   rqon   BASE + CLAIM + CHUNKS=1   UNTRACED rate, one op per pass (the reference
 #                                    arm; run only if rdef needs one on this binary)
-#   tbase  BASE                      greedy text, claim off
-#   tdef   BASE + CLAIM              greedy text, claim on (same text is the gate)
-#   rdefc  BASE + CLAIM, 32 tokens, -v + LAUNCH_TIMING: a CENSUS, not a rate.
-#          h1357 Item 1: the prepared-pass cache is ON under the knob; the gate
-#          is L10 hits above 0, no refusal, no fault.
+#   tbase  BASE + MUL_MAT=0          greedy text, the opt-out
+#   tflip  BASE, flagless            greedy text, the flipped default
+#   tdef   BASE + CLAIM              greedy text, the claim pinned explicitly
+#   rflipc BASE, flagless, 32 tokens, -v + LAUNCH_TIMING + CLAIM_TRACE: a CENSUS,
+#          not a rate. The gate is seam BOUND above 0 flagless, L10 hits above 0,
+#          no refusal, no fault.
+#   rdefc  BASE + CLAIM, as rflipc with the claim pinned (h1357 Item 1's arm).
 #
 # The Q4 arms (the product model, models/Qwen3.8-27B-q4.gguf, `-lm dio`, the
 # flagless env of h1339/h1340's `xprod`: only GGML_GAUDI_KERNEL_PATH):
-#   xbase  Q4, flagless              UNTRACED rate, the product baseline
-#   xon    Q4 + CLAIM                UNTRACED rate, the MME enabled on a model
-#                                    whose weights are all Q4 (nothing should claim)
-#   xbasec / xonc  as above, 32 tokens, -v + LAUNCH_TIMING: a CENSUS, not a rate
-#                                    (L10 hits, seam BOUND count, refusals)
-#   xbaset / xont  as above, greedy text (the Q4 graph must be unchanged)
+#   xbase  Q4 + MUL_MAT=0            UNTRACED rate, the opt-out
+#   xflip  Q4, flagless              UNTRACED rate, the flipped default
+#   xon    Q4 + CLAIM                UNTRACED rate, the claim pinned explicitly
+#   xbasec / xflipc / xonc  as above, 32 tokens, -v + LAUNCH_TIMING (+CLAIM_TRACE):
+#                                    a CENSUS, not a rate (L10 hits, seam counts)
+#   xbaset / xflipt / xont  as above, greedy text (the Q4 graph must be unchanged)
 #
 # A second argument is a per-process tag (`xbase p1`), so several processes of
 # one arm keep their own log: h1357_<arm>.<tag>.<rev>.log.
@@ -43,6 +46,16 @@
 # GGML_GAUDI_MME_IN_PASS=1). The caches stay at their defaults (ON) in every arm.
 # NEVER set GGML_GAUDI_MME_STREAM_SUBMIT (it binds compute0 a second time),
 # GGML_GAUDI_TPC_LAUNCH_FORM, or any GGML_GAUDI_TPC_CMD*.
+#
+# THE FLIP (dev e6eaaed58b, h1357 Item 3): the claim is the DEFAULT now, so on a
+# flipped build the meaning of the base arms changes. `rbase`/`tbase`/`xbase`/
+# `xbaset` carry the OPT-OUT (GGML_GAUDI_MME_MUL_MAT=0 = the pre-flip product
+# default); `rflip`/`tflip`/`xflip`/`xflipt` are FLAGLESS (the new default).
+# DANGER: on a PRE-FLIP build `GGML_GAUDI_MME_MUL_MAT=0` is ON (the old on()
+# parse), so the opt-out arms would turn the claim on. Every flip arm therefore
+# refuses to run unless libggml-gaudi.so carries the flipped build's marker
+# string. The seam lines (BOUND / QUEUED-IN-PASS) need GGML_GAUDI_CLAIM_TRACE
+# since the flip; the census arms set it.
 #
 # Judge by the log text, not the exit status: a device fault leaves a
 # clean-looking tail.
@@ -70,6 +83,7 @@ ARM="${1:-}"
 TAG="${2:-}"
 TEXT=0
 Q4=0
+FLIP=0
 N=128
 EXTRA=()
 VERB=""
@@ -79,10 +93,22 @@ LM=none
 LINEBUF=""
 command -v stdbuf >/dev/null 2>&1 && LINEBUF="stdbuf -oL -eL"
 case "$ARM" in
-    rbase) EXTRA=() ;;
+    # The flip (see the header): the opt-out is the pre-flip product default,
+    # flagless is the new default. FLIP=1 marks an arm that needs the flipped
+    # build; the guard below refuses it on anything older.
+    rbase) EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 ); FLIP=1 ;;
+    rflip) EXTRA=(); FLIP=1 ;;
+    tbase) TEXT=1; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 ); FLIP=1 ;;
+    tflip) TEXT=1; EXTRA=(); FLIP=1 ;;
+    # A CENSUS, not a rate: 32 tokens, -v, LAUNCH_TIMING and CLAIM_TRACE, so the
+    # log carries the L10 census, the pass-cache FINAL line and the seam counts.
+    # The gate is seam BOUND above 0 flagless, L10 hits above 0, no refusal, no
+    # fault.
+    rflipc) N=32; VERB="-v"; EXTRA=( GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ); FLIP=1 ;;
+    # The explicit-knob arms. Unchanged in meaning: on a flipped build they
+    # still pin MUL_MAT=1, IN_PASS=1, DT=bf16, STATIC_OPCODE=sfg.
     rdef)  EXTRA=( "${CLAIM[@]}" ) ;;
     rqon)  EXTRA=( "${CLAIM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 ) ;;
-    tbase) TEXT=1; EXTRA=() ;;
     tdef)  TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
     # h1357 Item 0 diagnosis: rdef with the per-pass trace and the op trace, so
     # the log names the passes around the fault. EXPECTED to reset the card
@@ -93,18 +119,28 @@ case "$ARM" in
     # disabled under the knob). A CENSUS arm, not a rate: 32 tokens, -v and
     # LAUNCH_TIMING, so the log carries the L10 census and the pass-cache FINAL
     # line. The gate is L10 hits above 0 with no refusal and no fault.
-    rdefc) N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
-    # The Q4 product model with the MME enabled. ONE VARIABLE between xbase and
-    # xon: the CLAIM set. `c` arms are census arms (instrumented, 32 tokens);
-    # `t` arms are greedy text (the Q4 graph must be unchanged by the knobs).
-    xbase)  Q4=1; EXTRA=() ;;
+    rdefc) N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ) ;;
+    # The Q4 product model. Before the flip: xbase flagless against xon (the
+    # CLAIM set). After it: xbase is the opt-out and xflip is flagless; xon and
+    # xont stay the explicit-knob arms. `c` arms are census arms (instrumented,
+    # 32 tokens); `t` arms are greedy text (the Q4 graph must be unchanged).
+    xbase)  Q4=1; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 ); FLIP=1 ;;
+    xflip)  Q4=1; EXTRA=(); FLIP=1 ;;
+    xbaset) Q4=1; TEXT=1; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 ); FLIP=1 ;;
+    xflipt) Q4=1; TEXT=1; EXTRA=(); FLIP=1 ;;
+    xflipc) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ); FLIP=1 ;;
     xon)    Q4=1; EXTRA=( "${CLAIM[@]}" ) ;;
-    xbasec) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
-    xonc)   Q4=1; N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
-    xbaset) Q4=1; TEXT=1; EXTRA=() ;;
+    xbasec) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ); FLIP=1 ;;
+    xonc)   Q4=1; N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ) ;;
     xont)   Q4=1; TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
-    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace|rdefc|xbase|xon|xbasec|xonc|xbaset|xont> [tag]" >&2; exit 2 ;;
+    *) echo "usage: $0 <rbase|rflip|tbase|tflip|rflipc|rdef|rqon|tdef|rdeftrace|rdefc|xbase|xflip|xbaset|xflipt|xflipc|xon|xbasec|xonc|xont> [tag]" >&2; exit 2 ;;
 esac
+
+if [ "$FLIP" = 1 ] && ! grep -aq 'weight is not on a device buffer' ./libggml-gaudi.so 2>/dev/null; then
+    echo "h1357: $ARM needs the flipped build (dev e6eaaed58b or later); this tree's libggml-gaudi.so" \
+         "carries no flip marker. Refusing: on a pre-flip build GGML_GAUDI_MME_MUL_MAT=0 is ON." >&2
+    exit 3
+fi
 
 if [ "$Q4" = 1 ]; then
     [ -f "$M27Q4" ] || { echo "h1357: model missing: $M27Q4" >&2; exit 1; }

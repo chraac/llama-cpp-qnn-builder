@@ -68,6 +68,12 @@ E_CLAIM_MERGE_DIAG=( "${E_CLAIM_MERGE_GEMM[@]}" "GGML_GAUDI_MME_IN_PASS_DIAG=${G
 E_CLAIM_BF16=( "${E_CLAIM_GEMM[@]}" GGML_GAUDI_MME_DT=bf16 )
 E_CTRL=( "${XPORT[@]}" )
 E_FLAGLESS=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
+# h1357 Item 3: the flipped default, flagless, with the seam lines on (the flip
+# gates them behind GGML_GAUDI_CLAIM_TRACE). f1a3 / f1a4bf16 / fsuite are the
+# flagless counterparts of m1a3 / m1a4bf16 / suite: none of the claim knobs and
+# no XPORT set, so the prepared-pass cache stays ON. They need dev e6eaaed58b
+# or later -- on a pre-flip build flagless means claim OFF.
+E_FLAGLESS_TRACE=( "${E_FLAGLESS[@]}" GGML_GAUDI_CLAIM_TRACE=1 )
 # h1334 breakdown (Item A7): the PROFILING build's CSV rows plus the scal pass's own buckets, on the ONE
 # f16 case the breakdown is about. The L10 prepared-pass cache and the scal list cache stay at their
 # defaults (ON): the profile has to show what the measured 299.74 / 293.89 us per op actually pays.
@@ -163,6 +169,10 @@ case "$ARM" in
     m1a4bf16) ENVNAME=E_CLAIM_MERGE_BF16; BUD=600; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     a4bf16) ENVNAME=E_CLAIM_BF16; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
     suite)  ENVNAME=E_FLAGLESS;   BUD=1800; ARGS=(test -b GAUDI0) ;;
+    # h1357 Item 3: the flagless flipped default (dev e6eaaed58b or later).
+    f1a3)     ENVNAME=E_FLAGLESS_TRACE; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
+    f1a4bf16) ENVNAME=E_FLAGLESS_TRACE; BUD=600;  ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=bf16,type_b=f32') ;;
+    fsuite)   ENVNAME=E_FLAGLESS_TRACE; BUD=1800; ARGS=(test -b GAUDI0) ;;
     perff16c)  ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
     perff16)   ENVNAME=E_CLAIM_GEMM;  BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
     perfbf16c) ENVNAME=E_CTRL;       BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=bf16') ;;
@@ -205,6 +215,14 @@ case "$ARM" in
     tr0) ENVNAME=E_TR0; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
     tr1) ENVNAME=E_TR1; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
     *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1perfdef|m1shapesdef|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
+esac
+
+case "$ARM" in
+    f*) if ! grep -aq 'weight is not on a device buffer' ./libggml-gaudi.so 2>/dev/null; then
+            echo "h1334: $ARM needs the flipped build (dev e6eaaed58b or later); this tree's" \
+                 "libggml-gaudi.so carries no flip marker. Refusing." >&2
+            exit 3
+        fi ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
