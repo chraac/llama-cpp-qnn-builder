@@ -145,6 +145,11 @@ case "$ARM" in
     # h1337 arm 4: every f16 perf case under the merged knob, one op per
     # pass -- a dispatch count past the old 16,384 ceiling.
     m1perff16) ENVNAME=E_CLAIM_MERGE_PERF; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16') ;;
+    # h1357: the same one shape at the pass's NORMAL chunking (E_CLAIM_MERGE_GEMM
+    # has no GGML_GAUDI_BATCH_CHUNKS), so every claimed op gets its own pass
+    # through the claim's flushes instead of the chunk cap's. One variable
+    # against m1perf.
+    m1perfdef) ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$' -p 'type_a=f16,type_b=f32,m=4096,n=1,k=14336') ;;
     m1a3)   ENVNAME=E_CLAIM_MERGE_GEMM; BUD=600; ARGS=(test -b GAUDI0 -o MUL_MAT -p 'type_a=f16') ;;
     # h1337 diagnostic bisect: the a3 case set + the DIAG bitmask (short budget
     # so a stalled arm ends quickly). Set the value with --env.
@@ -194,7 +199,7 @@ case "$ARM" in
     # h1338: every MUL_MAT perf case on the default route, trace off (tr0) and trace on (tr1).
     tr0) ENVNAME=E_TR0; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
     tr1) ENVNAME=E_TR1; BUD=600; ARGS=(perf -b GAUDI0 -o 'MUL_MAT$') ;;
-    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
+    *) echo "usage: h1334_probe.sh <a0c|a0|a0cg|a3c|a3|m1perf|m1perfpad|m1perff16|m1perfdef|m1a3|m1a3d|m1a4bf16|a4bf16|suite|perff16c|perff16|perfbf16c|perfbf16|bdtpc|bdmme|swktest|swk8|swk24|swp4|swp16|swp24|swc32|swc64|swc128|swx0test|swflag|swflagk|swflagk24|swx0|swflagx0|swrowstest|swrows|swc1k|swc1r|swstridetest|swstride|m1sweep|m1sweepc|m1sweepc24|tr0|tr1>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1334_${ARM}.${REV}.log"
