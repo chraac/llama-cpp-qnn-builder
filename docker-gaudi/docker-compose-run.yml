@@ -92,6 +92,10 @@ services:
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.
       GGML_GAUDI_Q4_DECODE_PARTS: ${GGML_GAUDI_Q4_DECODE_PARTS:-}
+      # h1353: the fused quantizer + GEMV route for the q4 blk128 xp decode
+      # GEMV. 0 / unset = OFF (the two-dispatch chain); a value K fuses every
+      # xp decode GEMV with k <= K.
+      GGML_GAUDI_Q4_FUSE_KMAX: ${GGML_GAUDI_Q4_FUSE_KMAX:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -998,6 +1002,10 @@ services:
       # h1238: GEMV-only decode fan-out hint (a number; unset = the shipped
       # per-graph decode policy). Only the Q4_0 blk128 decode GEMV reads it.
       GGML_GAUDI_Q4_DECODE_PARTS: ${GGML_GAUDI_Q4_DECODE_PARTS:-}
+      # h1353: the fused quantizer + GEMV route for the q4 blk128 xp decode
+      # GEMV. 0 / unset = OFF (the two-dispatch chain); a value K fuses every
+      # xp decode GEMV with k <= K.
+      GGML_GAUDI_Q4_FUSE_KMAX: ${GGML_GAUDI_Q4_FUSE_KMAX:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
