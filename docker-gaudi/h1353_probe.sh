@@ -142,7 +142,7 @@ census)
         /launching FUSED gemv/ {
             if (cur > 0 && gnt[cur] == 1) {
                 k=$8; n=$10; it=$12; hit=$19;
-                gsub(/,/, "", k); gsub(/,/, "", n); gsub(/,/, "", it);
+                gsub(/[),]/, "", k); gsub(/[),]/, "", n); gsub(/[),]/, "", it); gsub(/[),]/, "", hit);
                 fkey="k="k" n="n" items="it; fcount[fkey]++;
                 if (hit == 1) fhit[fkey]++; else fmiss[fkey]++;
             }
@@ -207,7 +207,9 @@ ab)
         grep -aE '^\|.*(pp32|tg64)' "$out" | sed 's/^/   /'
         grep -a 'L10 pass cache:' "$log" | tail -1 | sed 's/^/   /'
         grep -aE 'Q4 fused quantizer\+GEMV ENGAGED|Q4 decode body' "$log" | sed 's/^/   /' | cut -c1-150
-        echo "   fused launches: $(grep -ac 'launching FUSED gemv' "$log")  quantize launches line: $(grep -a 'quantize:' "$log" | tail -1)"
+        # The A/B keeps the trace off, so the fused count is the timing summary's
+        # counter line (the last block is the process total; it prints twice).
+        echo "   $(grep -a 'quantize:' "$log" | tail -1 | sed 's/.*--- //')  |  $(grep -a 'fused q4 gemv:' "$log" | tail -1 | sed 's/.*--- //; s/^/fused counter: /')"
         grep -a 'gaudi-timing\] --- chunks:' "$log" | tail -1 | sed 's/^/   /'
         faults "$log" || exit 3
         [ "$rc" -ne 0 ] && { say "!! bench rc=$rc"; exit 3; }
