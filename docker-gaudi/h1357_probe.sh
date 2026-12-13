@@ -1,0 +1,140 @@
+#!/bin/bash
+# h1357 -- the MME claim as the f16/bf16 GEMM default: a claimed op at the pass's
+# NORMAL chunking. Way A gives the claim a pass of its own (flush before its cast,
+# flush after its trim), so a 26-list decode pass never carries the MME and the
+# merged program stays under the one-256-B-chunk limit.
+#
+# The model is models/Qwen3.8-27B-auto.gguf (bf16, 54.6 GB). Its weights MUST be
+# device-resident (h769: host-resident weights fail at the first MUL_MAT with
+# `host map failed`), so `-lm none` is MANDATORY on the bench arms (the mmap path
+# never calls set_tensor, so the weight stays on the host).
+# ONE LOAD PER PROCESS/CONTAINER (the card host has 14 GB RAM; a load is ~90 s).
+#
+# Run INSIDE the device container, ONE arm per invocation:
+#   bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 --build-dir <tree> \
+#       -- ./h1357_probe.sh <arm>
+# run_device.sh does NOT ship scripts out of docker-gaudi/: copy this file into the
+# tree first.
+#
+# ARMS
+#   rbase  BASE                      UNTRACED rate, claim off (the product baseline)
+#   rdef   BASE + CLAIM              UNTRACED rate, claim on at the DEFAULT chunking
+#   rqon   BASE + CLAIM + CHUNKS=1   UNTRACED rate, one op per pass (the reference
+#                                    arm; run only if rdef needs one on this binary)
+#   tbase  BASE                      greedy text, claim off
+#   tdef   BASE + CLAIM              greedy text, claim on (same text is the gate)
+#
+# ONE VARIABLE between base and claim arms: the claim (GGML_GAUDI_MME_MUL_MAT=1,
+# GGML_GAUDI_MME_STATIC_OPCODE=sfg, GGML_GAUDI_MME_DT=bf16,
+# GGML_GAUDI_MME_IN_PASS=1). The caches stay at their defaults (ON) in every arm.
+# NEVER set GGML_GAUDI_MME_STREAM_SUBMIT (it binds compute0 a second time),
+# GGML_GAUDI_TPC_LAUNCH_FORM, or any GGML_GAUDI_TPC_CMD*.
+#
+# Judge by the log text, not the exit status: a device fault leaves a
+# clean-looking tail.
+set -u
+[ -d /mnt/build_gaudi ] || { echo "h1357: not in the device container (/mnt/build_gaudi)" >&2; exit 1; }
+cd /mnt/build_gaudi || exit 1
+REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
+OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1357"; mkdir -p "$OUT" || exit 1
+M27="${M27:-models/Qwen3.8-27B-auto.gguf}"
+[ -f "$M27" ] || { echo "h1357: model missing: $M27" >&2; exit 1; }
+PROMPT="The capital of France is"
+
+ATTR='hlthunk launcher: card'
+FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
+
+BASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels
+       GGML_GAUDI_WEIGHT_ON_DEVICE=1 GGML_GAUDI_DEVICE_MAX_ALLOC_MB=12288 )
+CLAIM=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
+        GGML_GAUDI_MME_DT=bf16 GGML_GAUDI_MME_IN_PASS=1 )
+
+ARM="${1:-}"
+TEXT=0
+N=128
+EXTRA=()
+case "$ARM" in
+    rbase) EXTRA=() ;;
+    rdef)  EXTRA=( "${CLAIM[@]}" ) ;;
+    rqon)  EXTRA=( "${CLAIM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 ) ;;
+    tbase) TEXT=1; EXTRA=() ;;
+    tdef)  TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
+    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef>" >&2; exit 2 ;;
+esac
+
+log="$OUT/h1357_${ARM}.${REV}.log"
+out="$OUT/h1357_${ARM}.${REV}.out"
+
+# poll VmHWM of a pid until it exits; echo the peak KiB
+peak_rss() {
+    local pid=$1 vhwm=0 cur
+    while kill -0 "$pid" 2>/dev/null; do
+        cur=$(awk '/VmHWM:/{print $2}' "/proc/$pid/status" 2>/dev/null)
+        [ -n "${cur:-}" ] && [ "$cur" -gt "$vhwm" ] 2>/dev/null && vhwm="$cur"
+        sleep 0.4
+    done
+    echo "$vhwm"
+}
+
+{
+    echo "=== h1357 $ARM @ rev=$REV $(date -u +%FT%TZ) model=$M27 ==="
+    echo "binary: $(md5sum ./llama-bench ./llama-cli ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
+    if [ "$TEXT" = 1 ]; then
+        echo "argv: ./llama-cli -m $M27 -c 512 -p '$PROMPT' -n 64 --ignore-eos -ngl 99 --temp 0 -st -lm none"
+    else
+        echo "argv: ./llama-bench -m $M27 -p 0 -n $N -r 1 -ngl 99 -lm none"
+    fi
+    echo "env: ${BASE[*]} ${EXTRA[*]:-}"
+    echo "--- BEGIN $ARM ---"
+} >"$log" 2>&1
+
+if [ "$TEXT" = 1 ]; then
+    # The h1274 text arm's command and prompt handling, with the load mode this
+    # device-weights model needs (`-lm none`: its weight must be placed, not mmapped).
+    env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} \
+        ./llama-cli -m "$M27" -c 512 -p "$PROMPT" -n 64 --ignore-eos \
+        -ngl 99 --temp 0 -st -lm none >"$out" 2>>"$log"
+    rc=$?
+    rss=0
+else
+    # No `timeout` wrapper: the sampler reads /proc/$pid/status, which must be
+    # the benchmark's own process. The caller bounds the arm instead.
+    env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} \
+        ./llama-bench -m "$M27" -p 0 -n "$N" -r 1 -ngl 99 -lm none >"$out" 2>>"$log" &
+    pid=$!
+    rss=$(peak_rss "$pid")
+    wait "$pid"; rc=$?
+fi
+
+{
+    echo "--- END $ARM rc=$rc rss_peak_kib=$rss ---"
+    echo "RESULT rc=$rc rss_peak_kib=$rss rev=$REV arm=$ARM"
+    echo "LOGS $log ; $out"
+    grep -m1 "$ATTR" "$log" | sed 's/^/  attest: /' || echo "  !! no attestation line"
+    grep -q 'MOCK' "$log" && echo "  !! MOCK -- nothing ran"
+    grep -m1 'load time =' "$log" | sed 's/^/  /' || echo "  !! no 'load time' (load did NOT complete)"
+    grep -m1 'GAUDI0 model buffer size' "$log" | sed 's/^/  /' || true
+    grep -m1 'CPU model buffer size' "$log" | sed 's/^/  /' || true
+    echo "  --- llama-bench table rows ---"
+    grep -E '^\|.*(pp[0-9]+|tg[0-9]+)' "$out" "$log" 2>/dev/null | sed 's/^/     /' || echo "     (no pp/tg rows)"
+    if [ "$TEXT" = 1 ]; then
+        echo "  --- text arm ---"
+        echo "     stdout bytes: $(stat -c %s "$out" 2>/dev/null || echo 0)"
+        echo "     stdout sha256: $(sha256sum "$out" 2>/dev/null | cut -d' ' -f1)"
+        if [ -f tools/cli_text_diff.py ]; then
+            python3 -I tools/cli_text_diff.py "$out" "$out" --show 2>&1 | head -2 | sed 's/^/     /'
+        fi
+    fi
+    echo "  --- claim engagement ---"
+    echo "     seam BOUND:            $(grep -c 'seam BOUND' "$log")"
+    echo "     QUEUED-IN-PASS:        $(grep -c 'QUEUED-IN-PASS' "$log")"
+    echo "     queue-in-pass refused: $(grep -c 'queue-in-pass refused' "$log")"
+    echo "     scal-pass submit refused: $(grep -c 'scal-pass: submit refused' "$log")"
+    echo "  --- census (needs -v and GGML_GAUDI_LAUNCH_TIMING) ---"
+    grep -E 'chunks: .* total|L10 census|L10 pass cache FINAL|scal list cache FINAL' "$log" | tail -n 6 | sed 's/^/     /' || true
+    echo "  --- failure sites ---"
+    grep -m5 'host map failed\|failed to run\|error loading model\|failed to load model\|unable to allocate\|Compute error\|failed to compute\|op not supported\|stall' "$log" | sed 's/^/  !! /' || true
+    if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+    echo "build: $REV arm=$ARM rc=$rc"
+} | tee -a "$log"
+exit $rc
