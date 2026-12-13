@@ -163,6 +163,7 @@ GAUDI_STAGE_XD_PATTERN | stage probe rung (h1237 item 0): the NON-periodic x_d h
 GAUDI_STAGE_XD_IN_PLANE | stage probe rung (h1233): stuffs x_d into the x_q dead bytes for the in-plane body; read by gaudi-bringup only, set in-container; no shipped-backend reader
 GAUDI_STAGE_VLM_KB | stage probe rung (h1348 Item 1): the vlm_size_probe window in KB (four 256-B vectors per KB); read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STAGE_X_EDGE | stage probe rung (h1348): the edge-case f32 activation (ties at .5, an all-zero block, a tiny amax, a one-element block) for the chain / fq arms; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
+GAUDI_STAGE_X_RESTAGE | stage probe rung (h1350 Item 1): restages the f32 activation with other values after the warmup launches, so the warmup's plane is resident in every TPC's cache when the timed launches run; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STAGE_DUMPFILE_PLANE | stage probe rung (h1349 Item 1): dumps the activation plane (va[0], nb x 1024 B) for the chain and fqd arms; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
@@ -315,6 +316,7 @@ KERNEL gemv_q4_0_bias_splp_reord | optin | env-gated A/B variant or diagnostic b
 KERNEL gemv_q4_0_blk128bias | test | h1253: the old fused body is DEMOTED to a SIMULATOR-ONLY bitwise reference (four sim tests compare against it); no dispatch name reaches it on the device; kernel bite: kernels/tests/gemv_q4_0_blk128bias_test.cpp
 KERNEL gemv_q4_0_blk128shuf_xp_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_fqd | test | h1349 Item 1: the fused quantizer + GEMV probe body built with FQ_DUMP_PLANE (writes pass 1's plane to a debug tensor); named ELF only, loaded by the stage_probe rung's fqd arm, no sim test by design
+KERNEL gemv_q4_0_blk128shuf_xp_fs | test | h1350: the fused quantizer + GEMV probe body with its plane in a scratch tensor (pass 1: tensor stores; pass 2: the shipped reader's nest); named ELF only, loaded by the stage_probe rung's fs arm, no sim test by design
 KERNEL gemv_q4_0_blk128bias_xr_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
