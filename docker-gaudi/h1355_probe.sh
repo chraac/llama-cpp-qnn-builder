@@ -15,6 +15,7 @@
 #                          slot each fused launch takes when the pass cache is on
 #   deps   <kmax>          27B llama-bench, 4 tokens, BATCH_TRACE on: the batch
 #                          dependency list of the fused launches
+#   b1                    the 1B rows alone (knob off), for a second tree
 #   regress                the regression set with the knob at its default (off):
 #                          1B rows, MUL_MAT battery, determinism, d4chk
 #
@@ -260,6 +261,23 @@ deps)
     echo "   xp reader batch op lines: $(grep -ac 'batch op .*ggml_gemv_q4_0_blk128shuf_xp ' "$log")"
     faults "$log" || exit 3
     [ "$rc" -ne 0 ] && { say "!! bench rc=$rc"; exit 3; }
+    exit 0
+    ;;
+b1)
+    smoke || exit 2
+    lut_gate || exit 2
+    say "== b1: 1B rows (knob off), rev $REV"
+    for m in "$M1BQ8" "$M1BQ4"; do
+        [ -f "$m" ] || { say "  !! model missing: $m"; exit 1; }
+        log="$OUT/${PFX}_b1_$(basename "$m" .gguf).$REV.log"
+        out="$OUT/${PFX}_b1_$(basename "$m" .gguf).$REV.out"
+        rm -f "$log" "$out"
+        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels \
+            ./llama-bench -m "$m" -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio > "$out" 2> "$log"
+        say "   $(basename "$m"): rc=$?"
+        grep -aE '^\|.*(pp32|tg16)' "$out" | sed 's/^/     /'
+        faults "$log" || exit 3
+    done
     exit 0
     ;;
 regress)
