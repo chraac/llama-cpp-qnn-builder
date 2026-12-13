@@ -121,17 +121,30 @@ census)
     # block also carries n_tok == 1 and is left out by the per-graph test.
     awk '
         /q4 trace: DISPATCH dst / {
-            name=$6; k=$8; n=$10; nt=$12;
+            name=$6; k=$8; n=$10; nt=$12; armed=$14; wpair=$16;
             if (first == "") first = name;
             if (name == first) { g++; gnt[g] = nt; }
             cur = g;
-            if (gnt[cur] == 1) { dk="k="k" n="n; if (index(names[dk], " " name) == 0) names[dk]=names[dk]" "name; dcount[dk]++ }
+            if (gnt[cur] == 1) {
+                dk="k="k" n="n; if (index(names[dk], " " name) == 0) names[dk]=names[dk]" "name; dcount[dk]++;
+                if (armed == 1) narmed++;
+                if (wpair == 1) nwpair++;
+            }
         }
         /q4 trace: LAUNCH kernel / {
             kern=$6; k=$8; n=$10; nt=$12; it=$14;
             if (cur > 0 && gnt[cur] == 1) {
                 key=kern" k="k" n="n" items="it; c[key]++; tot++; gcount[cur]++;
                 if (kern ~ /_xp_fr$/) fused++;
+                if (kern ~ /bias/) nbias++;
+            }
+        }
+        /launching FUSED gemv/ {
+            if (cur > 0 && gnt[cur] == 1) {
+                k=$8; n=$10; it=$12; hit=$19;
+                gsub(/,/, "", k); gsub(/,/, "", n); gsub(/,/, "", it);
+                fkey="k="k" n="n" items="it; fcount[fkey]++;
+                if (hit == 1) fhit[fkey]++; else fmiss[fkey]++;
             }
         }
         END {
@@ -143,6 +156,8 @@ census)
             }
             for (key in c) printf "  %-58s %6d %8.2f\n", key, c[key], c[key]/ng;
             printf "  TOTAL decode launches %d over %d decode graph(s) = %.2f/token (per graph min %d max %d); fused %d = %.2f/token\n", tot, ng, tot/ng, gmin, gmax, fused, fused/ng;
+            printf "  BIASCHECK dispatches armed %.2f/token, would_pair %.2f/token; launches under a bias kernel %.2f/token (the mirror holds when would_pair == bias launches)\n", narmed/ng, nwpair/ng, nbias/ng;
+            for (fkey in fcount) printf "  FUSEDSHARE %-28s %8.2f/token  first-consumer %8.2f  second-consumer %8.2f\n", fkey, fcount[fkey]/ng, fmiss[fkey]/ng, fhit[fkey]/ng;
             for (dk in names) printf "  DISPATCH %-22s %6d  names:%s\n", dk, dcount[dk], names[dk];
             for (i = 1; i <= g; i++) printf "  GRAPH %d n_tok %d launches %d\n", i, gnt[i], gcount[i]+0;
         }' "$err" | sort
