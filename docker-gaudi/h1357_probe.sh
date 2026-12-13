@@ -53,13 +53,22 @@ ARM="${1:-}"
 TEXT=0
 N=128
 EXTRA=()
+VERB=""
+# Line-buffered stderr so the last lines before a driver kill reach the log.
+LINEBUF=""
+command -v stdbuf >/dev/null 2>&1 && LINEBUF="stdbuf -oL -eL"
 case "$ARM" in
     rbase) EXTRA=() ;;
     rdef)  EXTRA=( "${CLAIM[@]}" ) ;;
     rqon)  EXTRA=( "${CLAIM[@]}" GGML_GAUDI_BATCH_CHUNKS=1 ) ;;
     tbase) TEXT=1; EXTRA=() ;;
     tdef)  TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
-    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef>" >&2; exit 2 ;;
+    # h1357 Item 0 diagnosis: rdef with the per-pass trace and the op trace, so
+    # the log names the passes around the fault. EXPECTED to reset the card
+    # (rdef did, at the first claimed op of the second token); the point is the
+    # last lines before the driver kills the process.
+    rdeftrace) EXTRA=( "${CLAIM[@]}" GGML_GAUDI_SCAL_PASS_TRACE=1 GGML_GAUDI_OP_TRACE=1 ); VERB="-v" ;;
+    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace>" >&2; exit 2 ;;
 esac
 
 log="$OUT/h1357_${ARM}.${REV}.log"
@@ -82,7 +91,7 @@ peak_rss() {
     if [ "$TEXT" = 1 ]; then
         echo "argv: ./llama-cli -m $M27 -c 512 -p '$PROMPT' -n 64 --ignore-eos -ngl 99 --temp 0 -st -lm none"
     else
-        echo "argv: ./llama-bench -m $M27 -p 0 -n $N -r 1 -ngl 99 -lm none"
+        echo "argv: ./llama-bench -m $M27 -p 0 -n $N -r 1 -ngl 99 -lm none $VERB"
     fi
     echo "env: ${BASE[*]} ${EXTRA[*]:-}"
     echo "--- BEGIN $ARM ---"
@@ -99,8 +108,8 @@ if [ "$TEXT" = 1 ]; then
 else
     # No `timeout` wrapper: the sampler reads /proc/$pid/status, which must be
     # the benchmark's own process. The caller bounds the arm instead.
-    env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} \
-        ./llama-bench -m "$M27" -p 0 -n "$N" -r 1 -ngl 99 -lm none >"$out" 2>>"$log" &
+    env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} $LINEBUF \
+        ./llama-bench -m "$M27" -p 0 -n "$N" -r 1 -ngl 99 -lm none $VERB >"$out" 2>>"$log" &
     pid=$!
     rss=$(peak_rss "$pid")
     wait "$pid"; rc=$?
@@ -132,6 +141,14 @@ fi
     echo "     scal-pass submit refused: $(grep -c 'scal-pass: submit refused' "$log")"
     echo "  --- census (needs -v and GGML_GAUDI_LAUNCH_TIMING) ---"
     grep -E 'chunks: .* total|L10 census|L10 pass cache FINAL|scal list cache FINAL' "$log" | tail -n 6 | sed 's/^/     /' || true
+    if [ -n "$VERB" ]; then
+        echo "  --- last pass trace lines ---"
+        grep -a '\[gaudi-scal-pass\] pass=' "$log" | tail -n 10 | cut -c1-260 | sed 's/^/     /'
+        echo "  --- last submit lines ---"
+        grep -aE 'scal-tpc-pass: submitted|scal-stream: vendor compute0 submitted' "$log" | tail -n 6 | cut -c1-220 | sed 's/^/     /'
+        echo "  --- last op trace lines ---"
+        grep -a '\[gaudi-op\]' "$log" | tail -n 10 | cut -c1-200 | sed 's/^/     /'
+    fi
     echo "  --- failure sites ---"
     grep -m5 'host map failed\|failed to run\|error loading model\|failed to load model\|unable to allocate\|Compute error\|failed to compute\|op not supported\|stall' "$log" | sed 's/^/  !! /' || true
     if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
