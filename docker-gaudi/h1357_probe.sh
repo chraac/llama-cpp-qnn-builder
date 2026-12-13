@@ -67,6 +67,8 @@ OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1357"; mkdir -p "$OUT" || exit 1
 M27="${M27:-models/Qwen3.8-27B-auto.gguf}"
 [ -f "$M27" ] || { echo "h1357: model missing: $M27" >&2; exit 1; }
 M27Q4="${M27Q4:-models/Qwen3.8-27B-q4.gguf}"
+M1BQ8="${M1BQ8:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf}"
+M1BQ4="${M1BQ4:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf}"
 PROMPT="The capital of France is"
 
 ATTR='hlthunk launcher: card'
@@ -84,6 +86,7 @@ TAG="${2:-}"
 TEXT=0
 Q4=0
 FLIP=0
+B1=0
 N=128
 EXTRA=()
 VERB=""
@@ -133,7 +136,12 @@ case "$ARM" in
     xbasec) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ); FLIP=1 ;;
     xonc)   Q4=1; N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_CLAIM_TRACE=1 ) ;;
     xont)   Q4=1; TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
-    *) echo "usage: $0 <rbase|rflip|tbase|tflip|rflipc|rdef|rqon|tdef|rdeftrace|rdefc|xbase|xflip|xbaset|xflipt|xflipc|xon|xbasec|xonc|xont> [tag]" >&2; exit 2 ;;
+    # h1357 close-out: the 1B regression rows, flagless (b1) against the opt-out
+    # (b1off) on the SAME binary. Both 1B models in one container; the argv is
+    # h1339/h1344's b1 arm's, so the rows compare with that lane's.
+    b1)    B1=1; EXTRA=(); FLIP=1 ;;
+    b1off) B1=1; EXTRA=( GGML_GAUDI_MME_MUL_MAT=0 ); FLIP=1 ;;
+    *) echo "usage: $0 <rbase|rflip|tbase|tflip|rflipc|rdef|rqon|tdef|rdeftrace|rdefc|xbase|xflip|xbaset|xflipt|xflipc|xon|xbasec|xonc|xont|b1|b1off> [tag]" >&2; exit 2 ;;
 esac
 
 if [ "$FLIP" = 1 ] && ! grep -aq 'weight is not on a device buffer' ./libggml-gaudi.so 2>/dev/null; then
@@ -150,6 +158,38 @@ fi
 
 log="$OUT/h1357_${ARM}${TAG:+.$TAG}.${REV}.log"
 out="$OUT/h1357_${ARM}${TAG:+.$TAG}.${REV}.out"
+
+if [ "$B1" = 1 ]; then
+    : >"$log"; : >"$out"
+    rc=0
+    for m in "$M1BQ8" "$M1BQ4"; do
+        [ -f "$m" ] || { echo "h1357 $ARM: model missing: $m" >&2; exit 1; }
+        {
+            echo "=== h1357 $ARM${TAG:+.$TAG} @ rev=$REV $(date -u +%FT%TZ) model=$m ==="
+            echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
+            echo "argv: ./llama-bench -m $m -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio"
+            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels ${EXTRA[*]:-}"
+        } >>"$log" 2>&1
+        # Same argv as h1339/h1344's b1 arm. No -v: llama-bench drops the INFO
+        # attestation line without it, so the table row's GAUDI backend column
+        # and the absence of a MOCK line are the run proof here.
+        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels ${EXTRA[@]+"${EXTRA[@]}"} \
+            ./llama-bench -m "$m" -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio >>"$out" 2>>"$log" || rc=$?
+    done
+    {
+        echo "--- END $ARM rc=$rc ---"
+        echo "RESULT rc=$rc rev=$REV arm=$ARM${TAG:+.$TAG}"
+        echo "LOGS $log ; $out"
+        grep -q 'MOCK' "$log" && echo "  !! MOCK -- nothing ran"
+        echo "  --- llama-bench table rows ---"
+        grep -E '^\|.*(pp[0-9]+|tg[0-9]+)' "$out" | sed 's/^/     /' || true
+        echo "  --- claim engagement (CLAIM_TRACE is unset here, so 0 is expected) ---"
+        echo "     seam BOUND:            $(grep -c 'seam BOUND' "$log")"
+        if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+        echo "build: $REV arm=$ARM${TAG:+.$TAG} rc=$rc"
+    } | tee -a "$log"
+    exit $rc
+fi
 
 # poll VmHWM of a pid until it exits; echo the peak KiB
 peak_rss() {
