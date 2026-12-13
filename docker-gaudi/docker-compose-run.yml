@@ -96,6 +96,10 @@ services:
       # GEMV. 0 / unset = OFF (the two-dispatch chain); a value K fuses every
       # xp decode GEMV with k <= K.
       GGML_GAUDI_Q4_FUSE_KMAX: ${GGML_GAUDI_Q4_FUSE_KMAX:-}
+      # h1356: the skip-quantizer timing probe. Unset / 0 = OFF. When on, the
+      # quantizer launch is skipped for the q4 blk128 xp decode GEMVs and the
+      # GEMV reads a stale plane: the output is WRONG by design (timing only).
+      GGML_GAUDI_Q4_SKIP_QUANT: ${GGML_GAUDI_Q4_SKIP_QUANT:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -1006,6 +1010,10 @@ services:
       # GEMV. 0 / unset = OFF (the two-dispatch chain); a value K fuses every
       # xp decode GEMV with k <= K.
       GGML_GAUDI_Q4_FUSE_KMAX: ${GGML_GAUDI_Q4_FUSE_KMAX:-}
+      # h1356: the skip-quantizer timing probe. Unset / 0 = OFF. When on, the
+      # quantizer launch is skipped for the q4 blk128 xp decode GEMVs and the
+      # GEMV reads a stale plane: the output is WRONG by design (timing only).
+      GGML_GAUDI_Q4_SKIP_QUANT: ${GGML_GAUDI_Q4_SKIP_QUANT:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
