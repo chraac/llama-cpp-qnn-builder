@@ -17,6 +17,7 @@
 #                          (the default and the fused arm only)
 #   skips                  27B llama-cli, 16 tokens, Q8_TRACE on, pass cache off:
 #                          which launches skip their quantizer (a count, not a timing)
+#   b1                    the 1B rows alone (both knobs off)
 #   regress                the regression set with both knobs at their default (off):
 #                          1B rows, MUL_MAT battery, determinism, d4chk
 #
@@ -202,6 +203,23 @@ skips)
     echo "   DISPATCH lines (all graphs): $(grep -ac 'DISPATCH dst' "$err")"
     exit 0
     ;;
+b1)
+    smoke || exit 2
+    lut_gate || exit 2
+    say "== b1: 1B rows (both knobs off), rev $REV"
+    for m in "$M1BQ8" "$M1BQ4"; do
+        [ -f "$m" ] || { say "  !! model missing: $m"; exit 1; }
+        log="$OUT/${PFX}_b1_$(basename "$m" .gguf).$REV.log"
+        out="$OUT/${PFX}_b1_$(basename "$m" .gguf).$REV.out"
+        rm -f "$log" "$out"
+        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels \
+            ./llama-bench -m "$m" -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio > "$out" 2> "$log"
+        say "   $(basename "$m"): rc=$?"
+        grep -aE '^\|.*(pp32|tg16)' "$out" | sed 's/^/     /'
+        faults "$log" || exit 3
+    done
+    exit 0
+    ;;
 regress)
     smoke || exit 2
     lut_gate || exit 2
@@ -246,7 +264,7 @@ regress)
     exit 0
     ;;
 *)
-    echo "usage: $0 ab <kmax> <order> | text <kmax|default> | skips | regress" >&2
+    echo "usage: $0 ab <kmax> <order> | text <kmax|default> | skips | b1 | regress" >&2
     exit 1
     ;;
 esac
