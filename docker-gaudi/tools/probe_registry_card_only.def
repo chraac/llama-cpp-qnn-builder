@@ -317,6 +317,7 @@ KERNEL gemv_q4_0_blk128bias | test | h1253: the old fused body is DEMOTED to a S
 KERNEL gemv_q4_0_blk128shuf_xp_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_fqd | test | h1349 Item 1: the fused quantizer + GEMV probe body built with FQ_DUMP_PLANE (writes pass 1's plane to a debug tensor); named ELF only, loaded by the stage_probe rung's fqd arm, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_fs | test | h1350: the fused quantizer + GEMV probe body with its plane in a scratch tensor (pass 1: tensor stores; pass 2: the shipped reader's nest); named ELF only, loaded by the stage_probe rung's fs arm, no sim test by design
+KERNEL gemv_q4_0_blk128shuf_xp_fr | test | h1352: the fused quantizer + GEMV probe body with its plane in a scratch tensor and pass 1 hand-pipelined (one block per iteration); named ELF only, loaded by the stage_probe rung's fr arm, no sim test by design
 KERNEL gemv_q4_0_blk128bias_xr_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
