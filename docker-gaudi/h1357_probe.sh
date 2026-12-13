@@ -23,6 +23,9 @@
 #                                    arm; run only if rdef needs one on this binary)
 #   tbase  BASE                      greedy text, claim off
 #   tdef   BASE + CLAIM              greedy text, claim on (same text is the gate)
+#   rdefc  BASE + CLAIM, 32 tokens, -v + LAUNCH_TIMING: a CENSUS, not a rate.
+#          h1357 Item 1: the prepared-pass cache is ON under the knob; the gate
+#          is L10 hits above 0, no refusal, no fault.
 #
 # The Q4 arms (the product model, models/Qwen3.8-27B-q4.gguf, `-lm dio`, the
 # flagless env of h1339/h1340's `xprod`: only GGML_GAUDI_KERNEL_PATH):
@@ -31,7 +34,10 @@
 #                                    whose weights are all Q4 (nothing should claim)
 #   xbasec / xonc  as above, 32 tokens, -v + LAUNCH_TIMING: a CENSUS, not a rate
 #                                    (L10 hits, seam BOUND count, refusals)
+#   xbaset / xont  as above, greedy text (the Q4 graph must be unchanged)
 #
+# A second argument is a per-process tag (`xbase p1`), so several processes of
+# one arm keep their own log: h1357_<arm>.<tag>.<rev>.log.
 # ONE VARIABLE between base and claim arms: the claim (GGML_GAUDI_MME_MUL_MAT=1,
 # GGML_GAUDI_MME_STATIC_OPCODE=sfg, GGML_GAUDI_MME_DT=bf16,
 # GGML_GAUDI_MME_IN_PASS=1). The caches stay at their defaults (ON) in every arm.
@@ -59,6 +65,9 @@ CLAIM=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
         GGML_GAUDI_MME_DT=bf16 GGML_GAUDI_MME_IN_PASS=1 )
 
 ARM="${1:-}"
+# Optional second argument: a per-process tag, so several processes of one arm
+# (the Q4 A/B runs three each) keep their own log instead of overwriting it.
+TAG="${2:-}"
 TEXT=0
 Q4=0
 N=128
@@ -80,13 +89,21 @@ case "$ARM" in
     # (rdef did, at the first claimed op of the second token); the point is the
     # last lines before the driver kills the process.
     rdeftrace) EXTRA=( "${CLAIM[@]}" GGML_GAUDI_SCAL_PASS_TRACE=1 GGML_GAUDI_OP_TRACE=1 ); VERB="-v" ;;
+    # h1357 Item 1: the claim with the prepared-pass cache ON (it is no longer
+    # disabled under the knob). A CENSUS arm, not a rate: 32 tokens, -v and
+    # LAUNCH_TIMING, so the log carries the L10 census and the pass-cache FINAL
+    # line. The gate is L10 hits above 0 with no refusal and no fault.
+    rdefc) N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
     # The Q4 product model with the MME enabled. ONE VARIABLE between xbase and
-    # xon: the CLAIM set. `c` arms are census arms (instrumented, 32 tokens).
+    # xon: the CLAIM set. `c` arms are census arms (instrumented, 32 tokens);
+    # `t` arms are greedy text (the Q4 graph must be unchanged by the knobs).
     xbase)  Q4=1; EXTRA=() ;;
     xon)    Q4=1; EXTRA=( "${CLAIM[@]}" ) ;;
     xbasec) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
     xonc)   Q4=1; N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
-    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace|xbase|xon|xbasec|xonc>" >&2; exit 2 ;;
+    xbaset) Q4=1; TEXT=1; EXTRA=() ;;
+    xont)   Q4=1; TEXT=1; EXTRA=( "${CLAIM[@]}" ) ;;
+    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace|rdefc|xbase|xon|xbasec|xonc|xbaset|xont> [tag]" >&2; exit 2 ;;
 esac
 
 if [ "$Q4" = 1 ]; then
@@ -95,8 +112,8 @@ if [ "$Q4" = 1 ]; then
     BASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
 fi
 
-log="$OUT/h1357_${ARM}.${REV}.log"
-out="$OUT/h1357_${ARM}.${REV}.out"
+log="$OUT/h1357_${ARM}${TAG:+.$TAG}.${REV}.log"
+out="$OUT/h1357_${ARM}${TAG:+.$TAG}.${REV}.out"
 
 # poll VmHWM of a pid until it exits; echo the peak KiB
 peak_rss() {
@@ -110,7 +127,7 @@ peak_rss() {
 }
 
 {
-    echo "=== h1357 $ARM @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
+    echo "=== h1357 $ARM${TAG:+.$TAG} @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
     echo "binary: $(md5sum ./llama-bench ./llama-cli ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
     if [ "$TEXT" = 1 ]; then
         echo "argv: ./llama-cli -m $MODEL -c 512 -p '$PROMPT' -n 64 --ignore-eos -ngl 99 --temp 0 -st -lm $LM"
@@ -140,8 +157,8 @@ else
 fi
 
 {
-    echo "--- END $ARM rc=$rc rss_peak_kib=$rss ---"
-    echo "RESULT rc=$rc rss_peak_kib=$rss rev=$REV arm=$ARM"
+    echo "--- END $ARM${TAG:+.$TAG} rc=$rc rss_peak_kib=$rss ---"
+    echo "RESULT rc=$rc rss_peak_kib=$rss rev=$REV arm=$ARM${TAG:+.$TAG}"
     echo "LOGS $log ; $out"
     grep -m1 "$ATTR" "$log" | sed 's/^/  attest: /' || echo "  !! no attestation line"
     grep -q 'MOCK' "$log" && echo "  !! MOCK -- nothing ran"
@@ -176,6 +193,6 @@ fi
     echo "  --- failure sites ---"
     grep -m5 'host map failed\|failed to run\|error loading model\|failed to load model\|unable to allocate\|Compute error\|failed to compute\|op not supported\|stall' "$log" | sed 's/^/  !! /' || true
     if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
-    echo "build: $REV arm=$ARM rc=$rc"
+    echo "build: $REV arm=$ARM${TAG:+.$TAG} rc=$rc"
 } | tee -a "$log"
 exit $rc
