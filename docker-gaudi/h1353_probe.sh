@@ -80,14 +80,14 @@ faults() {
     return 0
 }
 
-# cli_run <tag> <kmax|default> <ntok> <trace 0|1> -> $OUT/${PFX}_${tag}.$REV.{log,err,txt}
+# cli_run <tag> <kmax|default> <ntok> <trace 0|1> [extra env] -> $OUT/${PFX}_${tag}.$REV.{log,err,txt}
 cli_run() {
-    local tag=$1 km=$2 ntok=$3 tr=$4
+    local tag=$1 km=$2 ntok=$3 tr=$4 extra="${5:-}"
     local log="$OUT/${PFX}_${tag}.$REV.log" err="$OUT/${PFX}_${tag}.$REV.err" txt="$OUT/${PFX}_${tag}.$REV.txt"
     local fe; fe=$(fuse_env "$km")
     rm -f "$log" "$err" "$txt"
     # shellcheck disable=SC2086
-    env $fe $([ "$tr" = 1 ] && echo GGML_GAUDI_Q8_TRACE=1) \
+    env $fe $([ "$tr" = 1 ] && echo GGML_GAUDI_Q8_TRACE=1) $extra \
         ./llama-cli -m "$M27" -c 512 -p "$PROMPT" -n "$ntok" --ignore-eos \
         -ngl 99 -nkvo --temp 0 -st > "$log" 2> "$err" < /dev/null
     local rc=$?
@@ -108,31 +108,49 @@ census)
     km="${2:-}"
     [ -n "$km" ] || { echo "usage: $0 census <kmax|default>" >&2; exit 1; }
     tag="census_$km"
-    cli_run "$tag" "$km" 16 1 || { say "!! census run failed"; exit 3; }
+    # The prepared-pass cache is OFF for the count: a cache hit skips the node
+    # loop, so with it on only the passes that missed are traced and the log
+    # cannot be divided by the run's tokens. This arm counts, it does not time.
+    cli_run "$tag" "$km" 16 1 "GGML_GAUDI_PASS_CACHE=0" || { say "!! census run failed"; exit 3; }
     err="$OUT/${PFX}_${tag}.$REV.err"
     runs=$(sed -n 's/.*eval time = .* ms \/ *\([0-9][0-9]*\) runs.*/\1/p' "$err" | tail -1)
-    [ -n "$runs" ] || runs=15
-    say "  decode runs (eval): $runs"
-    say "  --- q4 MUL_MAT launches with n_tok == 1: kernel k n items | launches | per token ---"
-    awk -v runs="$runs" '
-        /q4 trace: LAUNCH kernel / {
-            kern=$6; k=$8; n=$10; nt=$12; it=$14;
-            if (nt == 1) { key=kern" k="k" n="n" items="it; c[key]++; tot++; if (kern ~ /_xp_fr$/) fused++ }
-        }
+    say "  decode runs (eval): ${runs:-unknown}; pass cache OFF for this arm"
+    say "  --- q4 MUL_MAT launches in the decode graphs (n_tok == 1): kernel k n items | launches | per token ---"
+    # A graph starts at the log's first DISPATCH name. Only graphs whose first
+    # dispatch has n_tok == 1 are decode graphs; a multi-token graph's last
+    # block also carries n_tok == 1 and is left out by the per-graph test.
+    awk '
         /q4 trace: DISPATCH dst / {
             name=$6; k=$8; n=$10; nt=$12;
-            if (nt == 1) { dk="k="k" n="n; if (index(names[dk], " " name) == 0) names[dk]=names[dk]" "name; dcount[dk]++ }
+            if (first == "") first = name;
+            if (name == first) { g++; gnt[g] = nt; }
+            cur = g;
+            if (gnt[cur] == 1) { dk="k="k" n="n; if (index(names[dk], " " name) == 0) names[dk]=names[dk]" "name; dcount[dk]++ }
+        }
+        /q4 trace: LAUNCH kernel / {
+            kern=$6; k=$8; n=$10; nt=$12; it=$14;
+            if (cur > 0 && gnt[cur] == 1) {
+                key=kern" k="k" n="n" items="it; c[key]++; tot++; gcount[cur]++;
+                if (kern ~ /_xp_fr$/) fused++;
+            }
         }
         END {
-            for (key in c) printf "  %-58s %6d %8.2f\n", key, c[key], c[key]/runs;
-            printf "  TOTAL n_tok==1 launches %d (%.2f/token); fused %d (%.2f/token)\n", tot, tot/runs, fused, fused/runs;
+            ng = 0; gmin = -1; gmax = -1;
+            for (i = 1; i <= g; i++) if (gnt[i] == 1) {
+                ng++;
+                if (gmin < 0 || gcount[i] < gmin) gmin = gcount[i];
+                if (gcount[i] > gmax) gmax = gcount[i];
+            }
+            for (key in c) printf "  %-58s %6d %8.2f\n", key, c[key], c[key]/ng;
+            printf "  TOTAL decode launches %d over %d decode graph(s) = %.2f/token (per graph min %d max %d); fused %d = %.2f/token\n", tot, ng, tot/ng, gmin, gmax, fused, fused/ng;
             for (dk in names) printf "  DISPATCH %-22s %6d  names:%s\n", dk, dcount[dk], names[dk];
+            for (i = 1; i <= g; i++) printf "  GRAPH %d n_tok %d launches %d\n", i, gnt[i], gcount[i]+0;
         }' "$err" | sort
     say "  --- fused trace lines ---"
     grep -ac 'launching FUSED gemv' "$err" | sed 's/^/   FUSED launch lines: /'
     grep -a 'launching FUSED gemv' "$err" | sed 's/^/   /' | sort | uniq -c | sort -rn | head -8
-    say "  --- non-q4 or held launches are not in the LAUNCH lines; the bias hold prints its own ---"
-    grep -ac 'LAUNCH kernel' "$err" | sed 's/^/   LAUNCH lines (all n_tok): /'
+    grep -ac 'LAUNCH kernel' "$err" | sed 's/^/   LAUNCH lines (all graphs): /'
+    grep -ac 'DISPATCH dst' "$err" | sed 's/^/   DISPATCH lines (all graphs): /'
     exit 0
     ;;
 text)
