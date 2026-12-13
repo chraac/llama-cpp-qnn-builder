@@ -11,6 +11,8 @@
 #   ab     <kmax> <order>  27B llama-bench tg64, cache on (the default), trace off,
 #                          -r 3 per process; <order> is a string of d/f letters
 #                          (d = flagless default, f = fused), e.g. dffd
+#   slots  <kmax>          27B llama-bench, 2 tokens, cache ON, Q8_TRACE on: the
+#                          slot each fused launch takes when the pass cache is on
 #   deps   <kmax>          27B llama-bench, 4 tokens, BATCH_TRACE on: the batch
 #                          dependency list of the fused launches
 #   regress                the regression set with the knob at its default (off):
@@ -216,6 +218,24 @@ ab)
         faults "$log" || exit 3
         [ "$rc" -ne 0 ] && { say "!! bench rc=$rc"; exit 3; }
     done
+    exit 0
+    ;;
+slots)
+    smoke || exit 2
+    lut_gate || exit 2
+    km="${2:-8192}"
+    log="$OUT/${PFX}_slots_$km.$REV.log"
+    out="$OUT/${PFX}_slots_$km.$REV.out"
+    rm -f "$log" "$out"
+    say "== slots kmax=$km (cache ON, Q8_TRACE on, 2 tokens)"
+    env GGML_GAUDI_Q8_TRACE=1 GGML_GAUDI_Q4_FUSE_KMAX="$km" \
+        ./llama-bench -m "$M27" -p 0 -n 2 -r 1 -lm dio -ngl 99 -nkvo 1 > "$out" 2> "$log"
+    rc=$?
+    say "   rc=$rc"
+    echo "   fused lines: $(grep -ac 'launching FUSED gemv' "$log")  DISPATCH lines: $(grep -ac 'DISPATCH dst' "$log")"
+    grep -a 'launching FUSED gemv' "$log" | sed -E 's/.*\(k ([0-9]+), n ([0-9]+), items ([0-9]+), plane ([0-9]+) B, kernel ([^,]+), d6_would_hit ([0-9]+), slot ([0-9]+)\).*/   k \1 n \2 hit \6 slot \7/' | head -24
+    faults "$log" || exit 3
+    [ "$rc" -ne 0 ] && { say "!! bench rc=$rc"; exit 3; }
     exit 0
     ;;
 deps)
