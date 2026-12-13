@@ -24,6 +24,14 @@
 #   tbase  BASE                      greedy text, claim off
 #   tdef   BASE + CLAIM              greedy text, claim on (same text is the gate)
 #
+# The Q4 arms (the product model, models/Qwen3.8-27B-q4.gguf, `-lm dio`, the
+# flagless env of h1339/h1340's `xprod`: only GGML_GAUDI_KERNEL_PATH):
+#   xbase  Q4, flagless              UNTRACED rate, the product baseline
+#   xon    Q4 + CLAIM                UNTRACED rate, the MME enabled on a model
+#                                    whose weights are all Q4 (nothing should claim)
+#   xbasec / xonc  as above, 32 tokens, -v + LAUNCH_TIMING: a CENSUS, not a rate
+#                                    (L10 hits, seam BOUND count, refusals)
+#
 # ONE VARIABLE between base and claim arms: the claim (GGML_GAUDI_MME_MUL_MAT=1,
 # GGML_GAUDI_MME_STATIC_OPCODE=sfg, GGML_GAUDI_MME_DT=bf16,
 # GGML_GAUDI_MME_IN_PASS=1). The caches stay at their defaults (ON) in every arm.
@@ -39,6 +47,7 @@ REV="$(cat build_rev.txt 2>/dev/null || echo unknown)"
 OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1357"; mkdir -p "$OUT" || exit 1
 M27="${M27:-models/Qwen3.8-27B-auto.gguf}"
 [ -f "$M27" ] || { echo "h1357: model missing: $M27" >&2; exit 1; }
+M27Q4="${M27Q4:-models/Qwen3.8-27B-q4.gguf}"
 PROMPT="The capital of France is"
 
 ATTR='hlthunk launcher: card'
@@ -51,9 +60,12 @@ CLAIM=( GGML_GAUDI_MME_MUL_MAT=1 GGML_GAUDI_MME_STATIC_OPCODE=sfg
 
 ARM="${1:-}"
 TEXT=0
+Q4=0
 N=128
 EXTRA=()
 VERB=""
+MODEL="$M27"
+LM=none
 # Line-buffered stderr so the last lines before a driver kill reach the log.
 LINEBUF=""
 command -v stdbuf >/dev/null 2>&1 && LINEBUF="stdbuf -oL -eL"
@@ -68,8 +80,20 @@ case "$ARM" in
     # (rdef did, at the first claimed op of the second token); the point is the
     # last lines before the driver kills the process.
     rdeftrace) EXTRA=( "${CLAIM[@]}" GGML_GAUDI_SCAL_PASS_TRACE=1 GGML_GAUDI_OP_TRACE=1 ); VERB="-v" ;;
-    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace>" >&2; exit 2 ;;
+    # The Q4 product model with the MME enabled. ONE VARIABLE between xbase and
+    # xon: the CLAIM set. `c` arms are census arms (instrumented, 32 tokens).
+    xbase)  Q4=1; EXTRA=() ;;
+    xon)    Q4=1; EXTRA=( "${CLAIM[@]}" ) ;;
+    xbasec) Q4=1; N=32; VERB="-v"; EXTRA=( GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
+    xonc)   Q4=1; N=32; VERB="-v"; EXTRA=( "${CLAIM[@]}" GGML_GAUDI_LAUNCH_TIMING=1 ) ;;
+    *) echo "usage: $0 <rbase|rdef|rqon|tbase|tdef|rdeftrace|xbase|xon|xbasec|xonc>" >&2; exit 2 ;;
 esac
+
+if [ "$Q4" = 1 ]; then
+    [ -f "$M27Q4" ] || { echo "h1357: model missing: $M27Q4" >&2; exit 1; }
+    MODEL="$M27Q4"; LM=dio
+    BASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
+fi
 
 log="$OUT/h1357_${ARM}.${REV}.log"
 out="$OUT/h1357_${ARM}.${REV}.out"
@@ -86,12 +110,12 @@ peak_rss() {
 }
 
 {
-    echo "=== h1357 $ARM @ rev=$REV $(date -u +%FT%TZ) model=$M27 ==="
+    echo "=== h1357 $ARM @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
     echo "binary: $(md5sum ./llama-bench ./llama-cli ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
     if [ "$TEXT" = 1 ]; then
-        echo "argv: ./llama-cli -m $M27 -c 512 -p '$PROMPT' -n 64 --ignore-eos -ngl 99 --temp 0 -st -lm none"
+        echo "argv: ./llama-cli -m $MODEL -c 512 -p '$PROMPT' -n 64 --ignore-eos -ngl 99 --temp 0 -st -lm $LM"
     else
-        echo "argv: ./llama-bench -m $M27 -p 0 -n $N -r 1 -ngl 99 -lm none $VERB"
+        echo "argv: ./llama-bench -m $MODEL -p 0 -n $N -r 1 -ngl 99 -lm $LM $VERB"
     fi
     echo "env: ${BASE[*]} ${EXTRA[*]:-}"
     echo "--- BEGIN $ARM ---"
@@ -101,15 +125,15 @@ if [ "$TEXT" = 1 ]; then
     # The h1274 text arm's command and prompt handling, with the load mode this
     # device-weights model needs (`-lm none`: its weight must be placed, not mmapped).
     env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} \
-        ./llama-cli -m "$M27" -c 512 -p "$PROMPT" -n 64 --ignore-eos \
-        -ngl 99 --temp 0 -st -lm none >"$out" 2>>"$log"
+        ./llama-cli -m "$MODEL" -c 512 -p "$PROMPT" -n 64 --ignore-eos \
+        -ngl 99 --temp 0 -st -lm "$LM" >"$out" 2>>"$log"
     rc=$?
     rss=0
 else
     # No `timeout` wrapper: the sampler reads /proc/$pid/status, which must be
     # the benchmark's own process. The caller bounds the arm instead.
     env "${BASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} $LINEBUF \
-        ./llama-bench -m "$M27" -p 0 -n "$N" -r 1 -ngl 99 -lm none $VERB >"$out" 2>>"$log" &
+        ./llama-bench -m "$MODEL" -p 0 -n "$N" -r 1 -ngl 99 -lm "$LM" $VERB >"$out" 2>>"$log" &
     pid=$!
     rss=$(peak_rss "$pid")
     wait "$pid"; rc=$?
