@@ -376,6 +376,7 @@ services:
       GGML_GAUDI_BATCH: ${GGML_GAUDI_BATCH:-}
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
+      GGML_GAUDI_BATCH_CUT_OPS: ${GGML_GAUDI_BATCH_CUT_OPS:-}
       GGML_GAUDI_BATCH_DELAY_US: ${GGML_GAUDI_BATCH_DELAY_US:-}
       GGML_GAUDI_BATCH_DRAIN: ${GGML_GAUDI_BATCH_DRAIN:-}
       GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
@@ -1270,6 +1271,8 @@ services:
       GGML_GAUDI_BATCH_RING_WORDS: ${GGML_GAUDI_BATCH_RING_WORDS:-}
       # pass chunk cap (default 256; the driver rejects > 512)
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
+      # h1358: the decode-only op-count cut (default 0 = off)
+      GGML_GAUDI_BATCH_CUT_OPS: ${GGML_GAUDI_BATCH_CUT_OPS:-}
       # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
       # the driver's 30 s default). Passed via hlthunk_command_submission_timeout
       # so a batch pass on the scal-owned engine CQ survives its host reference.

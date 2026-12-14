@@ -62,7 +62,9 @@ Q4=0
 H1342=0
 H1343=0
 H1344=0
+H1358=0
 REPS=1
+PP=0
 B1=0
 TAG=h1339
 MODEL="$M27"
@@ -109,6 +111,36 @@ case "$ARM" in
         case "$XCAP" in *r[0-9]) XCAP="${XCAP%r*}" ;; esac
         case "$XCAP" in ''|*[!0-9]*) echo "usage: $0 xcap<N>[r<K>] (N in 1..448)" >&2; exit 2 ;; esac
         N=64; REPS=3; VERB=""; Q4=1; H1344=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=$XCAP ) ;;
+    # h1358 -- the ship plan for the 7|8 cut. Its arms are the `y` forms, so their logs go to h1358/
+    # and h1344's `x*` logs are never overwritten in place; each takes the same r<K> repeat suffix.
+    #   ybase / ycap50 / ycut7        untraced tg64 (-p 0 -n 64 -r 3): nothing set / the chunk cap of
+    #                                  50 / the decode-only op-count cut at 7 (GGML_GAUDI_BATCH_CUT_OPS)
+    #   yppbase / yppcap50 / yppcut7  the same three at pp512 (-p 512 -n 0 -r 3): the prefill guard
+    #   ytgate                         the text gate for the op-count cut (knob off against 7)
+    #   yb1                            the 1B rows
+    ybase|ybaser[0-9]*)       N=64;  REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=() ;;
+    ycap50|ycap50r[0-9]*)     N=64;  REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=50 ) ;;
+    ycut7|ycut7r[0-9]*)       N=64;  REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CUT_OPS=7 ) ;;
+    yppbase|yppbaser[0-9]*)   PP=512; N=0; REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=() ;;
+    yppcap50|yppcap50r[0-9]*) PP=512; N=0; REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CHUNKS=50 ) ;;
+    yppcut7|yppcut7r[0-9]*)   PP=512; N=0; REPS=3; VERB=""; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CUT_OPS=7 ) ;;
+    ytgate) N=32; VERB=""; Q4=1; H1358=1; EXTRA=() ;;
+    # h1358 Item 2 -- what rebuilds every 256 tokens: the product carrier, traced, 300 tokens, with
+    # GGML_GAUDI_BATCH_TRACE=1 so the log names every arena reset (with its hit / miss counts) and
+    # the profile CSV carries the per-token `op` rows (a token that rebuilds has many). h1342's
+    # `xlong` without the trace knob, and 300 tokens instead of 1,000.
+    ytrace300) N=300; VERB="-v"; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_TRACE=1 ) ;;
+    yb1|yb1r[0-9]*)  N=16; VERB=""; B1=1; H1358=1; EXTRA=() ;;
+    # h1358 -- the same 1B rows with the op-count cut at 7 (a default would apply to every model's
+    # decode, so the 1B is measured with the knob on as well): yb1cut7, with the r<K> repeat suffix.
+    yb1cut7|yb1cut7r[0-9]*) N=16; VERB=""; B1=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CUT_OPS=7 ) ;;
+    # h1358 Item 1 -- the op-count cut's pass-cache-off twin (ycut7t): the product carrier, traced,
+    # with GGML_GAUDI_BATCH_CUT_OPS=7 and the pass cache off, so the log names every op of every
+    # pass and says where the cut landed and how many passes a token has (h1344's capNt pattern).
+    ycut[0-9]*t)
+        XK="${ARM#ycut}"; XK="${XK%t}"
+        case "$XK" in ''|*[!0-9]*) echo "usage: $0 ycut<N>t (N in 1..512)" >&2; exit 2 ;; esac
+        N=32; VERB="-v"; Q4=1; H1358=1; EXTRA=( GGML_GAUDI_BATCH_CUT_OPS=$XK GGML_GAUDI_PASS_CACHE=0 ) ;;
     # h1344 Item 1 -- the text gate for the cap of 50 (a 32-token greedy llama-cli -c 512, cap
     # off and cap on, hashes equal). The arm's own block runs p1_race twice; logs go to h1344/.
     tgate) N=32; VERB=""; Q4=1; H1344=1; EXTRA=() ;;
@@ -137,7 +169,7 @@ case "$ARM" in
     xlong) N=1000; VERB="-v";  Q4=1; H1342=1; EXTRA=() ;;
     # h1343: the 1B rows are a close-out gate again; they log to h1343/ so h1342's stay.
     b1)    N=16;  VERB="";     B1=1; H1343=1; H1344=1 ;;
-    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|xbase|xcap50|xcapN|capN|capNt|fold|xlong|tgate|b1> (xbase/xcap50/xcapN/capN take an r<K> repeat suffix)" >&2; exit 2 ;;
+    *) echo "usage: $0 <rbase|roff|ron|rqoff|rqon|pbase|qbase|poff|pon|qoff|qon|xprod|xprod0|xop|xop0|xbase|xcap50|xcapN|capN|capNt|fold|xlong|tgate|b1|ybase|ycap50|ycut7|ycutNt|yppbase|yppcap50|yppcut7|ytgate|ytrace300|yb1|yb1cut7> (xbase/xcap50/xcapN/capN and the y arms take an r<K> repeat suffix)" >&2; exit 2 ;;
 esac
 ENVBASE=( "${XPORT[@]}" )
 if [ "$BASE" = 1 ]; then
@@ -160,12 +192,16 @@ if [ "$Q4" = 1 ]; then
     if [ "$H1344" = 1 ]; then
         TAG=h1344; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1344"; mkdir -p "$OUT" || exit 1
     fi
+    # h1358: the ship plan's arms (first contact, the pp512 guard, the op-count cut) log to h1358/.
+    if [ "$H1358" = 1 ]; then
+        TAG=h1358; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1358"; mkdir -p "$OUT" || exit 1
+    fi
     ENVBASE=( GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels )
 fi
 
 # The CSV paths are fixed per arm (no duplicates in one env array: getenv returns the first match).
 case "$ARM" in
-    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0|cap[0-9]*|fold|xlong)
+    pbase|poff|pon|qbase|qoff|qon|xprod|xprod0|xop|xop0|cap[0-9]*|fold|xlong|ycut[0-9]*t|ytrace300)
         INSTR=( GGML_GAUDI_PROFILE="$OUT/${TAG}_prof_${ARM}.csv"
                 GGML_GAUDI_PERF_LOGGER=1 GGML_GAUDI_PERF_LOGGER_FREQUENCY=1
                 GGML_GAUDI_LAUNCH_TIMING=1 GGML_GAUDI_LPRE_SPLIT="$OUT/${TAG}_lpre_${ARM}.csv"
@@ -196,6 +232,9 @@ if [ "$B1" = 1 ]; then
     if [ "$H1344" = 1 ]; then
         TAG=h1344; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1344"; mkdir -p "$OUT" || exit 1
     fi
+    if [ "$H1358" = 1 ]; then
+        TAG=h1358; OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1358"; mkdir -p "$OUT" || exit 1
+    fi
     log="$OUT/${TAG}_${ARM}.${REV}.log"; out="$OUT/${TAG}_${ARM}.${REV}.out"
     : >"$log"; : >"$out"
     rc=0
@@ -205,9 +244,9 @@ if [ "$B1" = 1 ]; then
             echo "=== $TAG $ARM @ rev=$REV $(date -u +%FT%TZ) model=$m ==="
             echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
             echo "argv: ./llama-bench -m $m -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio"
-            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels"
+            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels ${EXTRA[*]:-}"
         } >>"$log" 2>&1
-        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels \
+        env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels ${EXTRA[@]+"${EXTRA[@]}"} \
             ./llama-bench -m "$m" -p 32 -n 16 -ngl 99 -nkvo 1 -r 2 -lm dio >>"$out" 2>>"$log" || rc=$?
     done
     {
@@ -224,38 +263,48 @@ fi
 # h1344 Item 1 -- the text gate for the cap of 50. A 32-token greedy `llama-cli -c 512` on the
 # q4 27B, cap off and cap on, one model load each. The two hashes must be equal, and p1_race
 # refuses to hash an empty generation, so an equal pair is two non-empty texts.
-if [ "$ARM" = tgate ]; then
+# h1358 Item 1 -- the same gate for the op-count cut: the knob off against GGML_GAUDI_BATCH_CUT_OPS=7.
+if [ "$ARM" = ytgate ]; then
+    GATE_KNOB=GGML_GAUDI_BATCH_CUT_OPS; GATE_VAL=7; GATE_TAG=cut7
+elif [ "$ARM" = tgate ]; then
+    GATE_KNOB=GGML_GAUDI_BATCH_CHUNKS; GATE_VAL=50; GATE_TAG=cap50
+fi
+if [ "$ARM" = tgate ] || [ "$ARM" = ytgate ]; then
     : >"$log"; : >"$out"
     rc=0
-    for cap in "" 50; do
+    for cap in "" "$GATE_VAL"; do
         {
-            echo "=== $TAG $ARM cap=${cap:-off} @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
+            echo "=== $TAG $ARM $GATE_KNOB=${cap:-off} @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
             echo "binary: $(md5sum ./llama-cli ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
-            echo "argv: env P1_MODEL=$MODEL P1_RUNS=1 P1_TOK=$N GGML_GAUDI_BATCH_CHUNKS=${cap:-unset} ./p1_race.sh -c 512"
+            echo "argv: env P1_MODEL=$MODEL P1_RUNS=1 P1_TOK=$N $GATE_KNOB=${cap:-unset} ./p1_race.sh -c 512"
         } >>"$log" 2>&1
         env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels P1_MODEL="$MODEL" P1_RUNS=1 P1_TOK="$N" \
-            ${cap:+GGML_GAUDI_BATCH_CHUNKS=$cap} ./p1_race.sh -c 512 >>"$out" 2>>"$log" || rc=$?
+            ${cap:+$GATE_KNOB=$cap} ./p1_race.sh -c 512 >>"$out" 2>>"$log" || rc=$?
     done
     # The verdict is over the TEXT, with the interleaved instrumentation stripped. p1_race's own
     # hash covers the raw capture, and `[h738]` / `[gaudi-*]` / `ggml-gaudi:` lines land in it
     # mid-token; the pass-cache chatter differs between the two configurations (the cap changes
     # the pass count), so the raw hashes differ even when the generations are identical (h1344).
     tclean() { perl -0pe 's/\[h738\][^\n]*\n?//g; s/\[gaudi-[a-z0-9-]*\][^\n]*\n?//g; s/ggml-gaudi:[^\n]*\n?//g; s/ggml_gaudi_[a-z_]+:[^\n]*\n?//g'; }
-    awk '/^--- run 1 text ---$/{n++; next} /^--- end ---$/{next} n==1' "$out" | tclean > /tmp/h1344_tgate_off.txt
-    awk '/^--- run 1 text ---$/{n++; next} /^--- end ---$/{next} n==2' "$out" | tclean > /tmp/h1344_tgate_cap50.txt
-    h1=$(sha256sum < /tmp/h1344_tgate_off.txt | cut -c1-16); h2=$(sha256sum < /tmp/h1344_tgate_cap50.txt | cut -c1-16)
-    w1=$(wc -c < /tmp/h1344_tgate_off.txt); w2=$(wc -c < /tmp/h1344_tgate_cap50.txt)
+    # The range is a flag, not a count: with `n==1` alone the first extraction runs past
+    # `--- end ---` and takes the next invocation's `determinism:` / `=== config` / `run 1:` lines
+    # too, whose raw hashes differ by construction, so the arm printed DIFFERENT for two identical
+    # generations (h1358, first ytgate run; h1344's version of this block was never run on the card).
+    awk '/^--- run 1 text ---$/{n++; p=1; next} /^--- end ---$/{p=0; next} p && n==1' "$out" | tclean > "/tmp/${TAG}_tgate_off.txt"
+    awk '/^--- run 1 text ---$/{n++; p=1; next} /^--- end ---$/{p=0; next} p && n==2' "$out" | tclean > "/tmp/${TAG}_tgate_${GATE_TAG}.txt"
+    h1=$(sha256sum < "/tmp/${TAG}_tgate_off.txt" | cut -c1-16); h2=$(sha256sum < "/tmp/${TAG}_tgate_${GATE_TAG}.txt" | cut -c1-16)
+    w1=$(wc -c < "/tmp/${TAG}_tgate_off.txt"); w2=$(wc -c < "/tmp/${TAG}_tgate_${GATE_TAG}.txt")
     {
         echo "--- END $ARM rc=$rc ---"
         echo "  --- p1_race raw hashes (instrumentation included; NOT the gate) ---"
         grep -E '^run [0-9]+: ' "$out" | sed 's/^/     /' || true
         echo "  --- stripped text: sha256[:16] and bytes ---"
-        echo "     cap off: $h1 $w1 B"
-        echo "     cap 50 : $h2 $w2 B"
+        echo "     $GATE_KNOB off: $h1 $w1 B"
+        echo "     $GATE_KNOB=$GATE_VAL: $h2 $w2 B"
         if [ "$w1" -gt 0 ] && [ "$w1" = "$w2" ] && [ "$h1" = "$h2" ]; then
             echo "  TEXT GATE: EQUAL ($h1, $w1 B)"
         else
-            echo "  TEXT GATE: DIFFERENT OR EMPTY (off='$h1' $w1 B, cap50='$h2' $w2 B)"; rc=1
+            echo "  TEXT GATE: DIFFERENT OR EMPTY (off='$h1' $w1 B, on='$h2' $w2 B)"; rc=1
         fi
         grep -m2 'EMPTY GENERATION' "$out" "$log" 2>/dev/null | sed 's/^/  !! /' || true
         if grep -Eq "$FAULT_RE" "$log"; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
@@ -266,7 +315,7 @@ fi
 {
     echo "=== $TAG $ARM @ rev=$REV $(date -u +%FT%TZ) model=$MODEL ==="
     echo "binary: $(md5sum ./llama-bench ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
-    echo "argv: ./llama-bench -m $MODEL -p 0 -n $N -r $REPS -ngl 99 -lm $LM $VERB"
+    echo "argv: ./llama-bench -m $MODEL -p $PP -n $N -r $REPS -ngl 99 -lm $LM $VERB"
     echo "env: ${ENVBASE[*]} ${EXTRA[*]:-} ${INSTR[*]:-}"
     echo "--- BEGIN $ARM ---"
 } >"$log" 2>&1
@@ -275,7 +324,7 @@ fi
 # process. The caller bounds the arm instead.
 # shellcheck disable=SC2086
 env "${ENVBASE[@]}" ${EXTRA[@]+"${EXTRA[@]}"} ${INSTR[@]+"${INSTR[@]}"} \
-    ./llama-bench -m "$MODEL" -p 0 -n "$N" -r "$REPS" -ngl 99 -lm "$LM" $VERB >"$out" 2>>"$log" &
+    ./llama-bench -m "$MODEL" -p "$PP" -n "$N" -r "$REPS" -ngl 99 -lm "$LM" $VERB >"$out" 2>>"$log" &
 pid=$!
 rss=$(peak_rss "$pid")
 wait "$pid"; rc=$?
