@@ -44,7 +44,7 @@ CASES="$OUT/h1363_cases"; mkdir -p "$CASES" || exit 1
 
 ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
-CELL_TIMEOUT="${CELL_TIMEOUT:-300}"
+CELL_TIMEOUT="${CELL_TIMEOUT:-600}"
 
 # The bf16 arm only engages on the flipped build (dev e6eaaed58b or later).
 flip_build() { grep -aq 'weight is not on a device buffer' ./libggml-gaudi.so 2>/dev/null; }
@@ -92,10 +92,12 @@ run_cell() {
     timeout "$CELL_TIMEOUT" env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels "$@" \
         "$BIN" perf -b GAUDI0 --test-file "$cf" </dev/null >>"$log" 2>&1
     local rc=$?
-    local body; body=$(awk '/^Failing tests:/{exit} {print}' "$log")
+    # The harness colours its numbers; strip the escape codes BEFORE parsing them.
+    local body; body=$(awk '/^Failing tests:/{exit} {print}' "$log" | sed 's/\x1b\[[0-9;]*m//g')
     RUN_US=$(printf '%s\n' "$body" | grep -aE 'runs - .* us/run' | sed -E 's/.* - ([0-9.]+) us\/run.*/\1/' | head -1)
     {
         echo "--- END $tag rc=$rc ---"
+        [ "$rc" = 124 ] && echo "  !! TIMED OUT after ${CELL_TIMEOUT}s -- no figure for this cell"
         echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
         grep -aq 'MOCK launcher' "$log" && echo "  !! MOCK launcher -- nothing ran on the card"
         echo "  perf line: $(printf '%s\n' "$body" | grep -aE 'runs - .* us/run' | sed 's/\x1b\[[0-9;]*m//g' | head -1)"
