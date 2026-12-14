@@ -657,6 +657,9 @@ services:
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
+      # h1335 Item 3: blk128 Q4 weight-plane placement in the repack arena.
+      # Unset/empty/"0" = OFF; exactly "1" = ON (read once in the device ctor).
+      GGML_GAUDI_REPACK_PLACE: ${GGML_GAUDI_REPACK_PLACE:-}
       GGML_GAUDI_REQUIRE_LUTS: ${GGML_GAUDI_REQUIRE_LUTS:-}
       GGML_GAUDI_SO_FIXED: ${GGML_GAUDI_SO_FIXED:-}
       GGML_GAUDI_SPLITK: ${GGML_GAUDI_SPLITK:-}
@@ -1517,6 +1520,9 @@ services:
       GAUDI_Q8_DEBUG: ${GAUDI_Q8_DEBUG:-}
       GGML_GAUDI_GEMV_LANES: ${GGML_GAUDI_GEMV_LANES:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
+      # h1335 Item 3: blk128 Q4 weight-plane placement in the repack arena.
+      # Unset/empty/"0" = OFF; exactly "1" = ON (read once in the device ctor).
+      GGML_GAUDI_REPACK_PLACE: ${GGML_GAUDI_REPACK_PLACE:-}
       # Q8_0 dispatch step-by-step progress (repack / scratch / quantize / GEMV)
       GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
       # llama.cpp scheduler split dump (which nodes run on GAUDI vs CPU)

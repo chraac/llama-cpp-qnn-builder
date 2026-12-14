@@ -327,18 +327,18 @@ kab2)
 kab3)
     attest || exit 2
     lut_gate || exit 2
-    # the exact bodies with the inner c0 loop unrolled (one pass per 32-k
-    # block): xp256c0x2 is the 256-row body with its activation work,
-    # xpc0x2 the shipped 512-row body -- the control. Unlike kab / kab2 these
-    # are REAL bodies: the dump must be byte-identical to the 512-row xp dump
-    # at the shape's control partitions (the rate arm's), and a DIFFER stops
-    # the arm.
+    # the exact 256-row body with the inner c0 loop unrolled (one pass per
+    # 32-k block) and its activation work kept. The 512-row control is not
+    # here: its unrolled form needs 41 VRF and spills 15104 B to VLM, so it is
+    # off every build list. Unlike kab / kab2 this is a REAL body: the dump
+    # must be byte-identical to the 512-row xp dump at the shape's control
+    # partitions (the rate arm's), and a DIFFER stops the arm.
     for spec in "n17408 17 24" "n5120 10 20"; do
         # shellcheck disable=SC2086
         set -- $spec
         tag=$1
         for parts in $2 $3; do
-            for body in xp256c0x2 xpc0x2; do
+            for body in xp256c0x2; do
                 run_cell "$tag" "$body" "$parts" 1 1 1 || { say "!! stopping at $tag/$body(p$parts)"; exit 3; }
                 if ! cmp_out "$tag" xp "$2" "$body" "$parts"; then
                     say "!! NOT EXACT: $tag/$body(p$parts) differs from the 512-row xp dump"
