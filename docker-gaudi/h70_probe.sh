@@ -17,7 +17,7 @@
 #   ab1b_rev       ONE invocation, OFF FIRST then ON (two 1B llama-bench runs)
 #   ab27b_rev      ONE invocation, OFF FIRST then ON (two 27B loads, one each)
 #   text_ab        greedy 8 tokens on the 1B, both arms, compact sha + len
-#   gates          MUL_MAT 532/532 · d4chk 0/129 · determinism 8/8
+#   gates          MUL_MAT all-pass (parsed from the harness) · d4chk 0/129 · determinism 8/8
 #
 #   on  = the shipped predicate (CLAIM_OFF unset) -- the 128 residual ADDs claimed
 #   off = GGML_GAUDI_CLAIM_OFF=ADD -- the pre-edit placement, same binary
@@ -40,7 +40,9 @@
 # too), and an EXTRACTED summary never carries it. A MOCK launcher line, or its
 # absence, fails the arm. test-backend-ops logs have historically carried no
 # launcher line (h27_gate2.log), so that gate attests on the backend header +
-# 532/532 + "no MOCK line" and says so out loud.
+# the harness's "<passed>/<total> tests passed" summary (all cases that ran
+# passed; 718/718 on the h1357 flipped build, was 532/532) + "no MOCK line" and
+# says so out loud.
 #
 # Logs are attempt-tagged (H70_TAG) under $RUN_LOG_PATH/gaudi/: same-rev arms that
 # differ only by env overwrite each other, so a bare <arm>.<rev> name is a stale-
@@ -77,6 +79,7 @@ ARM=${1:-}
 CASE=${2:-}
 LAST_SHA=''
 LAST_LEN=0
+LAST_MULMAT=''
 
 _attest() { # _attest <raw log> <label>
     local raw=$1 label=$2
@@ -185,31 +188,63 @@ _gate_mulmat() {
     echo "=== GATE MUL_MAT (GAUDI0) raw=$raw"
     ./test-backend-ops test -b GAUDI0 -o MUL_MAT > "$raw" 2>&1
     local rc=$?
-    grep -E 'Backend [0-9]+/2|tests passed|Backend GAUDI' "$raw" | sed 's/^/  /'
-    if grep -q '\[gaudi-device\] MOCK launcher' "$raw"; then
+    # The harness colours OK/FAIL with ANSI escapes; strip them before parsing.
+    local clean
+    clean=$(sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' "$raw")
+    printf '%s\n' "$clean" | grep -E 'Backend [0-9]+/2|tests passed|Backend GAUDI' | sed 's/^/  /'
+    if printf '%s\n' "$clean" | grep -q '\[gaudi-device\] MOCK launcher'; then
         echo "  FAIL: MUL_MAT ran on the MOCK launcher" >&2
         return 1
     fi
-    if grep -q '\[gaudi-device\] hlthunk launcher: card' "$raw"; then
-        grep -m1 '\[gaudi-device\] hlthunk launcher: card' "$raw" | sed 's/^/  attested: /'
+    if printf '%s\n' "$clean" | grep -q '\[gaudi-device\] hlthunk launcher: card'; then
+        printf '%s\n' "$clean" | grep -m1 '\[gaudi-device\] hlthunk launcher: card' | sed 's/^/  attested: /'
     else
         echo "  NOTE: no launcher line in this log (test-backend-ops has carried none"
-        echo "        historically) — attesting on GAUDI0 + 532/532 + no MOCK line"
+        echo "        historically) — attesting on GAUDI0 + all-pass summary + no MOCK line"
     fi
-    if ! grep -q 'Backend 1/2: GAUDI0' "$raw"; then
+    if ! printf '%s\n' "$clean" | grep -q 'Backend 1/2: GAUDI0'; then
         echo "  FAIL: the first backend was not GAUDI0" >&2
         return 1
     fi
-    if ! grep -q '532/532 tests passed' "$raw"; then
-        echo "  FAIL: MUL_MAT is not 532/532 (rc=$rc, see $raw)" >&2
+    # test mode's summary is the harness's own "<passed>/<total> tests passed"
+    # line (console_printer::print_summary). Perf mode prints no such summary,
+    # so perf output parses as a failure rather than a pass.
+    local matched summary passed total
+    matched=$(printf '%s\n' "$clean" | grep -cE '^[[:space:]]*[0-9]+/[0-9]+ tests passed[[:space:]]*$' || true)
+    if [ "$matched" -ne 1 ]; then
+        echo "  FAIL: expected one '<passed>/<total> tests passed' line, found ${matched:-0} (rc=$rc, see $raw)" >&2
         return 1
     fi
-    if ! grep -qE 'Backend GAUDI: .*OK' "$raw"; then
+    summary=$(printf '%s\n' "$clean" | grep -E '^[[:space:]]*[0-9]+/[0-9]+ tests passed[[:space:]]*$')
+    passed=$(printf '%s\n' "$summary" | sed -E 's/^[[:space:]]*([0-9]+)\/([0-9]+) tests passed[[:space:]]*$/\1/')
+    total=$(printf '%s\n' "$summary" | sed -E 's/^[[:space:]]*([0-9]+)\/([0-9]+) tests passed[[:space:]]*$/\2/')
+    case "${passed}${total}" in
+        ''|*[!0-9]*)
+            echo "  FAIL: could not parse the tests-passed counts from '$summary' (see $raw)" >&2
+            return 1 ;;
+    esac
+    if [ "$total" -le 0 ]; then
+        echo "  FAIL: the MUL_MAT battery ran $total cases (nothing ran; see $raw)" >&2
+        return 1
+    fi
+    # The old gate pinned the count at 532/532; keep that as a FLOOR so a
+    # battery that silently shrinks (cases filtered out, shapes refused before
+    # they run) still fails. The count only grew since (718 on the h1357 build).
+    if [ "$total" -lt 532 ]; then
+        echo "  FAIL: the MUL_MAT battery ran only $total cases, fewer than the 532 this gate was written for (see $raw)" >&2
+        return 1
+    fi
+    if [ "$passed" -ne "$total" ]; then
+        echo "  FAIL: MUL_MAT $passed/$total passed — a case failed (see $raw)" >&2
+        return 1
+    fi
+    if ! printf '%s\n' "$clean" | grep -qE 'Backend GAUDI: .*OK'; then
         echo "  FAIL: the GAUDI backend is not OK (see $raw)" >&2
         return 1
     fi
     [ "$rc" -eq 0 ] || { echo "  FAIL: test-backend-ops rc=$rc" >&2; return 1; }
-    echo "  OK: 532/532 on GAUDI0"
+    LAST_MULMAT="$passed/$total"
+    echo "  OK: $passed/$total on GAUDI0"
 }
 
 _gate_d4chk() {
@@ -259,7 +294,7 @@ _gates() {
         echo "=== GATES FAIL (see the arm logs above)" >&2
         exit 1
     fi
-    echo "=== GATES OK: MUL_MAT 532/532 · d4chk 0/129 · determinism 8/8"
+    echo "=== GATES OK: MUL_MAT $LAST_MULMAT all passed · d4chk 0/129 · determinism 8/8"
 }
 
 case "$ARM" in
