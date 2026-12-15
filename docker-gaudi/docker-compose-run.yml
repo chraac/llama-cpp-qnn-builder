@@ -110,6 +110,11 @@ services:
       # n_tok == 1, n == 5120). Unset / empty / "0" = OFF; any other text is
       # ON (opt-in). Read once in ops_knobs.
       GGML_GAUDI_GEMV_K6144_R256: ${GGML_GAUDI_GEMV_K6144_R256:-}
+      # decode-optimization-phase4 item B: the 768-row (6 x 128-row tile, 3
+      # looped 256-row pairs) exact xp body for the 27B gate/up shapes (Q4_0,
+      # n_tok == 1, k == 5120, n == 17408). Unset / empty / "0" = OFF; any
+      # other text is ON (opt-in). Read once in ops_knobs.
+      GGML_GAUDI_GEMV_GATEUP_R768: ${GGML_GAUDI_GEMV_GATEUP_R768:-}
       # h1363: the resident f16 copy of Q4_0 weights, built at load, so the MME
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.
@@ -1042,6 +1047,11 @@ services:
       # n_tok == 1, n == 5120). Unset / empty / "0" = OFF; any other text is
       # ON (opt-in). Read once in ops_knobs.
       GGML_GAUDI_GEMV_K6144_R256: ${GGML_GAUDI_GEMV_K6144_R256:-}
+      # decode-optimization-phase4 item B: the 768-row (6 x 128-row tile, 3
+      # looped 256-row pairs) exact xp body for the 27B gate/up shapes (Q4_0,
+      # n_tok == 1, k == 5120, n == 17408). Unset / empty / "0" = OFF; any
+      # other text is ON (opt-in). Read once in ops_knobs.
+      GGML_GAUDI_GEMV_GATEUP_R768: ${GGML_GAUDI_GEMV_GATEUP_R768:-}
       # h1363: the resident f16 copy of Q4_0 weights, built at load, so the MME
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.
