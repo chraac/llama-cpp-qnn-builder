@@ -100,6 +100,11 @@ services:
       # quantizer launch is skipped for the q4 blk128 xp decode GEMVs and the
       # GEMV reads a stale plane: the output is WRONG by design (timing only).
       GGML_GAUDI_Q4_SKIP_QUANT: ${GGML_GAUDI_Q4_SKIP_QUANT:-}
+      # decode-optimization-phase4 item A: the 256-row unrolled (c0x2) form of
+      # the fused blk128 residual body, for ffn_out only (Q4_0, n_tok == 1,
+      # n == 5120, k == 17408). Unset / 0 = OFF (the shipped 512-row body);
+      # exactly "1" (any non-empty non-"0") selects it. Read once in ops_knobs.
+      GGML_GAUDI_GEMV_FFN_OUT_R256: ${GGML_GAUDI_GEMV_FFN_OUT_R256:-}
       # h1363: the resident f16 copy of Q4_0 weights, built at load, so the MME
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.
@@ -1022,6 +1027,11 @@ services:
       # quantizer launch is skipped for the q4 blk128 xp decode GEMVs and the
       # GEMV reads a stale plane: the output is WRONG by design (timing only).
       GGML_GAUDI_Q4_SKIP_QUANT: ${GGML_GAUDI_Q4_SKIP_QUANT:-}
+      # decode-optimization-phase4 item A: the 256-row unrolled (c0x2) form of
+      # the fused blk128 residual body, for ffn_out only (Q4_0, n_tok == 1,
+      # n == 5120, k == 17408). Unset / 0 = OFF (the shipped 512-row body);
+      # exactly "1" (any non-empty non-"0") selects it. Read once in ops_knobs.
+      GGML_GAUDI_GEMV_FFN_OUT_R256: ${GGML_GAUDI_GEMV_FFN_OUT_R256:-}
       # h1363: the resident f16 copy of Q4_0 weights, built at load, so the MME
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.

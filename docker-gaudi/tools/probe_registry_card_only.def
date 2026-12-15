@@ -327,6 +327,7 @@ KERNEL gemv_q4_0_blk128shuf_xp_r256_noact | test | h1362: the 256-row xp body as
 KERNEL gemv_q4_0_blk128shuf_xp_r256_noact_c0x2 | test | h1362: the noact 256-row xp body as a timing ablation with the c0 loop unrolled by 2 (wrong output by design); driven by the stage_probe fixture arm GAUDI_STAGE_BODY=xp256noactc0x2, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_r256_noact_bx2 | test | h1362: the noact 256-row xp body as a timing ablation with the b loop unrolled by 2 (wrong output by design); driven by the stage_probe fixture arm GAUDI_STAGE_BODY=xp256noactbx2, no sim test by design
 KERNEL gemv_q4_0_blk128bias_xr_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
+KERNEL gemv_q4_0_blk128bias_xr_r256_c0x2 | optin | decode-optimization-phase4 item A: the fused residual body (bias_xr) at a 256-row work item with the c0 loop unrolled by 2; driven by the stage_probe fixture arm GAUDI_STAGE_BODY=bias256c0x2 and opt-in on the card by GGML_GAUDI_GEMV_FFN_OUT_R256 (ffn_out only), no sim test by design
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
