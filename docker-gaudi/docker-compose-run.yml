@@ -30,6 +30,10 @@ services:
       GGML_GAUDI_CLAIM_TRACE: ${GGML_GAUDI_CLAIM_TRACE:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
+      # h1359 Item 0(b): D6 records persist across the Gaudi splits of one
+      # decode token; unset/empty/"0" = OFF (shipped per-graph_compute reset),
+      # any other text = ON. Read once in ops_knobs.
+      GGML_GAUDI_D6_ACROSS_SPLITS: ${GGML_GAUDI_D6_ACROSS_SPLITS:-}
       # h1034: D6's two-entry (plane-keyed) cache; EMPTY/unset = 2 entries
       # (shipped), literal "0" = the single-entry control
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
@@ -967,6 +971,10 @@ services:
       GGML_GAUDI_HOST_CPU_TIMER: ${GGML_GAUDI_HOST_CPU_TIMER:-}
       # D6: one quantize per distinct activation (default on); =0 is the A/B
       GGML_GAUDI_D6: ${GGML_GAUDI_D6:-}
+      # h1359 Item 0(b): D6 records persist across the Gaudi splits of one
+      # decode token; unset/empty/"0" = OFF (shipped per-graph_compute reset),
+      # any other text = ON. Read once in ops_knobs.
+      GGML_GAUDI_D6_ACROSS_SPLITS: ${GGML_GAUDI_D6_ACROSS_SPLITS:-}
       # h1034: D6's two-entry (plane-keyed) cache; EMPTY/unset = 2 entries
       # (shipped), literal "0" = the single-entry control
       # h33: D4 for Q4_0 (ffn gate+up in one launch); =0 is the A/B
