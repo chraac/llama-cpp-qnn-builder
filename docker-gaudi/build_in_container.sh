@@ -367,6 +367,12 @@ if [ -f ./bin/llama-bench ]; then
     rsync -avc ./bin/llama-bench "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/llama-bench" 2>/dev/null || true
 fi
+# h1363: the perplexity tool ships when it is built (a numeric comparison of
+# the Q4 paths on the same text, where greedy text cannot be identical).
+if [ -f ./bin/llama-perplexity ]; then
+    rsync -avc ./bin/llama-perplexity "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/llama-perplexity" 2>/dev/null || true
+fi
 # h110: the CPU quantizer ships too, so a Q5_K_M (or any) e2e vehicle can be
 # produced on the card host without a second build tree. Not a default target;
 # build it with --targets "llama-quantize".
