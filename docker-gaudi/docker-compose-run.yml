@@ -68,6 +68,8 @@ services:
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
+      # h1376: the fast scal-list cache key (h1375 host profile); strict opt-in, OFF unless set
+      GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
       # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
@@ -1025,6 +1027,8 @@ services:
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
+      # h1376: the fast scal-list cache key (h1375 host profile); strict opt-in, OFF unless set
+      GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
       # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
