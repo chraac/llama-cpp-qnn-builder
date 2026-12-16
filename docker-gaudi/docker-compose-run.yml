@@ -596,8 +596,8 @@ services:
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_NOP: ${GGML_GAUDI_BATCH_CLOSER_NOP:-}
       # h1372 C1: fuse the closer's wait_idx chunk and host-page signal chunk
-      # into one closer_fused kernel. Unset/empty/exactly "0" = off (shipped
-      # split closer); refused under every closer diagnostic and depth 2.
+      # into one closer_fused kernel. DEFAULT ON: unset/empty = ON, exactly "0"
+      # = off (split closer); refused under every closer diagnostic and depth 2.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_FUSED: ${GGML_GAUDI_BATCH_CLOSER_FUSED:-}
       # h1317 item 23: one signal_const chunk between the closer wait and the
@@ -909,8 +909,8 @@ services:
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_NOP: ${GGML_GAUDI_BATCH_CLOSER_NOP:-}
       # h1372 C1: fuse the closer's wait_idx chunk and host-page signal chunk
-      # into one closer_fused kernel. Unset/empty/exactly "0" = off (shipped
-      # split closer); refused under every closer diagnostic and depth 2.
+      # into one closer_fused kernel. DEFAULT ON: unset/empty = ON, exactly "0"
+      # = off (split closer); refused under every closer diagnostic and depth 2.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_FUSED: ${GGML_GAUDI_BATCH_CLOSER_FUSED:-}
       # h1317 item 23: one signal_const chunk between the closer wait and the
