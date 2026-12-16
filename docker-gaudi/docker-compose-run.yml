@@ -66,6 +66,8 @@ services:
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
+      # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
+      GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
       # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
@@ -1007,6 +1009,8 @@ services:
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
+      # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
+      GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
       # h1201: the scalar l2-norm SCALE fold -- scale(rms_norm(x),s) folds into the
       # held norm launch (one fused rms_norm_scale_f32 with a constant {K}=s
