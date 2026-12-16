@@ -1,0 +1,12 @@
+# Profiling-only compose override for the device service (h1375 follow-up).
+# Usage: docker-gaudi/run_device.sh --profiling ...
+# Adds CAP_PERFMON so perf inside the container can call perf_event_open
+# (host perf_event_paranoid=4; the container bounding set otherwise excludes
+# it). Keep sys_nice and IPC_LOCK here too so the override is self-contained
+# regardless of compose sequence-merge behaviour.
+services:
+  gaudi-device:
+    cap_add:
+      - sys_nice
+      - IPC_LOCK
+      - CAP_PERFMON

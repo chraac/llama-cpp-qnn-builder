@@ -1,7 +1,7 @@
 #!/bin/bash
 # Remote card-host driver: syncs build_gaudi/ (including any probe script copied
-# into it) plus exactly three files out of docker-gaudi/ — docker-compose-run.yml,
-# run_in_container.sh, p1_race.sh — to the Linux
+# into it) plus four files out of docker-gaudi/ — docker-compose-run.yml,
+# docker-compose-profiling.yml, run_in_container.sh, p1_race.sh — to the Linux
 # host that has the Gaudi card, runs the gaudi-device compose service there
 # (builder image with the real libhl-thunk.so, --device /dev/accel passthrough),
 # and fetches the commit-attributed run logs back into run_logs/gaudi/device/.
@@ -34,6 +34,8 @@
 #   --stub                  run against the CI stub through the remote hop —
 #                           validates the delivery mechanics pre-card (no
 #                           /dev/accel needed on the host)
+#   --profiling             add docker-compose-profiling.yml (CAP_PERFMON on the
+#                           device service for perf inside the container)
 #   --shell                 drop into an interactive shell in the device
 #                           container instead of running the test (bring-up
 #                           rungs; combine with --stub for stub sessions)
@@ -64,6 +66,7 @@ _backend='GAUDI0'
 _ops='ADD'
 _shell=0
 _stub=0
+_profiling=0
 _sync_check=0
 _cmd=''
 declare -a _envs=()
@@ -93,6 +96,7 @@ while (("$#")); do
         --push-models) _models+=("$2"); shift 2 ;;
         --sync-check) _sync_check=1; shift ;;
         --stub)       _stub=1; shift ;;
+        --profiling)  _profiling=1; shift ;;
         --shell)      _shell=1; shift ;;
         --)           shift; _cmd="$*"; break ;;
         *) echo "Invalid option $1"; exit 1 ;;
@@ -241,6 +245,7 @@ if [ "$_sync_check" = 1 ]; then
     # masked by an unchanged build tree
     _tree_hash=$( { ( cd "$_build_dir" && find . -type f -printf '%P %s %T@\n' )
                     md5sum "$_script_dir/docker-compose-run.yml" \
+                           "$_script_dir/docker-compose-profiling.yml" \
                            "$_script_dir/run_in_container.sh" \
                            "$_script_dir/p1_race.sh" 2>/dev/null; } 2>/dev/null \
                   | LC_ALL=C sort | md5sum 2>/dev/null | awk '{print $1}' ) || _tree_hash=''
@@ -254,7 +259,7 @@ if [ "${_skip_sync:-0}" != 1 ]; then
 echo "--- syncing build_gaudi + docker-gaudi to the card host ---"
 $_ssh "mkdir -p $_remote_dir/docker-gaudi $_remote_logs"
 _sync_to "$_build_dir/" "$_remote_dir/build_gaudi/"
-for _f in docker-compose-run.yml run_in_container.sh; do
+for _f in docker-compose-run.yml docker-compose-profiling.yml run_in_container.sh; do
     _sync_to "$_script_dir/$_f" "$_remote_dir/docker-gaudi/$_f"
 done
 # the determinism gate lives in the repo (docker-gaudi/p1_race.sh) so it is
@@ -305,10 +310,14 @@ fi
 
 if [ $_shell -eq 1 ]; then
     echo "--- device container shell (exit to end) ---"
-    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
+    _compose_files="-f docker-compose-run.yml"
+    [ "$_profiling" = 1 ] && _compose_files="$_compose_files -f docker-compose-profiling.yml"
+    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose $_compose_files \
            --profile device run --rm gaudi-device bash"
     exit 0
 fi
+_compose_files="-f docker-compose-run.yml"
+[ "$_profiling" = 1 ] && _compose_files="$_compose_files -f docker-compose-profiling.yml"
 
 if [ -n "$_cmd" ]; then
     echo "--- running: $_cmd ---"
@@ -339,7 +348,7 @@ if [ -n "$_cmd" ]; then
     # never run and the commit-attributed log would stay remote-only (h276 had
     # to scp one back by hand).
     _status=0
-    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
+    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose $_compose_files \
            --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi || exit 1; \
            _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown); \
            mkdir -p \$RUN_LOG_PATH/gaudi; \
@@ -357,7 +366,7 @@ else
     # is an `up` flag and recent compose builds reject it on `run`
     # h280: same `set -e` capture fix as the `-- <cmd>` block above.
     _status=0
-    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose -f docker-compose-run.yml \
+    $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose $_compose_files \
            --profile device run --rm -T gaudi-device" \
         || _status=$?
 fi
