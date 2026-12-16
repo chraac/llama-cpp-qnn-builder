@@ -427,6 +427,7 @@ KERNEL set_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/set
 KERNEL shuf_probe | optin | env-gated A/B variant; kernel bite: kernels/tests/shuf_probe_test.cpp
 KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/tests/shuffle_transpose_f32_test.cpp
 KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
+KERNEL closer_fused | optin | h1372 candidate C1: the fused pass closer — one TPC launch that spins on every queue's last published word then stores the pass sequence into the host-mapped completion page (own ELF, selected by GGML_GAUDI_BATCH_CLOSER_FUSED; card-only, no sim test by design)
 KERNEL signal_retry | optin | h1317 item 8: the tail-signal publish with a bounded retry on a zero read of the sequence word (its own ELF, selected by GGML_GAUDI_BATCH_SIGNAL_RETRY; card-only, no sim test by design)
 KERNEL signal_dual | optin | h1317 item 9: the tail-signal publish that also stores the same value into a spare word (its own ELF, selected by GGML_GAUDI_BATCH_SIGNAL_DUAL; card-only, no sim test by design)
 KERNEL signal_const | optin | h1317 item 10: the const-flag protocol's publish — no load, stores the constant 1 (its own ELF, selected by GGML_GAUDI_BATCH_PUBLISH_CONST for every mailbox-word publish; card-only, no sim test by design)
