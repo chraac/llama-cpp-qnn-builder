@@ -140,12 +140,12 @@ for a in $ARMS; do
     l10="$(grep -a 'L10 pass cache FINAL:' "$log" | tail -1 | sed 's/^\[gaudi-timing\] --- //')"
     mb="$(grep -a 'mailbox host:' "$log" | tail -1 | sed 's/^\[gaudi-timing\] --- //')"
     spt="$(grep -a '^\[scal-pass-timing\]' "$log" | tail -1)"
-    chunkline="$(grep -a '--- chunks:' "$log" | tail -1 | sed 's/^\[gaudi-timing\] --- //')"
+    chunkline="$(grep -a -e '--- chunks:' "$log" | tail -1 | sed 's/^\[gaudi-timing\] --- //')"
     npass=$(grep -a -c '^pass,' "$csv" 2>/dev/null || true)
     npass=${npass:-0}
     rowstat="$(awk -v want="$ops" -F, '$1=="pass"{n++; s+=$4; if(n==1||$4<mn)mn=$4; if(n==1||$4>mx)mx=$4; b[$6]++; if($5!=want) bada++}
                        END{if(!n){print "n=0"; exit}
-                           printf "n=%d mean=%.2f min=%.2f max=%.2f a=%s bada=%d b=", n, s/n, mn, mx, $5, bada+0;
+                           printf "n=%d mean=%.2f min=%.2f max=%.2f a_want=%s bada=%d b=", n, s/n, mn, mx, want, bada+0;
                            for(k in b) printf "%s:%d ", k, b[k]}' "$csv" 2>/dev/null | sed 's/ $//')"
     [ -n "$rowstat" ] || rowstat="n=0"
 
