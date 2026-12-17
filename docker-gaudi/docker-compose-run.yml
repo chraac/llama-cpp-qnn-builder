@@ -66,9 +66,9 @@ services:
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
-      # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
+      # h1369: the fast L10 prepared-pass key fold; default ON since h1385 ("0" opts out)
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
-      # h1376: the fast scal-list cache key (h1375 host profile); strict opt-in, OFF unless set
+      # h1376: the fast scal-list cache key (h1375 host profile); default ON since h1385 ("0" opts out)
       GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       # h1378: batch-wait timeout clock throttle; strict opt-in, OFF unless set
       GGML_GAUDI_WAIT_CLOCK_THROTTLE: ${GGML_GAUDI_WAIT_CLOCK_THROTTLE:-}
@@ -1045,9 +1045,9 @@ services:
       GGML_GAUDI_PC_DIFF: ${GGML_GAUDI_PC_DIFF:-}
       # h908: price the L10 per-pass key fold; off unless set (prints at exit)
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
-      # h1369: the fast L10 prepared-pass key fold; strict opt-in, OFF unless set
+      # h1369: the fast L10 prepared-pass key fold; default ON since h1385 ("0" opts out)
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
-      # h1376: the fast scal-list cache key (h1375 host profile); strict opt-in, OFF unless set
+      # h1376: the fast scal-list cache key (h1375 host profile); default ON since h1385 ("0" opts out)
       GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       # h1378: batch-wait timeout clock throttle; strict opt-in, OFF unless set
       GGML_GAUDI_WAIT_CLOCK_THROTTLE: ${GGML_GAUDI_WAIT_CLOCK_THROTTLE:-}
@@ -1364,7 +1364,7 @@ services:
       GGML_GAUDI_BATCH_RING_WORDS: ${GGML_GAUDI_BATCH_RING_WORDS:-}
       # pass chunk cap (default 256; the driver rejects > 512)
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
-      # h1358: the decode-only op-count cut (default 0 = off)
+      # h1358/h1361: the decode-only op-count cut at 7, guarded to small graphs; default ON since h1385 ("0" opts out)
       GGML_GAUDI_BATCH_CUT_OPS: ${GGML_GAUDI_BATCH_CUT_OPS:-}
       # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
       # the driver's 30 s default). Passed via hlthunk_command_submission_timeout
