@@ -604,12 +604,13 @@ services:
       # = off (split closer); refused under every closer diagnostic and depth 2.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_FUSED: ${GGML_GAUDI_BATCH_CLOSER_FUSED:-}
-      # h1381 (C-A): place the fused closer on an idle TPC launch queue; strict
-      # opt-in (exactly "1" = ON, unset/empty/"0"/other = OFF), depth 1 only.
+      # h1381 (C-A): place the fused closer on an idle TPC launch queue. DEFAULT
+      # ON since h1386: unset/empty/other = ON, exactly "0" opts out, depth 1
+      # only.
       GGML_GAUDI_BATCH_CLOSER_EARLY: ${GGML_GAUDI_BATCH_CLOSER_EARLY:-}
       # h1382 (C-C): fold the closer queue's own tail signal into the tailfold
       # closer's prologue (its own ELF); strict opt-in (exactly "1" = ON),
-      # C-A wins if both set.
+      # C-A wins if both set (needs EARLY=0).
       GGML_GAUDI_BATCH_CLOSER_TAILFOLD: ${GGML_GAUDI_BATCH_CLOSER_TAILFOLD:-}
       # h1317 item 23: one signal_const chunk between the closer wait and the
       # closer signal (slot 23); it runs only if the closer wait retired.
@@ -924,12 +925,13 @@ services:
       # = off (split closer); refused under every closer diagnostic and depth 2.
       # Forwarded in both run services.
       GGML_GAUDI_BATCH_CLOSER_FUSED: ${GGML_GAUDI_BATCH_CLOSER_FUSED:-}
-      # h1381 (C-A): place the fused closer on an idle TPC launch queue; strict
-      # opt-in (exactly "1" = ON, unset/empty/"0"/other = OFF), depth 1 only.
+      # h1381 (C-A): place the fused closer on an idle TPC launch queue. DEFAULT
+      # ON since h1386: unset/empty/other = ON, exactly "0" opts out, depth 1
+      # only.
       GGML_GAUDI_BATCH_CLOSER_EARLY: ${GGML_GAUDI_BATCH_CLOSER_EARLY:-}
       # h1382 (C-C): fold the closer queue's own tail signal into the tailfold
       # closer's prologue (its own ELF); strict opt-in (exactly "1" = ON),
-      # C-A wins if both set.
+      # C-A wins if both set (needs EARLY=0).
       GGML_GAUDI_BATCH_CLOSER_TAILFOLD: ${GGML_GAUDI_BATCH_CLOSER_TAILFOLD:-}
       # h1317 item 23: one signal_const chunk between the closer wait and the
       # closer signal (slot 23); it runs only if the closer wait retired.
