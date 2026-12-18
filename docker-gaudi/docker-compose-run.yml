@@ -134,6 +134,10 @@ services:
       # exactly "0" is the opt-out (same-binary A/B). Read once in the
       # knob's constructor.
       GGML_GAUDI_Q4_F16_TPC: ${GGML_GAUDI_Q4_F16_TPC:-}
+      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (one 4096-row
+      # strip per serial pass; MME `ab`). Opt-in: unset / empty / "0" = OFF;
+      # any other non-empty value = ON. Read once in ops_knobs.
+      GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -1116,6 +1120,10 @@ services:
       # exactly "0" is the opt-out (same-binary A/B). Read once in the
       # knob's constructor.
       GGML_GAUDI_Q4_F16_TPC: ${GGML_GAUDI_Q4_F16_TPC:-}
+      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (one 4096-row
+      # strip per serial pass; MME `ab`). Opt-in: unset / empty / "0" = OFF;
+      # any other non-empty value = ON. Read once in ops_knobs.
+      GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)

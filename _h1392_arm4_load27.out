@@ -1,0 +1,30 @@
+host       : chraac@192.168.1.115
+remote dir : /home/chraac/gaudi-device
+build dir  : /h/code/cpp/ml/llama-cpp-qnn-builder/build_gaudi_h1391 (remote name: build_gaudi/)
+backend    : GAUDI0 (ops: ADD)
+--- syncing build_gaudi + docker-gaudi to the card host ---
+--- running: ./h1392_probe.sh load27 strips GGML_GAUDI_CLAIM_TRACE=1 ---
+ Container docker-gaudi-gaudi-device-run-98d353f80bdb Creating 
+ Container docker-gaudi-gaudi-device-run-98d353f80bdb Created 
+log file: /mnt/run_logs/gaudi/._h1392_probe.sh_load27_strips_GGML_GAUDI_CLAIM_TRACE=1.7f4b428bc8.log
+--- END load27 strips rc=0 ---
+  attest: [gaudi-device] hlthunk launcher: card "HL225", device_id 0x1020, fd 4, 95.2 GiB HBM, SRAM 49152 KiB, TPC mask 0xffffff
+  knobs: GGML_GAUDI_PASS_CACHE=1 GGML_GAUDI_CLAIM_TRACE=1 GGML_GAUDI_MME_IN_PASS=(empty) GGML_GAUDI_Q4_KXN=1 GGML_GAUDI_Q4_F16_COPY=0 GGML_GAUDI_Q4_F16_TPC=1 
+  copies built: 0 (ab: 0, abt: 0)
+  strip claim=1980 strip ENGAGED=6010 strip refused=1482
+  copy claim=0 seam ENGAGED=0
+  load time: 
+  0.01.948.350 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+  0.01.948.350 I common_memory_breakdown_print: |   - GAUDI0 (HL225)     | 97375 = 97375 + (14363 = 14059 +     181 +     122) +      -14363 |
+  0.01.948.350 I common_memory_breakdown_print: |   - Host               |                    780 =   689 +       0 +      90                |
+  0.29.662.128 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+  0.29.662.129 I common_memory_breakdown_print: |   - GAUDI0 (HL225)     | 97375 = 67791 + (14363 = 14059 +     181 +     122) +       15221 |
+  0.29.662.129 I common_memory_breakdown_print: |   - Host               |                    780 =   689 +       0 +      90                |
+  0.29.661.536 I slot print_timing: id  0 | task 0 | prompt eval time =    1104.89 ms /    62 tokens (   17.82 ms per token,    56.11 tokens per second)
+  0.29.661.537 I slot print_timing: id  0 | task 0 |        eval time =     168.12 ms /     4 tokens (   56.04 ms per token,    17.84 tokens per second)
+  faults: none in log
+  gate: PASS
+  log: /mnt/run_logs/gaudi/h1392/h1392_load27_strips_GGML_GAUDI_CLAIM_TRACE_1.7f4b428bc8.log
+--- fetching logs ---
+device run OK — logs in run_logs/gaudi/device/
+RUN_DEVICE_RC=0

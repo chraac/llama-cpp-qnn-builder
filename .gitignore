@@ -22,3 +22,4 @@ build_check/*
 /docs/*.pdf
 /matmul-ops-performance-analysis.md
 /vulkan-backend-arch.md
+_stage_bin_h*

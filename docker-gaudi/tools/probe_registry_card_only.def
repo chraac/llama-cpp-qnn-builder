@@ -170,6 +170,8 @@ GAUDI_STAGE_W_TILE_TAG | stage probe rung (h1362): tags the synthetic weight pat
 GAUDI_STAGE_DUMPFILE_PLANE | stage probe rung (h1349 Item 1): dumps the activation plane (va[0], nb x 1024 B) for the chain and fqd arms; read by gaudi-bringup only, set in the in-container command line; no shipped-backend reader
 GAUDI_STREAM_DCORE_MASK_DEFAULT | stream_probe default mask; ad-hoc sweep
 GAUDI_STREAM_STRIDE | stream_probe T19 stride arm; ad-hoc
+GAUDI_STRIP_RUNS | strip_store rung (h1391 Item 2): timed launches per arm (default 10); ad-hoc card diagnostic
+GAUDI_STRIP_WARMUP | strip_store rung (h1391 Item 2): warmup launches per arm (default 3); ad-hoc card diagnostic
 GAUDI_SW_K | sram_cb shape; ad-hoc
 GAUDI_UNIRACE_COMBOS | unirace rung (h1248 item 1): the in-flight combinations to run (all | triple | pairs | singles | a combo name); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
 GAUDI_UNIRACE_LAYOUT | unirace rung (h1248 item 1): the operand layout(s) shared | distinct | produced (an add_f32 producer per unary inside the same pass, a true RAW edge); read by gaudi-bringup only, set in the in-container command line (the h1248_race.sh form); no shipped-backend reader
@@ -190,6 +192,12 @@ GGML_GAUDI_KERNEL_PATH | kernel ELF directory override, not a probe feature knob
 GGML_GAUDI_BATCH_WAIT_TRACE | launcher reads it (per-word trace); the bringup test SETS it ("1") for the h667 word trace -- test-controlled, not a host-forwarded knob
 GAUDI_MME_DUMP | mme_hello_mul debug scan/dump; ad-hoc
 GAUDI_MME_SCAN | mme_hello_mul debug scan/dump; ad-hoc
+GAUDI_MME2_RUNS | mme2 rung (h1391 Item 1): timed iterations per arm (default 10); ad-hoc card diagnostic
+GAUDI_MME2_WARMUP | mme2 rung (h1391 Item 1): warmup iterations per arm (default 3); ad-hoc card diagnostic
+GAUDI_KXN_RUNS | kxn_strip rung (h1391 Item 3): timed iterations per arm (default 10); ad-hoc card diagnostic
+GAUDI_KXN_WARMUP | kxn_strip rung (h1391 Item 3): warmup iterations per arm (default 3); ad-hoc card diagnostic
+GAUDI_KXN_NTOK | kxn_strip rung (h1391 Item 3): comma list of token counts (default "16,512"); ad-hoc card diagnostic
+GAUDI_KXN_MODE | kxn_strip rung (h1391 Item 3): arm selector all|serial|db (default all); ad-hoc card diagnostic
 GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs -- ARM/M/N/K/SCAL and every later arm knob; ad-hoc MME card diagnostics, set in-container
 GAUDI_MCARR_* | class: the mme_scal_carrier carrier-port arms (h627: CARVE, REPS, READBACK, RINGPLACE, FORM_A, ...) -- every carrier isolation knob; ad-hoc card diagnostic, set in-container
 GAUDI_H628_* | class: the mme_scal_hlthunk_probe rung (h628 item 0: ALLOC, BYTES, ORDER, SETTLE_MS, NODESTROY) -- the alloc-compatibility isolation matrix; ad-hoc card diagnostic, set in-container

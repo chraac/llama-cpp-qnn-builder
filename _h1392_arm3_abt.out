@@ -1,0 +1,25 @@
+host       : chraac@192.168.1.115
+remote dir : /home/chraac/gaudi-device
+build dir  : /h/code/cpp/ml/llama-cpp-qnn-builder/build_gaudi_h1391 (remote name: build_gaudi/)
+backend    : GAUDI0 (ops: ADD)
+--- syncing build_gaudi + docker-gaudi to the card host ---
+--- running: ./h1392_probe.sh ppl27 abt ---
+ Container docker-gaudi-gaudi-device-run-9c1277cd2e7f Creating 
+ Container docker-gaudi-gaudi-device-run-9c1277cd2e7f Created 
+log file: /mnt/run_logs/gaudi/._h1392_probe.sh_ppl27_abt.7f4b428bc8.log
+--- END ppl27 abt rc=0 ---
+  attest: [gaudi-device] hlthunk launcher: card "HL225", device_id 0x1020, fd 4, 95.2 GiB HBM, SRAM 49152 KiB, TPC mask 0xffffff
+  knobs: GGML_GAUDI_PASS_CACHE=1 GGML_GAUDI_CLAIM_TRACE=(empty) GGML_GAUDI_MME_IN_PASS=(empty) GGML_GAUDI_Q4_KXN=0 GGML_GAUDI_Q4_F16_COPY=1 GGML_GAUDI_Q4_F16_TPC=0 
+  copies built: 400 (ab: 0, abt: 400)
+  strip claim=0 strip ENGAGED=0 strip refused=0
+  copy claim=0 seam ENGAGED=0
+  load time: 5.06.896.299 I llama_perf_context_print:        load time =   55382.95 ms
+  final: 5.06.896.186 I Final estimate: PPL = 140226.1288 +/- 5014.49150
+  chunk line md5: 9a6182b3e5f3037add1a0afd21c8b47c52d9d49b296c2e2e6c7589b94c83b380 values=100
+  L10 pass cache: [gaudi-timing] --- L10 pass cache FINAL: 19305 hits, 11701 misses (62.26 % hit), 293 stored, 293 keys ---
+  faults: none in log
+  gate: PASS
+  log: /mnt/run_logs/gaudi/h1392/h1392_ppl27_abt.7f4b428bc8.log
+--- fetching logs ---
+device run OK — logs in run_logs/gaudi/device/
+RUN_DEVICE_RC=0
