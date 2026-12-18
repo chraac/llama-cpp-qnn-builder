@@ -53,8 +53,6 @@ GAUDI_DQ_RUNS | dequant_perf rung (h570): timed launches (default 20); ad-hoc ca
 GAUDI_DQ_WARMUP | dequant_perf rung (h570): warmup launches (default 3); ad-hoc card diagnostic
 GAUDI_DQ4B_RUNS | dequant_q4_0_f16_blk128 rung (h1364): timed launches per shape (default 10); ad-hoc card diagnostic
 GAUDI_DQ4B_WARMUP | dequant_q4_0_f16_blk128 rung (h1364): warmup launches (default 3); ad-hoc card diagnostic
-GAUDI_DQ4F_RUNS | dequant_q4_0_f16 rung (h1363): timed launches per shape (default 10); ad-hoc card diagnostic
-GAUDI_DQ4F_WARMUP | dequant_q4_0_f16 rung (h1363): warmup launches (default 3); ad-hoc card diagnostic
 GAUDI_EML_DMA | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_EML_OFF | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_FCYCLE_ORDER | fence_cycle rung: fence wait/order form; ad-hoc cycle measurement
@@ -256,7 +254,6 @@ KERNEL copy_packed_f32 | optin | env-gated A/B variant; kernel bite: kernels/tes
 KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kernels/tests/copy_packed_f32_sqz0probe_test.cpp; op bite: test-backend-ops
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL dequant_q4_0_f16 | test | h1363 original-GGUF Q4_0 -> f16 strip probe body; kernel bite: kernels/tests/dequant_q4_0_f16_test.cpp
 KERNEL dequant_q4_0_f16_blk128 | test | h1364 blk128 repacked-plane Q4_0 -> f16 strip probe body; kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
