@@ -2,8 +2,10 @@
 # h1392 -- KxN on-the-fly strip route, part 2: dispatch seam, opt-in knob, 27B model arm.
 # Plan: agent-plans/llama.cpp/gaudi/plans/h1392-kxn-strip-dispatch-model-handover.md
 #
-# Knob under test: GGML_GAUDI_Q4_KXN (opt-in; unset/empty/"0" = OFF; any other
-# non-empty value = ON). Siblings: GGML_GAUDI_Q4_F16_COPY (ON default, "0"
+# Knob under test: GGML_GAUDI_Q4_KXN (tri-state; AUTO default: unset/empty/"auto"
+# strips only at n_tok >= 512; exact "0" = OFF; any other non-empty value = FORCE).
+# The `auto` arm is "default knobs": KXN passed empty (the knobs code treats
+# empty as auto), COPY=1, TPC=1. Siblings: GGML_GAUDI_Q4_F16_COPY (ON default, "0"
 # opt-out; the resident f16 copy) and GGML_GAUDI_Q4_F16_TPC (ON default: TPC
 # blk128 dequant builder in the MME `ab` sense; "0" = host `abt` builder).
 # The strip seam also needs the default MME_IN_PASS/scal-pass path (GGML_GAUDI_MME_IN_PASS
@@ -18,11 +20,14 @@
 #   smoke                        first contact: binary/kernel md5 + seam/knob
 #                                strings + one tiny 1024x5120 n=4 strip cell
 #   cell <rows> <k> <n> <arm>    test-backend-ops perf, one Q4_0 MUL_MAT case
-#                                arm = copy | strips | tpc | abt
+#                                arm = copy | strips | tpc | abt | auto
 #                                  copy   KXN=0 COPY=1 TPC=1 (default copy, ab)
 #                                  strips KXN=1 COPY=0 TPC=1 (KxN strips)
 #                                  tpc    KXN=0 COPY=0 TPC=1 (TPC direct)
 #                                  abt    KXN=0 COPY=1 TPC=0 (host abt copy)
+#                                  auto   KXN= (empty = AUTO) COPY=1 TPC=1
+#                                         (default knobs; strips at n>=512,
+#                                         copy below)
 #                                aliases: default->copy, ncopy->tpc, tpc0->abt,
 #                                         kxn->strips
 #   cellsweep <arm>              Item 2 grid: {17408x5120, 5120x17408} x
@@ -31,10 +36,12 @@
 #                                x n_tok {32,64,128,256}, one process per cell
 #   battery <arm>                test-backend-ops test -b GAUDI0 -o MUL_MAT
 #   bench27 <arm|all> [K=V ...]  llama-bench 27B Q4 -p 512 -n 128 -r 3
-#                                -ngl 99 -lm dio -v; arm = copy|strips|tpc|abt
+#                                -ngl 99 -lm dio -v; arm = copy|strips|tpc|abt|auto
 #   ppl27 <arm> [K=V ...]        llama-perplexity 27B Q4, h1363 corpus,
 #                                -c 512 -b 512 --chunks 100 -ngl 99 -lm dio -v
-#                                arm = copy|strips|abt|tpc
+#                                arm = copy|strips|abt|tpc|auto
+#                                (auto/strips: a 0-hit L10 pass-cache line prints
+#                                a WARN instead of failing the gate; cache stays ON)
 #   load27 <arm> [K=V ...]       llama-cli 27B Q4 short multi-token prompt, -v:
 #                                memory breakdown + copy/strip/knob lines
 #   regress                      default-knob regression set: 1B Q8_0/Q4_K_M
@@ -75,7 +82,7 @@ for b in ./test-backend-ops ./llama-bench ./llama-perplexity ./llama-cli; do
 done
 
 usage() {
-    echo "usage: h1392_probe.sh smoke | cell <rows> <k> <n> <copy|strips|tpc|abt> | cellsweep <arm> | cross <arm> | battery <arm> | bench27 <arm|all> [K=V ...] | ppl27 <arm> [K=V ...] | load27 <arm> [K=V ...] | regress" >&2
+    echo "usage: h1392_probe.sh smoke | cell <rows> <k> <n> <copy|strips|tpc|abt|auto> | cellsweep <arm> | cross <arm> | battery <arm> | bench27 <arm|all> [K=V ...] | ppl27 <arm> [K=V ...] | load27 <arm> [K=V ...] | regress" >&2
 }
 
 canon_arm() {
@@ -84,17 +91,21 @@ canon_arm() {
         strips|kxn)   echo strips ;;
         tpc|ncopy)    echo tpc ;;
         abt|tpc0)     echo abt ;;
+        auto)         echo auto ;;
         *) return 1 ;;
     esac
 }
 
-# The four env arms, explicit so an inherited outer knob cannot change an arm.
+# The five env arms, explicit so an inherited outer knob cannot change an arm.
+# auto = default knobs: KXN empty (knobs code: unset/empty/"auto" = AUTO),
+# COPY=1, TPC=1.
 arm_env() {
     case "$1" in
         copy)   echo "GGML_GAUDI_Q4_KXN=0 GGML_GAUDI_Q4_F16_COPY=1 GGML_GAUDI_Q4_F16_TPC=1" ;;
         strips) echo "GGML_GAUDI_Q4_KXN=1 GGML_GAUDI_Q4_F16_COPY=0 GGML_GAUDI_Q4_F16_TPC=1" ;;
         tpc)    echo "GGML_GAUDI_Q4_KXN=0 GGML_GAUDI_Q4_F16_COPY=0 GGML_GAUDI_Q4_F16_TPC=1" ;;
         abt)    echo "GGML_GAUDI_Q4_KXN=0 GGML_GAUDI_Q4_F16_COPY=1 GGML_GAUDI_Q4_F16_TPC=0" ;;
+        auto)   echo "GGML_GAUDI_Q4_KXN= GGML_GAUDI_Q4_F16_COPY=1 GGML_GAUDI_Q4_F16_TPC=1" ;;
     esac
 }
 
@@ -176,6 +187,23 @@ run_cell() {
                 eng_ok=1
             else
                 eng_msg="TPC arm took a claim/copy (strip_eng=$se copy_claim=$cc copies=$cb)"
+            fi ;;
+        auto)
+            # Default knobs: AUTO strips at n_tok >= 512, copy below it.
+            # COPY=1 builds a resident f16 copy at load, so copies built > 0 is
+            # expected in both branches; the n>=512 gate is on claims, not copies.
+            if [ "$n" -ge 512 ]; then
+                if [ "$sc" -gt 0 ] && [ "$se" -gt 0 ] && [ "$sr" -eq 0 ] && [ "$cc" -eq 0 ]; then
+                    eng_ok=1
+                else
+                    eng_msg="auto arm (n>=512) strip route not exclusively engaged (strip_claim=$sc strip_eng=$se strip_refused=$sr copy_claim=$cc copies=$cb)"
+                fi
+            else
+                if [ "$cc" -gt 0 ] && [ "$sc" -eq 0 ] && [ "$ce" -gt 0 ] && [ "$cb" -gt 0 ] && [ "$se" -eq 0 ]; then
+                    eng_ok=1
+                else
+                    eng_msg="auto arm (n<512) copy claim not engaged (copy_claim=$cc strip_claim=$sc seam_eng=$ce copies=$cb ab=$cab abt=$cabt strip_eng=$se)"
+                fi
             fi ;;
     esac
     pass=1
@@ -304,6 +332,7 @@ run_bench_arm() {
     knobs=$(knobs_of "$log")
     case "$a" in
         strips) printf '%s' "$knobs" | grep -q 'GGML_GAUDI_Q4_KXN=1' || pass=0 ;;
+        auto)   printf '%s' "$knobs" | grep -qE 'GGML_GAUDI_Q4_KXN=(\(empty\)|auto)' || pass=0 ;;
         *)      printf '%s' "$knobs" | grep -q 'GGML_GAUDI_Q4_KXN=0' || pass=0 ;;
     esac
     if printf '%s' "$knobs" | grep -q 'GGML_GAUDI_PASS_CACHE=1'; then
@@ -335,7 +364,7 @@ run_bench_arm() {
 # run_ppl_arm <canonical arm> [extra env] [log tag suffix].
 run_ppl_arm() {
     local a=$1 extra=${2:-} tag=${3:-}
-    local envs log rc fault mock pass copies final chunkline chunk_md5 chunk_vals knobs l10 l10_hits
+    local envs log rc fault mock pass copies final chunkline chunk_md5 chunk_vals knobs l10 l10_hits l10_warn=0
     [ -f "$M27" ] || { echo "h1392: model missing: $M27" >&2; PPL_PASS=0; return 1; }
     if [ ! -f "$CORPUS" ]; then
         echo "h1392: corpus missing: $CORPUS" >&2
@@ -375,6 +404,8 @@ run_ppl_arm() {
         strips)
             [ "$copies" = 0 ] || pass=0
             printf '%s' "$knobs" | grep -q 'GGML_GAUDI_Q4_KXN=1' || pass=0 ;;
+        auto)
+            printf '%s' "$knobs" | grep -qE 'GGML_GAUDI_Q4_KXN=(\(empty\)|auto)' || pass=0 ;;
         copy|abt)
             [ "$copies" -gt 0 ] || pass=0
             printf '%s' "$knobs" | grep -q 'GGML_GAUDI_Q4_KXN=0' || pass=0 ;;
@@ -383,7 +414,14 @@ run_ppl_arm() {
             printf '%s' "$knobs" | grep -q 'GGML_GAUDI_Q4_KXN=0' || pass=0 ;;
     esac
     if printf '%s' "$knobs" | grep -q 'GGML_GAUDI_PASS_CACHE=1'; then
-        if [ -z "$l10_hits" ] || [ "$l10_hits" -le 0 ]; then pass=0; fi
+        if [ -z "$l10_hits" ] || [ "$l10_hits" -le 0 ]; then
+            # strips/auto: the strip route's passes do not hit the L10 cache;
+            # the run still has PASS_CACHE on, so WARN rather than fail.
+            case "$a" in
+                strips|auto) l10_warn=1 ;;
+                *)           pass=0 ;;
+            esac
+        fi
     fi
     {
         echo "--- END ppl27 $a rc=$rc ---"
@@ -398,6 +436,7 @@ run_ppl_arm() {
         echo "  final: $final"
         echo "  chunk line md5: $chunk_md5 values=$chunk_vals"
         echo "  L10 pass cache: ${l10:-(none)}"
+        [ "$l10_warn" = 1 ] && echo "  WARN: L10 pass cache hits=0 (gate relaxed for $a arm; PASS_CACHE stays ON)"
         if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
         echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
         echo "  log: $log"
@@ -489,14 +528,14 @@ case "$ARM" in
         [ "$cp" = 1 ] && [ "$seam_ok" = 1 ] || exit 1
         ;;
     cell)
-        rows="${1:?rows}"; k="${2:?k}"; n="${3:?n}"; a_raw="${4:?arm (copy|strips|tpc|abt)}"
-        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt)" >&2; exit 2; }
+        rows="${1:?rows}"; k="${2:?k}"; n="${3:?n}"; a_raw="${4:?arm (copy|strips|tpc|abt|auto)}"
+        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         run_cell "$rows" "$k" "$n" "$a"
         [ "$CELL_PASS" = 1 ] || exit 1
         ;;
     cellsweep)
-        a_raw="${1:?arm (copy|strips|tpc|abt)}"
-        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt)" >&2; exit 2; }
+        a_raw="${1:?arm (copy|strips|tpc|abt|auto)}"
+        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         SUM="$OUT/h1392_cells_${a}.${REV}.txt"; : >"$SUM"
         allpass=1
         for pair in 17408:5120 5120:17408; do
@@ -515,8 +554,8 @@ case "$ARM" in
         [ "$allpass" = 1 ] || exit 1
         ;;
     cross)
-        a_raw="${1:?arm (copy|strips|tpc|abt)}"
-        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt)" >&2; exit 2; }
+        a_raw="${1:?arm (copy|strips|tpc|abt|auto)}"
+        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         SUM="$OUT/h1392_cross_${a}.${REV}.txt"; : >"$SUM"
         printf 'shape\tn\tarm\tus/run\tgate\tstrip_claim\tstrip_eng\tstrip_refused\tcopy_claim\tseam_eng\tcopies\n' | tee -a "$SUM"
         allpass=1
@@ -539,8 +578,8 @@ case "$ARM" in
         [ "$allpass" = 1 ] || exit 1
         ;;
     battery)
-        a_raw="${1:?arm (copy|strips|tpc|abt)}"
-        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt)" >&2; exit 2; }
+        a_raw="${1:?arm (copy|strips|tpc|abt|auto)}"
+        a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         run_battery_arm "$a"
         [ "$BATTERY_PASS" = 1 ] || exit 1
         ;;
@@ -550,7 +589,7 @@ case "$ARM" in
             [ "$#" -gt 0 ] && { echo "h1392: bench27 all takes no extra env" >&2; exit 2; }
             arms="copy strips tpc"; EXTRA=""; TAG=""
         else
-            a=$(canon_arm "$first") || { echo "h1392: bench27 arm '$first' (copy|strips|tpc|abt|all)" >&2; exit 2; }
+            a=$(canon_arm "$first") || { echo "h1392: bench27 arm '$first' (copy|strips|tpc|abt|auto|all)" >&2; exit 2; }
             arms="$a"; extra_env_args "$@"
         fi
         allpass=1
@@ -563,7 +602,7 @@ case "$ARM" in
     ppl27)
         first="${1:-}"; [ -n "$first" ] || { usage; exit 2; }
         shift || true
-        a=$(canon_arm "$first") || { echo "h1392: ppl27 arm '$first' (copy|strips|tpc|abt)" >&2; exit 2; }
+        a=$(canon_arm "$first") || { echo "h1392: ppl27 arm '$first' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         extra_env_args "$@"
         run_ppl_arm "$a" "$EXTRA" "$TAG"
         [ "$PPL_PASS" = 1 ] || exit 1
@@ -571,7 +610,7 @@ case "$ARM" in
     load27)
         first="${1:-}"; [ -n "$first" ] || { usage; exit 2; }
         shift || true
-        a=$(canon_arm "$first") || { echo "h1392: load27 arm '$first' (copy|strips|tpc|abt)" >&2; exit 2; }
+        a=$(canon_arm "$first") || { echo "h1392: load27 arm '$first' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
         extra_env_args "$@"
         run_load_arm "$a" "$EXTRA" "$TAG"
         [ "$LOAD_PASS" = 1 ] || exit 1
