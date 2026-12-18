@@ -129,6 +129,11 @@ services:
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.
       GGML_GAUDI_Q4_F16_COPY: ${GGML_GAUDI_Q4_F16_COPY:-}
+      # h1364b: build that copy ON THE DEVICE with the blk128 dequant TPC
+      # kernel (MME `ab` sense) instead of the host builder. ON by default;
+      # exactly "0" is the opt-out (same-binary A/B). Read once in the
+      # knob's constructor.
+      GGML_GAUDI_Q4_F16_TPC: ${GGML_GAUDI_Q4_F16_TPC:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -1106,6 +1111,11 @@ services:
       # takes them for more than one token. ON by default; exactly "0" is the
       # opt-out. Read once in the knob's constructor.
       GGML_GAUDI_Q4_F16_COPY: ${GGML_GAUDI_Q4_F16_COPY:-}
+      # h1364b: build that copy ON THE DEVICE with the blk128 dequant TPC
+      # kernel (MME `ab` sense) instead of the host builder. ON by default;
+      # exactly "0" is the opt-out (same-binary A/B). Read once in the
+      # knob's constructor.
+      GGML_GAUDI_Q4_F16_TPC: ${GGML_GAUDI_Q4_F16_TPC:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)

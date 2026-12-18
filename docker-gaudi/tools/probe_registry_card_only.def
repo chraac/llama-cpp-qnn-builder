@@ -254,7 +254,7 @@ KERNEL copy_packed_f32 | optin | env-gated A/B variant; kernel bite: kernels/tes
 KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kernels/tests/copy_packed_f32_sqz0probe_test.cpp; op bite: test-backend-ops
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL dequant_q4_0_f16_blk128 | test | h1364 blk128 repacked-plane Q4_0 -> f16 strip probe body; kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
+KERNEL dequant_q4_0_f16_blk128 | shipped | h1364b: the MME resident-copy Q4_0 dequant (GGML_GAUDI_Q4_F16_TPC default ON); kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2_accx2 | dead | no dispatch or test reference (manifest + build only); dead ELF
