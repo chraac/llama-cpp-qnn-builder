@@ -252,44 +252,15 @@ KERNEL copy_packed_f32 | optin | env-gated A/B variant; kernel bite: kernels/tes
 KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kernels/tests/copy_packed_f32_sqz0probe_test.cpp; op bite: test-backend-ops
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL flash_attn_ext_f32_abl_kv | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL flash_attn_ext_f32_abl_red | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL flash_attn_ext_f32_abl_soft | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2_accx2 | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL flash_attn_ext_f32_maskscalar | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL flash_attn_ext_f32_maskscalar_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL flash_attn_ext_f32_x2dot | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL flash_attn_ext_f32_x2dot_base | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gated_delta_net_f32_abl2_attn | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_kq | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_load | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_pro | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_qk | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_reduce | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_abl2_state | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_cephes | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_daddr | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gated_delta_net_f32_fused | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_noflush2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_pipe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_rb1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gated_delta_net_f32_rb16 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_rb2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_rb4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gated_delta_net_f32_skel2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gated_delta_net_f32_uj8 | optin | env-gated A/B variant; kernel bite: kernels/tests/gated_delta_net_f32_uj8_test.cpp
-KERNEL gdn_abl_attn | test | bringup-probe / kernel-test body only; not a shipped dispatch target
-KERNEL gdn_abl_load | test | bringup-probe / kernel-test body only; not a shipped dispatch target
-KERNEL gdn_abl_reduce | test | bringup-probe / kernel-test body only; not a shipped dispatch target
-KERNEL gdn_abl_skeleton | test | bringup-probe / kernel-test body only; not a shipped dispatch target
-KERNEL gdn_abl_state | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL gdn_block_f32 | shipped | dispatch default; kernel bite: kernels/tests/gdn_block_f32_test.cpp
-KERNEL gdn_red_x2q | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gdn_red_x2q_rb1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gdn_red_x2q_rb2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gdn_red_x2q_rb4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemm_f16_wide_tok | shipped | dispatch default; kernel bite: kernels/tests/gemm_f16_wide_tok_test.cpp
 KERNEL gemv_f32_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_f32_abl_gone | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -299,17 +270,8 @@ KERNEL gemv_f32_tok2 | optin | env-gated A/B variant; kernel bite: kernels/tests
 KERNEL gemv_f32_tok4 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_f32_test.cpp
 KERNEL gemv_iq4_xs_lanes | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
 KERNEL gemv_iq4_xs_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
-KERNEL gemv_mxfp4_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_mxfp4_abl_idx | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_mxfp4_abl_lut | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_mxfp4_abl_mac | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_mxfp4_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_mxfp4_lanes_tok4 | shipped | dispatch default; op bite: test-backend-ops
-KERNEL gemv_q4_0_abl_act | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_abl_gone | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_q4_0_abl_mac | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_q4_0_abl_unp | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_q4_0_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_bias_sp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_bias_splp | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_bias_splp_negbias | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -327,25 +289,18 @@ KERNEL gemv_q4_0_blk128shuf_xp_r256_noshuf | test | h1362: the 256-row xp body a
 KERNEL gemv_q4_0_blk128shuf_xp_r256_noact | test | h1362: the 256-row xp body as a timing ablation with the operand shuffles and the activation loads removed (wrong output by design); driven by the stage_probe fixture arm GAUDI_STAGE_BODY=xp256noact, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_r256_noact_c0x2 | test | h1362: the noact 256-row xp body as a timing ablation with the c0 loop unrolled by 2 (wrong output by design); driven by the stage_probe fixture arm GAUDI_STAGE_BODY=xp256noactc0x2, no sim test by design
 KERNEL gemv_q4_0_blk128shuf_xp_r256_noact_bx2 | test | h1362: the noact 256-row xp body as a timing ablation with the b loop unrolled by 2 (wrong output by design); driven by the stage_probe fixture arm GAUDI_STAGE_BODY=xp256noactbx2, no sim test by design
-KERNEL gemv_q4_0_blk128bias_xr_fq | test | h1345: the fused quantizer + GEMV probe body (shape C, the column quantized into local memory); named ELF only, no fixture drives it yet, no sim test by design
 KERNEL gemv_q4_0_blk128bias_xr_r256_c0x2 | optin | decode-optimization-phase4 item A: the fused residual body (bias_xr) at a 256-row work item with the c0 loop unrolled by 2; driven by the stage_probe fixture arm GAUDI_STAGE_BODY=bias256c0x2 and opt-in on the card by GGML_GAUDI_GEMV_FFN_OUT_R256 (ffn_out only), no sim test by design
 KERNEL gemv_q4_0_epix2 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_epix2_base | dead | no dispatch or test reference (manifest + build only); dead ELF
-KERNEL gemv_q4_0_gu1 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_k2_pipe0 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_k2_pipe1 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_k2_pipe2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_k2_pipe4 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_lanes_gu | shipped | dispatch default; op bite: test-backend-ops
-KERNEL gemv_q4_0_lanes_gu1p | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_lanes_gu2 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_lanes_gu4 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_lanes_guw | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_lanes_tok4 | shipped | dispatch default; op bite: test-backend-ops
 KERNEL gemv_q4_0_lanes_tok_blk128probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL gemv_q4_0_lanes_tok_zw4 | shipped | dispatch default; op bite: test-backend-ops
 KERNEL gemv_q4_0_lanes_tok_zw4_csplit | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
-KERNEL gemv_q4_0_lshr | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_pdpd | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_pf4 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q4_0_u4cvt | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -367,7 +322,6 @@ KERNEL gemv_q6_k_lanes_pre_k21 | optin | env-gated A/B variant or diagnostic bod
 KERNEL gemv_q6_k_lanes_tok2 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q6_k_test.cpp
 KERNEL gemv_q6_k_tok4_uj2 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q6_k_test.cpp
 KERNEL gemv_q6_k_tok4_uj2_diet | test | kernel/probe body; kernel bite: kernels/tests/gemv_q6_k_test.cpp
-KERNEL gemv_q6_k_tok4_uj4 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q8_0_k14_both | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q8_0_k14_split | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q8_0_k14_xhoist | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -403,7 +357,6 @@ KERNEL gemv_q8_0_splitk4 | test | bringup-probe / kernel-test body only; not a s
 KERNEL gemv_q8_0_splitk8 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL get_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/get_rows_f32_test.cpp
 KERNEL h1317_seqprobe | optin | h1317 item 7: the invalidate-then-load witness ELF for the tail signal's read hazard (the sequence word written externally between iterations, the read form selected by a mode tensor), loaded by name from the h696_mixed rung's GAUDI_H1222_UNIT 8..15 arms; card-only, no sim test by design
-KERNEL i8_pack_blk128 | test | bringup-probe / kernel-test body only; not a shipped dispatch target
 KERNEL imac_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL k35_probe | test | kernel/probe body; kernel bite: kernels/tests/k35_probe_test.cpp
 KERNEL ld_probe | test | kernel/probe body; kernel bite: kernels/tests/ld_probe_test.cpp
@@ -412,7 +365,6 @@ KERNEL mul_f32 | shipped | dispatch default; kernel bite: kernels/tests/mul_f32_
 KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
 KERNEL quantize_q8_1_pack | optin | the GGML_GAUDI_Q4_XD_IN_PLANE=0/xr states' plane producer (not the default); kernel bite (the h1245 chain test's control arm): kernels/tests/quantize_q8_1_pack_xp_test.cpp
-KERNEL quantize_q8_1_pack_base | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL quantize_q8_1_pack_xp | shipped | dispatch default since dev c7fe10a43 (the xp pair's activation-plane packer); kernel bite: kernels/tests/quantize_q8_1_pack_xp_test.cpp; op bite: test-backend-ops
 KERNEL quantize_q8_1s | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1s_test.cpp
 KERNEL reduce_splitk | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp

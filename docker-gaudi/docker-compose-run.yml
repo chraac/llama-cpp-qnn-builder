@@ -137,7 +137,7 @@ services:
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
       GGML_GAUDI_GDN_BLOCK_CHECK: ${GGML_GAUDI_GDN_BLOCK_CHECK:-}
       # h164: GDN body by name (empty = shipped ggml_gated_delta_net_f32;
-      # ggml_gated_delta_net_f32_daddr = the derived-address prefetch body)
+      # the h1390 cleanup retired the old GDN probe variants)
       GGML_GAUDI_GDN_KERNEL: ${GGML_GAUDI_GDN_KERNEL:-}
       GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
@@ -1114,7 +1114,7 @@ services:
       GGML_GAUDI_GDN_BLOCK: ${GGML_GAUDI_GDN_BLOCK:-}
       GGML_GAUDI_GDN_BLOCK_CHECK: ${GGML_GAUDI_GDN_BLOCK_CHECK:-}
       # h164: GDN body by name (empty = shipped ggml_gated_delta_net_f32;
-      # ggml_gated_delta_net_f32_daddr = the derived-address prefetch body)
+      # the h1390 cleanup retired the old GDN probe variants)
       GGML_GAUDI_GDN_KERNEL: ${GGML_GAUDI_GDN_KERNEL:-}
       GGML_GAUDI_ARENA_SEED: ${GGML_GAUDI_ARENA_SEED:-}
       # opt-in: claim the delta-net tower's SCALE/UNARY ops (measured
