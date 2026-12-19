@@ -206,6 +206,11 @@ services:
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
+      # h1403: the native FP8 E4M3 MUL_MAT path (ggml_mul_mat_ext scales,
+      # OCP->fp8_143 weight plane, activation quant, claim, NATIVE_FP8
+      # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
+      # anything else reads as OFF with a warning. Default OFF.
+      GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
       # h766: the claim's completion object. Unset/empty/"0" = the descriptor
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
@@ -1209,6 +1214,11 @@ services:
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
+      # h1403: the native FP8 E4M3 MUL_MAT path (ggml_mul_mat_ext scales,
+      # OCP->fp8_143 weight plane, activation quant, claim, NATIVE_FP8
+      # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
+      # anything else reads as OFF with a warning. Default OFF.
+      GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
       # h766: the claim's completion object. Unset/empty/"0" = the descriptor
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
