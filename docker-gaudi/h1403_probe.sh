@@ -64,6 +64,12 @@
 #                                build tree (knobs, mme-desc, launch-hlthunk)
 #                                and the fp8 sim twin; log
 #                                $OUT/h1403_hosttests.${REV}.log
+#   testcell <N> <K> <n> [mode] [K=V ...]
+#                                correctness of one production-shaped F8
+#                                MUL_MAT case: same --test-file case as `cell`
+#                                but `test-backend-ops test` (compares GAUDI0
+#                                against CPU through the NATIVE_FP8 5e-3 gate).
+#                                Log: $OUT/h1403_testcell_<N>x<K>_n<n>_<mode>.${REV}.log
 #
 # Every arm: rev/md5 header, device attestation ('hlthunk launcher: card')
 # recorded, MOCK launcher rejected, fault regex checked (a fault ends the arm
@@ -438,6 +444,68 @@ case "$ARM" in
         extra_env_args "$@"
         run_f8only "$tag$TAG" "$EXTRA"
         [ "$F8_PASS" = 1 ] || exit 1
+        ;;
+    testcell)
+        rows="${1:?N (rows)}"; k="${2:?K}"; n="${3:?n_tok}"; shift 3 || true
+        mode="${1:-dyn}"
+        case "$mode" in dyn|in|vec|vecin) shift || true ;; *) mode="dyn" ;; esac
+        extra_env_args "$@"
+        tag="testcell_${rows}x${k}_n${n}_${mode}"
+        cf="$CASES/${tag}.cases"; log="$OUT/h1403_${tag}.${REV}.log"
+        line=$(case_line "$rows" "$k" "$n" "$mode") || { echo "bad mode" >&2; exit 1; }
+        echo "$line" >"$cf"
+        {
+            echo "=== h1403 $tag @ rev=$REV $(date -u +%FT%TZ) ==="
+            echo "binary: $(md5sum ./test-backend-ops ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
+            echo "cmd: ./test-backend-ops test -b GAUDI0 --test-file $cf"
+            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_FP8=1 GGML_GAUDI_CLAIM_TRACE=1$EXTRA"
+            echo "--- BEGIN $tag ---"
+        } >"$log" 2>&1
+        timeout "$CELL_TIMEOUT" env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_FP8=1 \
+            GGML_GAUDI_CLAIM_TRACE=1 GGML_TEST_PRINT_ERR=1 $EXTRA ./test-backend-ops test -b GAUDI0 --test-file "$cf" </dev/null >>"$log" 2>&1
+        rc=$?
+        clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | tr -d '\r')
+        ok_n=$(printf '%s\n' "$clean" | grep -acE ': OK$' || true)
+        fail_n=$(printf '%s\n' "$clean" | grep -acE ': FAIL$' || true)
+        # the generic --test-file comparator gates on the default 5e-4 NMSE;
+        # an F8 quantized case is judged on the NATIVE_FP8 5e-3 gate instead.
+        err_nmse=$(printf '%s\n' "$clean" | awk '/^\[ERRDBG\]/{if ($2+0 > m) m=$2+0; n++} END{if (n>0) printf "%.9g", m; else print "none"}')
+        err_lines=$(printf '%s\n' "$clean" | grep -ac '^\[ERRDBG\]' || true)
+        err_ok=1
+        [ "$err_lines" -gt 0 ] || err_ok=0
+        awk -v e="$err_nmse" 'BEGIN{exit !(e+0 <= 5e-3)}' || err_ok=0
+        eng=$(fp8_engaged "$log"); ref=$(fp8_refused "$log"); planes=$(fp8_planes "$log"); errs=$(fp8_errs "$log")
+        fault=0; grep -aqE "$FAULT_RE" "$log" && fault=1
+        mock=0; grep -aq 'MOCK launcher' "$log" && mock=1
+        pass=1
+        [ "$fault" = 0 ] || pass=0
+        [ "$mock" = 0 ] || pass=0
+        [ "$eng" -gt 0 ] || pass=0
+        [ "$ref" -eq 0 ] || pass=0
+        [ "$errs" -eq 0 ] || pass=0
+        [ "$err_ok" = 1 ] || pass=0
+        {
+            echo "--- END $tag rc=$rc ---"
+            [ "$rc" = 124 ] && echo "  !! TIMED OUT after ${CELL_TIMEOUT}s"
+            echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
+            echo "  harness lines: OK=$ok_n FAIL=$fail_n (the generic comparator's own 5e-4 gate)"
+            echo "  NMSE: ${err_nmse} over $err_lines case(s) (NATIVE_FP8 gate 5e-3: $([ "$err_ok" = 1 ] && echo PASS || echo FAIL))"
+            printf '%s\n' "$clean" | grep -aE '^\[ERRDBG\]' | tail -2 | sed 's/^/  /'
+            echo "  fp8 claim ENGAGED=$eng refused=$ref planes built=$planes errors=$errs"
+            if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+            echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
+            echo "  log: $log"
+        } | tee -a "$log"
+        [ "$pass" = 1 ] || exit 1
+        ;;
+    testcells)
+        rc=0
+        for spec in "17408 5120 1 dyn" "17408 5120 64 dyn" "5120 5120 8 dyn" "17408 512 1 dyn" \
+                    "1024 5120 4 dyn" "1024 5120 4 in" "1024 5120 4 vec"; do
+            # shellcheck disable=SC2086
+            bash ./h1403_probe.sh testcell $spec || rc=1
+        done
+        exit $rc
         ;;
     hosttests)
         log="$OUT/h1403_hosttests.${REV}.log"
