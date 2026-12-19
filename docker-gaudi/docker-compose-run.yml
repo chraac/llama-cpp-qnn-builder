@@ -211,6 +211,18 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
+      # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
+      # Forwarded in both run services so --env reaches the container.
+      GAUDI_F8_K: ${GAUDI_F8_K:-}
+      GAUDI_F8_N: ${GAUDI_F8_N:-}
+      GAUDI_F8_TOK: ${GAUDI_F8_TOK:-}
+      GAUDI_F8_RUNS: ${GAUDI_F8_RUNS:-}
+      GAUDI_F8_WARMUP: ${GAUDI_F8_WARMUP:-}
+      GAUDI_F8_CHECK: ${GAUDI_F8_CHECK:-}
+      GAUDI_F8_PARTS: ${GAUDI_F8_PARTS:-}
+      GAUDI_F8_DCORE_MASK: ${GAUDI_F8_DCORE_MASK:-}
+      GAUDI_F8_KERNEL: ${GAUDI_F8_KERNEL:-}
       # h766: the claim's completion object. Unset/empty/"0" = the descriptor
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
@@ -1219,6 +1231,18 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
+      # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
+      # Forwarded in both run services so --env reaches the container.
+      GAUDI_F8_K: ${GAUDI_F8_K:-}
+      GAUDI_F8_N: ${GAUDI_F8_N:-}
+      GAUDI_F8_TOK: ${GAUDI_F8_TOK:-}
+      GAUDI_F8_RUNS: ${GAUDI_F8_RUNS:-}
+      GAUDI_F8_WARMUP: ${GAUDI_F8_WARMUP:-}
+      GAUDI_F8_CHECK: ${GAUDI_F8_CHECK:-}
+      GAUDI_F8_PARTS: ${GAUDI_F8_PARTS:-}
+      GAUDI_F8_DCORE_MASK: ${GAUDI_F8_DCORE_MASK:-}
+      GAUDI_F8_KERNEL: ${GAUDI_F8_KERNEL:-}
       # h766: the claim's completion object. Unset/empty/"0" = the descriptor
       # SOB poll, byte-identical; ON = scal's compute completion group. Also
       # forwarded so --env reaches the container (an unlisted knob is dropped).
