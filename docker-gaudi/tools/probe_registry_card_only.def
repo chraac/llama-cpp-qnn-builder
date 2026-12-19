@@ -205,6 +205,7 @@ GAUDI_KXN_MODE | kxn_strip rung (h1391 Item 3): arm selector all|serial|db (defa
 GAUDI_KXN_DB | kxn_strip rung (h1394 Item 2): db arm chain selector cumulative|disjoint (default cumulative); ad-hoc card diagnostic
 GAUDI_KXN_DQ_KERNEL | kxn_strip rung (h1398): dequant kernel ELF name selector (default dequant_q4_0_f16_blk128); ad-hoc card diagnostic
 GAUDI_KXN_PLANT | kxn_strip rung (h1394 Item 2): negative plant for the cumulative db arm (default off; 1 = wrong record-1 cast target); ad-hoc card diagnostic
+GAUDI_WIDEN_* | class: the widen_scale_probe rung (h1402 Item 2: RUNS, WARMUP, SHAPES, DTYPES, ARMS) -- the MME C per-output-channel scale epilogue cost arm (zero/plain/scaled/sscale at f32 dst); ad-hoc, model-free card diagnostic, set in-container
 GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs -- ARM/M/N/K/SCAL and every later arm knob; ad-hoc MME card diagnostics, set in-container
 GAUDI_MCARR_* | class: the mme_scal_carrier carrier-port arms (h627: CARVE, REPS, READBACK, RINGPLACE, FORM_A, ...) -- every carrier isolation knob; ad-hoc card diagnostic, set in-container
 GAUDI_H628_* | class: the mme_scal_hlthunk_probe rung (h628 item 0: ALLOC, BYTES, ORDER, SETTLE_MS, NODESTROY) -- the alloc-compatibility isolation matrix; ad-hoc card diagnostic, set in-container
@@ -380,6 +381,13 @@ KERNEL imac_probe | optin | env-gated A/B variant or diagnostic body; not a defa
 KERNEL k35_probe | test | kernel/probe body; kernel bite: kernels/tests/k35_probe_test.cpp
 KERNEL ld_probe | test | kernel/probe body; kernel bite: kernels/tests/ld_probe_test.cpp
 KERNEL mme_chain | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
+KERNEL mme_epilogue_nop | test | h1402 Item 2: the zero-traffic launch-floor reference for the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp (NopLeavesDst)
+KERNEL mme_epilogue_scale_bf16 | test | h1402 Item 2: C bf16 -> f32 dst with per-output-channel w_scale[n] * scalar x_scale; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
+KERNEL mme_epilogue_scale_f32 | test | h1402 Item 2: C f32 -> f32 dst with per-output-channel w_scale[n] * scalar x_scale; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
+KERNEL mme_epilogue_sscale_bf16 | test | h1402 Item 2: C bf16 -> f32 dst with scalar w_scale * scalar x_scale; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
+KERNEL mme_epilogue_sscale_f32 | test | h1402 Item 2: C f32 -> f32 dst with scalar w_scale * scalar x_scale; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
+KERNEL mme_epilogue_widen_bf16 | test | h1402 Item 2: plain C bf16 -> f32 dst widen on the MME C layout; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
+KERNEL mme_epilogue_widen_f32 | test | h1402 Item 2: plain C f32 -> f32 dst store on the MME C layout; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
 KERNEL mul_f32 | shipped | dispatch default; kernel bite: kernels/tests/mul_f32_test.cpp
 KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
