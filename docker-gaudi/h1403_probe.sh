@@ -37,12 +37,16 @@
 #                                same case with GGML_GAUDI_CLAIM_TRACE=1 (census,
 #                                not a timing arm): gates on fp8 ENGAGED > 0 and
 #                                zero refusals; counts claims/planes/refusals.
-#   cellsweep [mode] [tag]
+#   cellsweep [mode] [tag] [K=V ...]
 #                                production grid: {17408x5120, 5120x17408} x
 #                                n {1,2,4,8,16,64,128,256,512} + the other five
 #                                27B shapes at n=512 (1024x5120, 5120x6144,
 #                                6144x5120, 10240x5120, 12288x5120), one
-#                                process per cell. Table:
+#                                process per cell. A non-empty tag suffixes
+#                                every cell log name too, so a tagged sweep
+#                                never overwrites the baseline cells; extra
+#                                K=V tokens are appended to every cell's env.
+#                                Table:
 #                                $OUT/h1403_cells_<mode>[_<tag>].${REV}.txt
 #   battery [tag] [K=V ...]      test-backend-ops test -b GAUDI0 -o MUL_MAT with
 #                                GGML_GAUDI_FP8=1 GGML_GAUDI_CLAIM_TRACE=1 (extra
@@ -56,6 +60,10 @@
 #                                5e-3 NATIVE_FP8 gate and every admitted case's
 #                                error are visible. Log:
 #                                $OUT/h1403_f8only_<tag>.${REV}.log
+#   hosttests                    run the card-free host gtests staged in the
+#                                build tree (knobs, mme-desc, launch-hlthunk)
+#                                and the fp8 sim twin; log
+#                                $OUT/h1403_hosttests.${REV}.log
 #
 # Every arm: rev/md5 header, device attestation ('hlthunk launcher: card')
 # recorded, MOCK launcher rejected, fault regex checked (a fault ends the arm
@@ -370,20 +378,22 @@ case "$ARM" in
         ;;
     cellsweep)
         mode="${1:-dyn}"; tag="${2:-}"
+        if [ "$#" -ge 2 ]; then shift 2; elif [ "$#" -eq 1 ]; then shift 1; fi
         case "$mode" in dyn|in|vec|vecin) ;; *) echo "h1403: unknown mode '$mode' (dyn|in|vec|vecin)" >&2; exit 2 ;; esac
         tag_sfx=""
         [ -n "$tag" ] && tag_sfx="_$tag"
+        extra_env_args "$@"
         SUM="$OUT/h1403_cells_${mode}${tag_sfx}.${REV}.txt"
         printf 'shape\tn\tmode\tus/run\tgate\tfp8_eng\tfp8_ref\tplanes\tlog\n' >"$SUM"
         allpass=1
         for pair in 17408:5120 5120:17408; do
             rows=${pair%%:*}; k=${pair##*:}
             for n in 1 2 4 8 16 64 128 256 512; do
-                run_cell "$rows" "$k" "$n" "$mode"
+                run_cell "$rows" "$k" "$n" "$mode" "$EXTRA" "$tag_sfx"
                 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
                     "${rows}x${k}" "$n" "$mode" "${RUN_US:-none}" \
                     "$([ "$CELL_PASS" = 1 ] && echo PASS || echo FAIL)" \
-                    "$CELL_ENG" "$CELL_REF" "$CELL_PLANES" "$OUT/h1403_cell_${rows}x${k}_n${n}_${mode}.${REV}.log" | tee -a "$SUM"
+                    "$CELL_ENG" "$CELL_REF" "$CELL_PLANES" "$OUT/h1403_cell_${rows}x${k}_n${n}_${mode}${tag_sfx}.${REV}.log" | tee -a "$SUM"
                 if [ "$CELL_PASS" != 1 ]; then
                     allpass=0
                     echo "h1403: cell failed at $pair n=$n mode=$mode -- stopping sweep"
@@ -398,11 +408,11 @@ case "$ARM" in
         if [ "$allpass" = 1 ]; then
             for pair in 1024:5120 5120:6144 6144:5120 10240:5120 12288:5120; do
                 rows=${pair%%:*}; k=${pair##*:}
-                run_cell "$rows" "$k" 512 "$mode"
+                run_cell "$rows" "$k" 512 "$mode" "$EXTRA" "$tag_sfx"
                 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
                     "${rows}x${k}" "512" "$mode" "${RUN_US:-none}" \
                     "$([ "$CELL_PASS" = 1 ] && echo PASS || echo FAIL)" \
-                    "$CELL_ENG" "$CELL_REF" "$CELL_PLANES" "$OUT/h1403_cell_${rows}x${k}_n512_${mode}.${REV}.log" | tee -a "$SUM"
+                    "$CELL_ENG" "$CELL_REF" "$CELL_PLANES" "$OUT/h1403_cell_${rows}x${k}_n512_${mode}${tag_sfx}.${REV}.log" | tee -a "$SUM"
                 if [ "$CELL_PASS" != 1 ]; then
                     allpass=0
                     echo "h1403: cell failed at $pair n=512 mode=$mode"
@@ -428,6 +438,28 @@ case "$ARM" in
         extra_env_args "$@"
         run_f8only "$tag$TAG" "$EXTRA"
         [ "$F8_PASS" = 1 ] || exit 1
+        ;;
+    hosttests)
+        log="$OUT/h1403_hosttests.${REV}.log"
+        {
+            echo "=== h1403 hosttests @ rev=$REV $(date -u +%FT%TZ) ==="
+            echo "binary: $(md5sum ./test-gaudi-knobs ./test-gaudi-mme-desc ./test-gaudi-launch-hlthunk ./sim-fp8_kernels 2>/dev/null | tr '\n' ' ')"
+            allok=1
+            for t in test-gaudi-knobs test-gaudi-mme-desc test-gaudi-launch-hlthunk sim-fp8_kernels; do
+                echo "--- $t ---"
+                if [ -x "./$t" ]; then
+                    ./$t 2>&1 | tail -12
+                    rc=${PIPESTATUS[0]}
+                    echo "  $t rc=$rc"
+                    [ "$rc" = 0 ] || allok=0
+                else
+                    echo "  !! missing ./$t"
+                    allok=0
+                fi
+            done
+            echo "hosttests gate: $([ "$allok" = 1 ] && echo PASS || echo FAIL)"
+            echo "log: $log"
+        } 2>&1 | tee "$log"
         ;;
     *)
         usage
