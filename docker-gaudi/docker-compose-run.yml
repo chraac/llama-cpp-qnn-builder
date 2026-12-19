@@ -211,6 +211,11 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
+      # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
+      # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
+      # as OFF with a warning. Default OFF. Forwarded in both run services.
+      GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
@@ -1231,6 +1236,11 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
+      # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
+      # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
+      # as OFF with a warning. Default OFF. Forwarded in both run services.
+      GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
