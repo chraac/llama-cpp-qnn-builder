@@ -137,12 +137,13 @@ case_line() {
 
 # run_cell <rows> <k> <n> <canonical arm>: one process, one log, sets RUN_US/CELL_PASS.
 run_cell() {
-    local rows=$1 k=$2 n=$3 a=$4
-    local tag="cell_${rows}x${k}_n${n}_${a}"
+    local rows=$1 k=$2 n=$3 a=$4 extra=${5:-} tag_sfx=${6:-}
+    local tag="cell_${rows}x${k}_n${n}_${a}${tag_sfx}"
     local cf="$CASES/${tag}.cases" log="$OUT/h1392_${tag}.${REV}.log"
     local line envs
     line=$(case_line "$rows" "$k" "$n") || { CELL_PASS=0; return 1; }
     envs=$(arm_env "$a") || { CELL_PASS=0; return 1; }
+    envs="$envs$extra"
     echo "$line" >"$cf" || { CELL_PASS=0; return 1; }
     {
         echo "=== h1392 $tag @ rev=$REV $(date -u +%FT%TZ) ==="
@@ -223,7 +224,7 @@ run_cell() {
         echo "  us/run: ${RUN_US:-"(none)"}"
         echo "  knobs: $(knobs_of "$log")"
         echo "  strip claim=$sc strip ENGAGED=$se strip refused=$sr"
-        echo "  strip sample: $(grep -aE 'strip claim .* strips [0-9]+ strip_n' "$log" | head -1 | sed 's/\x1b\[[0-9;]*m//g')"
+        echo "  strip sample: $(grep -aE 'strip claim .* strips [0-9]+ (strip_n|strip_width)' "$log" | head -1 | sed 's/\x1b\[[0-9;]*m//g')"
         [ "$sr" -gt 0 ] && echo "  strip refusal: $(grep -a 'strip claim refused' "$log" | tail -1 | sed 's/\x1b\[[0-9;]*m//g')"
         echo "  copy claim=$cc seam ENGAGED=$ce copies built=$cb (ab=$cab abt=$cabt)"
         echo "  not supported: $nsupp  compare/fail lines: $bad"
@@ -240,10 +241,11 @@ run_cell() {
 
 # run_battery_arm <canonical arm>: test-backend-ops test -b GAUDI0 -o MUL_MAT.
 run_battery_arm() {
-    local a=$1
+    local a=$1 extra=${2:-} tag_sfx=${3:-}
     local envs log rc summary_line fail_lines fault mock pass t1 t2 pair sc se sr cc eng_ok eng_msg
     envs=$(arm_env "$a") || { BATTERY_PASS=0; return 1; }
-    log="$OUT/h1392_battery_${a}.${REV}.log"
+    envs="$envs$extra"
+    log="$OUT/h1392_battery_${a}${tag_sfx}.${REV}.log"
     {
         echo "=== h1392 battery $a @ rev=$REV $(date -u +%FT%TZ) ==="
         echo "binary: $(md5sum ./test-backend-ops ./libggml-gaudi.so 2>/dev/null | tr '\n' ' ')"
@@ -529,8 +531,10 @@ case "$ARM" in
         ;;
     cell)
         rows="${1:?rows}"; k="${2:?k}"; n="${3:?n}"; a_raw="${4:?arm (copy|strips|tpc|abt|auto)}"
+        shift 4 || true
         a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
-        run_cell "$rows" "$k" "$n" "$a"
+        extra_env_args "$@"
+        run_cell "$rows" "$k" "$n" "$a" "$EXTRA" "$TAG"
         [ "$CELL_PASS" = 1 ] || exit 1
         ;;
     cellsweep)
@@ -579,8 +583,10 @@ case "$ARM" in
         ;;
     battery)
         a_raw="${1:?arm (copy|strips|tpc|abt|auto)}"
+        shift || true
         a=$(canon_arm "$a_raw") || { echo "h1392: unknown arm '$a_raw' (copy|strips|tpc|abt|auto)" >&2; exit 2; }
-        run_battery_arm "$a"
+        extra_env_args "$@"
+        run_battery_arm "$a" "$EXTRA" "$TAG"
         [ "$BATTERY_PASS" = 1 ] || exit 1
         ;;
     bench27)
