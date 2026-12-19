@@ -112,11 +112,11 @@ arm_env() {
 # Selected knob resolution from the ONE `[gaudi-knobs]` line (always direct stderr).
 knobs_of() {
     grep -am1 '\[gaudi-knobs\]' "$1" 2>/dev/null \
-        | grep -aoE 'GGML_GAUDI_(Q4_KXN|Q4_F16_COPY|Q4_F16_TPC|MME_IN_PASS|CLAIM_TRACE|PASS_CACHE)=[^ ]*' \
+        | grep -aoE 'GGML_GAUDI_(Q4_KXN_STRIP_ROWS|Q4_KXN|Q4_F16_COPY|Q4_F16_TPC|MME_IN_PASS|CLAIM_TRACE|PASS_CACHE)=[^ ]*' \
         | tr '\n' ' '
 }
 
-strip_claims() { grep -acE 'strip claim .* strips [0-9]+ strip_n' "$1" 2>/dev/null || true; }
+strip_claims() { grep -acE 'strip claim .* strips [0-9]+ (strip_n|strip_width)' "$1" 2>/dev/null || true; }
 strip_engaged() { grep -ac 'mme-mulmat seam: strip ENGAGED' "$1" 2>/dev/null || true; }
 strip_refused() { grep -ac 'strip claim refused' "$1" 2>/dev/null || true; }
 copy_claims() { grep -ac 'f16-copy claim' "$1" 2>/dev/null || true; }
@@ -189,20 +189,20 @@ run_cell() {
                 eng_msg="TPC arm took a claim/copy (strip_eng=$se copy_claim=$cc copies=$cb)"
             fi ;;
         auto)
-            # Default knobs: AUTO strips at n_tok >= 512, copy below it.
+            # Default knobs: AUTO strips at n_tok >= 256 (h1399), copy below it.
             # COPY=1 builds a resident f16 copy at load, so copies built > 0 is
             # expected in both branches; the n>=512 gate is on claims, not copies.
-            if [ "$n" -ge 512 ]; then
+            if [ "$n" -ge 256 ]; then
                 if [ "$sc" -gt 0 ] && [ "$se" -gt 0 ] && [ "$sr" -eq 0 ] && [ "$cc" -eq 0 ]; then
                     eng_ok=1
                 else
-                    eng_msg="auto arm (n>=512) strip route not exclusively engaged (strip_claim=$sc strip_eng=$se strip_refused=$sr copy_claim=$cc copies=$cb)"
+                    eng_msg="auto arm (n>=256) strip route not exclusively engaged (strip_claim=$sc strip_eng=$se strip_refused=$sr copy_claim=$cc copies=$cb)"
                 fi
             else
                 if [ "$cc" -gt 0 ] && [ "$sc" -eq 0 ] && [ "$ce" -gt 0 ] && [ "$cb" -gt 0 ] && [ "$se" -eq 0 ]; then
                     eng_ok=1
                 else
-                    eng_msg="auto arm (n<512) copy claim not engaged (copy_claim=$cc strip_claim=$sc seam_eng=$ce copies=$cb ab=$cab abt=$cabt strip_eng=$se)"
+                    eng_msg="auto arm (n<256) copy claim not engaged (copy_claim=$cc strip_claim=$sc seam_eng=$ce copies=$cb ab=$cab abt=$cabt strip_eng=$se)"
                 fi
             fi ;;
     esac

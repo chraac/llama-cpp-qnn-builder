@@ -175,8 +175,45 @@ case "$ARM" in
         } | tee -a "$log"
         [ "$ok" = 1 ] || exit 1
         ;;
+    rows)
+        sr="${1:-4096}"; mode="${2:-all}"; runs="${3:-5}"; warm="${4:-2}"; ntok="${5:-16,64,512}"
+        kN="${6:-17408}"; kK="${7:-5120}"
+        case "$mode" in serial|db|all) ;; *) echo "h1394: rows mode must be serial|db|all" >&2; exit 2 ;; esac
+        dbenv=""
+        [ "$mode" = db ] && dbenv="GAUDI_KXN_DB=cumulative"
+        log="$OUT/h1394_rows${sr}_${mode}_N${kN}K${kK}.${REV}.log"
+        {
+            echo "=== h1394 rows $sr $mode N=$kN K=$kK @ rev=$REV $(date -u +%FT%TZ) ==="
+            echo "binary: $(md5sum $MD5_FILES 2>/dev/null | tr '\n' ' ')"
+            echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GAUDI_KXN_STRIP_ROWS=$sr GAUDI_KXN_N=$kN GAUDI_KXN_K=$kK GAUDI_KXN_RUNS=$runs GAUDI_KXN_WARMUP=$warm GAUDI_KXN_MODE=$mode $dbenv GAUDI_KXN_NTOK=$ntok"
+            echo "--- BEGIN rows $sr $mode N=$kN K=$kK ---"
+        } >"$log" 2>&1
+        timeout 600 env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels \
+            GAUDI_KXN_STRIP_ROWS="$sr" GAUDI_KXN_N="$kN" GAUDI_KXN_K="$kK" \
+            GAUDI_KXN_RUNS="$runs" GAUDI_KXN_WARMUP="$warm" \
+            GAUDI_KXN_MODE="$mode" $dbenv GAUDI_KXN_NTOK="$ntok" \
+            "$BIN" kxn_strip </dev/null >>"$log" 2>&1
+        rc=$?
+        fault=0; grep -aqE "$FAULT_RE" "$log" && fault=1
+        mock=0; grep -aq 'MOCK launcher' "$log" && mock=1
+        geom=0; grep -aq "\[KXN STRIP\] strip_rows=$sr " "$log" && geom=1
+        pass=0; [ "$rc" = 0 ] && [ "$fault" = 0 ] && [ "$mock" = 0 ] && [ "$geom" = 1 ] && grep -aqx '\[KXN PASS\]' "$log" && pass=1
+        {
+            echo "--- END rows $sr $mode rc=$rc ---"
+            [ "$rc" = 124 ] && echo "  !! TIMED OUT after 600s"
+            echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
+            [ "$mock" = 1 ] && echo "  !! MOCK launcher -- nothing ran on the card"
+            grep -aE '^\[KXN' "$log" | sed 's/\x1b\[[0-9;]*m//g'
+            echo "  refusals/timeouts (raw): $(grep -acE 'submit refused|STALLED|timed out|timeout' "$log")"
+            grep -aE 'submit refused|STALLED|timed out' "$log" | head -4 | sed 's/\x1b\[[0-9;]*m//g'
+            if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+            echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
+            echo "  log: $log"
+        } | tee -a "$log"
+        [ "$pass" = 1 ] || exit 1
+        ;;
     *)
-        echo "usage: h1394_probe.sh serial [runs] [warmup] [ntok] | pingpong [runs] [warmup] [ntok] | disjoint [runs] [warmup] [ntok] | plant [ntok]" >&2
+        echo "usage: h1394_probe.sh serial [runs] [warmup] [ntok] | pingpong [runs] [warmup] [ntok] | disjoint [runs] [warmup] [ntok] | plant [ntok] | rows <strip_rows> [serial|db|all] [runs] [warmup] [ntok]" >&2
         exit 2
         ;;
 esac

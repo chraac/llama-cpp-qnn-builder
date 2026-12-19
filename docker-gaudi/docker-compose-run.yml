@@ -144,10 +144,17 @@ services:
       # launch; anything else warns once and acts as "tpc". Read once in the
       # knob singleton's constructor. Test knob (not a shipped default).
       GGML_GAUDI_Q4_F16_LOAD_MODE: ${GGML_GAUDI_Q4_F16_LOAD_MODE:-}
-      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (one 4096-row
-      # strip per serial pass; MME `ab`). Opt-in: unset / empty / "0" = OFF;
-      # any other non-empty value = ON. Read once in ops_knobs.
+      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (MME `ab`).
+      # Three-state, default AUTO (unset / empty / "auto"): strips at
+      # n_tok >= 256; "0" = OFF; any other non-empty value = FORCE (all n_tok
+      # > 1, the A/B override). Read once in ops_knobs.
       GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
+      # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
+      # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
+      # multiple of 512 = that strip width (4096 restores the legacy split);
+      # anything else warns once and falls back to one full-M strip. Read once
+      # in ops_knobs.
+      GGML_GAUDI_Q4_KXN_STRIP_ROWS: ${GGML_GAUDI_Q4_KXN_STRIP_ROWS:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)
@@ -1140,10 +1147,17 @@ services:
       # launch; anything else warns once and acts as "tpc". Read once in the
       # knob singleton's constructor. Test knob (not a shipped default).
       GGML_GAUDI_Q4_F16_LOAD_MODE: ${GGML_GAUDI_Q4_F16_LOAD_MODE:-}
-      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (one 4096-row
-      # strip per serial pass; MME `ab`). Opt-in: unset / empty / "0" = OFF;
-      # any other non-empty value = ON. Read once in ops_knobs.
+      # h1392: the Q4_0 multi-token KxN on-the-fly strip route (MME `ab`).
+      # Three-state, default AUTO (unset / empty / "auto"): strips at
+      # n_tok >= 256; "0" = OFF; any other non-empty value = FORCE (all n_tok
+      # > 1, the A/B override). Read once in ops_knobs.
       GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
+      # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
+      # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
+      # multiple of 512 = that strip width (4096 restores the legacy split);
+      # anything else warns once and falls back to one full-M strip. Read once
+      # in ops_knobs.
+      GGML_GAUDI_Q4_KXN_STRIP_ROWS: ${GGML_GAUDI_Q4_KXN_STRIP_ROWS:-}
       # h104: the affine Q4_K gate/up pair (default ON; =0 is the same-binary A/B)
       GGML_GAUDI_D4_Q4K: ${GGML_GAUDI_D4_Q4K:-}
       # h112: the affine Q5_K gate/up pair (default ON; =0 is the A/B)

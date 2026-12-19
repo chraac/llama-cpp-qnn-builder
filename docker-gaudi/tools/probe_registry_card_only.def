@@ -51,6 +51,7 @@ GAUDI_DQ_K | dequant_perf rung (h570): contraction K (default 5120); ad-hoc card
 GAUDI_DQ_N | dequant_perf rung (h570): rows N (default 17408); ad-hoc card diagnostic
 GAUDI_DQ_RUNS | dequant_perf rung (h570): timed launches (default 20); ad-hoc card diagnostic
 GAUDI_DQ_WARMUP | dequant_perf rung (h570): warmup launches (default 3); ad-hoc card diagnostic
+GAUDI_DQ4B_KERNEL | dequant_q4_0_f16_blk128 rung (h1398): dequant kernel ELF name selector (default dequant_q4_0_f16_blk128); ad-hoc card diagnostic
 GAUDI_DQ4B_RUNS | dequant_q4_0_f16_blk128 rung (h1364): timed launches per shape (default 10); ad-hoc card diagnostic
 GAUDI_DQ4B_WARMUP | dequant_q4_0_f16_blk128 rung (h1364): warmup launches (default 3); ad-hoc card diagnostic
 GAUDI_EML_DMA | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
@@ -197,8 +198,12 @@ GAUDI_MME2_WARMUP | mme2 rung (h1391 Item 1): warmup iterations per arm (default
 GAUDI_KXN_RUNS | kxn_strip rung (h1391 Item 3): timed iterations per arm (default 10); ad-hoc card diagnostic
 GAUDI_KXN_WARMUP | kxn_strip rung (h1391 Item 3): warmup iterations per arm (default 3); ad-hoc card diagnostic
 GAUDI_KXN_NTOK | kxn_strip rung (h1391 Item 3): comma list of token counts (default "16,512"); ad-hoc card diagnostic
+GAUDI_KXN_STRIP_ROWS | kxn_strip rung (h1397): rows per strip (default 4096, a multiple of 512); ad-hoc card diagnostic
+GAUDI_KXN_N | kxn_strip rung (h1397): strip row count N (default 17408; N % 512 == 0); ad-hoc card diagnostic
+GAUDI_KXN_K | kxn_strip rung (h1397): contraction K (default 5120; K % 32 == 0); ad-hoc card diagnostic
 GAUDI_KXN_MODE | kxn_strip rung (h1391 Item 3): arm selector all|serial|db (default all); ad-hoc card diagnostic
 GAUDI_KXN_DB | kxn_strip rung (h1394 Item 2): db arm chain selector cumulative|disjoint (default cumulative); ad-hoc card diagnostic
+GAUDI_KXN_DQ_KERNEL | kxn_strip rung (h1398): dequant kernel ELF name selector (default dequant_q4_0_f16_blk128); ad-hoc card diagnostic
 GAUDI_KXN_PLANT | kxn_strip rung (h1394 Item 2): negative plant for the cumulative db arm (default off; 1 = wrong record-1 cast target); ad-hoc card diagnostic
 GAUDI_MMEMAT_* | class: the mme_mulmat (h597) and mme_scal_carrier (h627) rungs -- ARM/M/N/K/SCAL and every later arm knob; ad-hoc MME card diagnostics, set in-container
 GAUDI_MCARR_* | class: the mme_scal_carrier carrier-port arms (h627: CARVE, REPS, READBACK, RINGPLACE, FORM_A, ...) -- every carrier isolation knob; ad-hoc card diagnostic, set in-container
@@ -265,6 +270,7 @@ KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kern
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_q4_0_f16_blk128 | shipped | h1364b: the MME resident-copy Q4_0 dequant (GGML_GAUDI_Q4_F16_TPC default ON); kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
+KERNEL dequant_q4_0_f16_blk128_dhoist | optin | h1398: hoisted-delta A/B variant of the shipped dequant body; loaded by name from the dequant_q4_0_f16_blk128 / kxn_strip rungs (GAUDI_DQ4B_KERNEL / GAUDI_KXN_DQ_KERNEL); no sim test by design
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2_accx2 | dead | no dispatch or test reference (manifest + build only); dead ELF
