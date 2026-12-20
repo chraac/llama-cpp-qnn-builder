@@ -50,7 +50,11 @@ services:
       # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B;
       # other names refused — same pair contract as the q4 seam above).
       GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
-      # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
+      # h162/h1414: the build-skip CB cache for the host descriptor emission.
+      # Still OPT-IN (absent, empty or exactly "0" = OFF); the default flip is
+      # its own change after the card gate. It now also covers vendor_init (the
+      # per-engine prefix decision is keyed) and fence-head launches;
+      # 16,384-entry bound (~55 MiB).
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
       # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
@@ -1093,7 +1097,11 @@ services:
       # h161: picks the Q8_0 pair ELF (gu shipped; gu_hoist is the schedule A/B;
       # other names refused — same pair contract as the q4 seam above).
       GGML_GAUDI_D4_Q8_KERNEL: ${GGML_GAUDI_D4_Q8_KERNEL:-}
-      # h162: the build-skip cache for the host descriptor emission (opt-in: empty/0 = off)
+      # h162/h1414: the build-skip CB cache for the host descriptor emission.
+      # Still OPT-IN (absent, empty or exactly "0" = OFF); the default flip is
+      # its own change after the card gate. It now also covers vendor_init (the
+      # per-engine prefix decision is keyed) and fence-head launches;
+      # 16,384-entry bound (~55 MiB).
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
       GGML_GAUDI_L9: ${GGML_GAUDI_L9:-}
       # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
