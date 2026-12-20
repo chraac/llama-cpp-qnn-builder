@@ -23,3 +23,4 @@ build_check/*
 /matmul-ops-performance-analysis.md
 /vulkan-backend-arch.md
 _stage_bin_h*
+fixtures_*
