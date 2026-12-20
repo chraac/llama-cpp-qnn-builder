@@ -208,8 +208,8 @@ services:
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
       # h1403: the native FP8 E4M3 MUL_MAT path (ggml_mul_mat_ext scales,
       # OCP->fp8_143 weight plane, activation quant, claim, NATIVE_FP8
-      # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
-      # anything else reads as OFF with a warning. Default OFF.
+      # feature). Default ON since h1411: unset/empty/"1" = ON, exactly "0" =
+      # the same-binary opt-out (OFF); anything else stays ON with one warning.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
       # h1409: also build the h1404 TPC decode GEMV plane (a second fp8 weight
       # image, 2x weight bytes resident; n_tok == 1 then runs the TPC GEMV).
@@ -217,9 +217,10 @@ services:
       # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
-      # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
-      # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
-      # as OFF with a warning. Default OFF. Forwarded in both run services.
+      # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
+      # default ON since h1411: unset/empty/"1" = ON, exactly "0"
+      # = the same-binary opt-out (OFF); anything else stays ON with one
+      # warning. Forwarded in both run services.
       GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
@@ -1244,8 +1245,8 @@ services:
       GGML_GAUDI_MME_DT: ${GGML_GAUDI_MME_DT:-}
       # h1403: the native FP8 E4M3 MUL_MAT path (ggml_mul_mat_ext scales,
       # OCP->fp8_143 weight plane, activation quant, claim, NATIVE_FP8
-      # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
-      # anything else reads as OFF with a warning. Default OFF.
+      # feature). Default ON since h1411: unset/empty/"1" = ON, exactly "0" =
+      # the same-binary opt-out (OFF); anything else stays ON with one warning.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
       # h1409: also build the h1404 TPC decode GEMV plane (a second fp8 weight
       # image, 2x weight bytes resident; n_tok == 1 then runs the TPC GEMV).
@@ -1253,9 +1254,10 @@ services:
       # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
-      # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
-      # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
-      # as OFF with a warning. Default OFF. Forwarded in both run services.
+      # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
+      # default ON since h1411: unset/empty/"1" = ON, exactly "0"
+      # = the same-binary opt-out (OFF); anything else stays ON with one
+      # warning. Forwarded in both run services.
       GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.

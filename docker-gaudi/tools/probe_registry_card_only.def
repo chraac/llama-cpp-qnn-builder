@@ -271,10 +271,10 @@ KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kern
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_q4_0_f16_blk128 | shipped | h1364b: the MME resident-copy Q4_0 dequant (GGML_GAUDI_Q4_F16_TPC default ON); kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
-KERNEL fp8_amax_f32 | shipped | h1403: dynamic activation amax partials (GGML_GAUDI_FP8, opt-in); kernel bite: kernels/tests/fp8_kernels_test.cpp
-KERNEL fp8_epilogue_f32 | shipped | h1403: scaled MME C bf16 -> f32 epilogue (GGML_GAUDI_FP8, opt-in); kernel bite: kernels/tests/fp8_kernels_test.cpp
-KERNEL fp8_quant_dyn_f32 | shipped | h1403: f32 -> fp8_143 dynamic amax/240 quantizer (GGML_GAUDI_FP8, opt-in); kernel bite: kernels/tests/fp8_kernels_test.cpp
-KERNEL fp8_quant_f32 | shipped | h1403: f32 -> fp8_143 static input-scale quantizer (GGML_GAUDI_FP8, opt-in); kernel bite: kernels/tests/fp8_kernels_test.cpp
+KERNEL fp8_amax_f32 | shipped | h1403: dynamic activation amax partials (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
+KERNEL fp8_epilogue_f32 | shipped | h1403: scaled MME C bf16 -> f32 epilogue (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
+KERNEL fp8_quant_dyn_f32 | shipped | h1403: f32 -> fp8_143 dynamic amax/240 quantizer (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
+KERNEL fp8_quant_f32 | shipped | h1403: f32 -> fp8_143 static input-scale quantizer (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
 KERNEL gemv_f8_e4m3_lanes | shipped | h1404: FP8 E4M3 TPC decode GEMV (v_f8_mac_acc32 lanes-over-rows, 256-row item), GGML_GAUDI_FP8 n_tok=1 claim in mme_mul_mat_fp8_claim; kernel bite: kernels/tests/gemv_f8_e4m3_test.cpp, op bite: test-backend-ops MUL_MAT
 KERNEL dequant_q4_0_f16_blk128_dhoist | optin | h1398: hoisted-delta A/B variant of the shipped dequant body; loaded by name from the dequant_q4_0_f16_blk128 / kxn_strip rungs (GAUDI_DQ4B_KERNEL / GAUDI_KXN_DQ_KERNEL); no sim test by design
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
