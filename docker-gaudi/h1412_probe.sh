@@ -38,6 +38,8 @@ MD5_FILES="./test-backend-ops ./libggml-gaudi.so ./llama-cli ./llama-bench ./lla
 BAT_TIMEOUT="${H1412_BAT_TIMEOUT:-3600}"
 MODEL_TIMEOUT="${H1412_MODEL_TIMEOUT:-5400}"
 F_FULLF8="${H1412_FULLF8:-/mnt/models/h1409_qwen4_lossless_l0_39_f8.gguf}"
+F_MIXED="${H1412_MIXED:-/mnt/fixtures_h1405/h1405_qwen4_lossless_l0_23_f8_l24_39_q8.gguf}"
+CPU_LOGITS_MIXED="${H1412_CPU_LOGITS_MIXED:-/mnt/run_logs/gaudi/h1405/h1405_ppl_q4f8_cpu.logits}"
 M_Q4="${H1412_Q4:-models/Qwen4-35B-A3B-q4.gguf}"
 M_1B_Q8="${H1412_1B_Q8:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-bf16-Q8_0.gguf}"
 M_1B_Q4KM="${H1412_1B_Q4KM:-models/meta-llama_Meta-Llama-3.2-1B-Instruct-Q4_K_M.gguf}"
@@ -211,6 +213,49 @@ arm_ppl_fullf8() {
     return 0
 }
 
+arm_ppl_mixed() {
+    local chunks=${1:-8} ctx=${2:-64} tag=${3:-}
+    local model=$F_MIXED
+    [ -f "$model" ] || { echo "missing model $model"; exit 2; }
+    [ -s "$CORPUS" ] || { echo "missing corpus $CORPUS"; exit 2; }
+    [ -s "$CPU_LOGITS_MIXED" ] || { echo "missing CPU logits $CPU_LOGITS_MIXED"; exit 2; }
+    [ -n "$tag" ] && tag="_$tag"
+    local log="$OUT/h1412_ppl_qwen4_mixed_default${tag}.${REV}.log"
+    local envs="GGML_GAUDI_WEIGHT_ON_DEVICE=1"
+    hdr "$log" "ppl_qwen4_mixed default $chunks $ctx mmap"
+    echo "cmd: ./llama-perplexity -m $model -f $CORPUS -c $ctx -b $ctx --chunks $chunks -ngl 99 -nkvo -lm mmap --kl-divergence --kl-divergence-base $CPU_LOGITS_MIXED -v" >>"$log"
+    echo "env: GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_LAUNCH=hlthunk $envs" >>"$log"
+    timeout "$MODEL_TIMEOUT" env GGML_GAUDI_KERNEL_PATH=/mnt/build_gaudi/kernels GGML_GAUDI_LAUNCH=hlthunk \
+        $envs ./llama-perplexity -m "$model" -f "$CORPUS" -c "$ctx" -b "$ctx" --chunks "$chunks" -ngl 99 -nkvo -lm mmap \
+        --kl-divergence --kl-divergence-base "$CPU_LOGITS_MIXED" -v </dev/null >>"$log" 2>&1
+    local rc=$?
+    scan_log "$log"
+    local clean ppl pass=1
+    clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | tr -d '\r')
+    ppl=$(printf '%s\n' "$clean" | grep -aE 'Final estimate: PPL|^ *Final estimate' | tail -1)
+    [ -n "$ppl" ] || ppl=$(printf '%s\n' "$clean" | grep -aE '^ *Mean PPL\(Q\)' | tail -1)
+    [ "$rc" = 0 ] || pass=0
+    [ "$FAULT" = 0 ] || pass=0
+    [ "$MOCK" = 0 ] || pass=0
+    [ "$ERRHIT" = 0 ] || pass=0
+    [ -n "$ppl" ] || pass=0
+    grep -aq 'Mean PPL(Q)/PPL(base)' "$log" || pass=0
+    grep -aqE 'error loading model|failed to load model' "$log" && pass=0
+    printf '%s\n' "$clean" | grep -aE '^Mean PPL|^Mean    KLD|Final estimate' | grep -aqiE 'nan|inf' && pass=0
+    {
+        echo "--- END ppl_qwen4_mixed default rc=$rc ---"
+        [ "$rc" = 124 ] && echo "  !! TIMED OUT after ${MODEL_TIMEOUT}s"
+        echo "  attest: $(grep -am1 "$ATTR" "$log" || echo '(none)')"
+        summarize_ppl "$log"
+        if [ "$FAULT" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
+        [ "$ERRHIT" = 1 ] && echo "  !! error regex hit (Compute error|op not supported|host map failed)"
+        echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
+        echo "  log: $log"
+    } | tee -a "$log"
+    MODEL_PASS=$pass
+    return 0
+}
+
 arm_flaky_case() {
     local which=$1 iters=$2
     shift 2
@@ -306,6 +351,12 @@ case "$ARM" in
     bench_fullf8)
         tag=${1:-}
         bench_model "$F_FULLF8" qwen4_fullf8 512 128 mmap "$tag" GGML_GAUDI_WEIGHT_ON_DEVICE=1 ;;
+    bench_qwen4_mixed)
+        tag=${1:-}
+        bench_model "$F_MIXED" qwen4_mixed 512 128 mmap "$tag" GGML_GAUDI_WEIGHT_ON_DEVICE=1 ;;
+    ppl_qwen4_mixed)
+        chunks=${1:-8}; ctx=${2:-64}; tag=${3:-}
+        arm_ppl_mixed "$chunks" "$ctx" "$tag" ;;
     ppl_fullf8)
         chunks=${1:-8}; ctx=${2:-64}; tag=${3:-}
         if [ "$#" -ge 3 ]; then shift 3; else shift $#; fi
