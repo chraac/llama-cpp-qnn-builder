@@ -24,3 +24,4 @@ build_check/*
 /vulkan-backend-arch.md
 _stage_bin_h*
 fixtures_*
+h*_proto
