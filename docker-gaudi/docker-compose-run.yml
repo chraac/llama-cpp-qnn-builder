@@ -754,6 +754,12 @@ services:
       # at n_tok == 1. Forwarded in both run services; a runtime-read knob, not
       # in the card-only registry.
       GGML_GAUDI_Q6_DECODE_PARTS: ${GGML_GAUDI_Q6_DECODE_PARTS:-}
+      # Q8_0 decode body seam. h1273: unset/empty selects the reader-only C
+      # body ggml_gemv_q8_0_lanes_c; any other value names a body explicitly
+      # and is launched as given (ggml_gemv_q8_0_lanes and
+      # ggml_gemv_q8_0_lanes_bc remain loadable opt-outs / A/B controls).
+      # Prefill (>= 4 columns) keeps the tok4 tile; a non-"_tok" name is
+      # refused there. Forwarded in both run services.
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       GGML_GAUDI_Q8_TRACE: ${GGML_GAUDI_Q8_TRACE:-}
       GGML_GAUDI_REPACK_DEBUG: ${GGML_GAUDI_REPACK_DEBUG:-}
@@ -1632,7 +1638,12 @@ services:
       # h1253: default is the neutral token `blk128`; the plain/rot/fused
       # bodies were RETIRED (the legacy spellings still select the gate).
       GGML_GAUDI_Q4_KERNEL: ${GGML_GAUDI_Q4_KERNEL-blk128}
-      # Same seam for Q8_0 (unroll-factor probe): ggml_gemv_q8_0_k2_u{1,2,4,8,16}
+      # Q8_0 decode body seam. h1273: unset/empty selects the reader-only C
+      # body ggml_gemv_q8_0_lanes_c; any other value names a body explicitly
+      # and is launched as given (ggml_gemv_q8_0_lanes and
+      # ggml_gemv_q8_0_lanes_bc remain loadable opt-outs / A/B controls).
+      # Prefill (>= 4 columns) keeps the tok4 tile; a non-"_tok" name is
+      # refused there. Forwarded in both run services.
       GGML_GAUDI_Q8_KERNEL: ${GGML_GAUDI_Q8_KERNEL:-}
       # K3/K15: bf16/f16 GEMV on a 16-bit activation (one wide MAC instead of
       # upconvert + 2 f32 MACs); default ON, =0 restores the upconvert kernels
