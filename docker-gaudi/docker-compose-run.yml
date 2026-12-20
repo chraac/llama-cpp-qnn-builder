@@ -72,8 +72,6 @@ services:
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       # h1369: the fast L10 prepared-pass key fold; default ON since h1385 ("0" opts out)
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
-      # h1376: the fast scal-list cache key (h1375 host profile); default ON since h1385 ("0" opts out)
-      GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       # h1378: batch-wait timeout clock throttle; strict opt-in, OFF unless set
       GGML_GAUDI_WAIT_CLOCK_THROTTLE: ${GGML_GAUDI_WAIT_CLOCK_THROTTLE:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
@@ -1119,8 +1117,6 @@ services:
       GGML_GAUDI_FOLD_TIME: ${GGML_GAUDI_FOLD_TIME:-}
       # h1369: the fast L10 prepared-pass key fold; default ON since h1385 ("0" opts out)
       GGML_GAUDI_PASS_KEY_FAST: ${GGML_GAUDI_PASS_KEY_FAST:-}
-      # h1376: the fast scal-list cache key (h1375 host profile); default ON since h1385 ("0" opts out)
-      GGML_GAUDI_LIST_KEY_FAST: ${GGML_GAUDI_LIST_KEY_FAST:-}
       # h1378: batch-wait timeout clock throttle; strict opt-in, OFF unless set
       GGML_GAUDI_WAIT_CLOCK_THROTTLE: ${GGML_GAUDI_WAIT_CLOCK_THROTTLE:-}
       GGML_GAUDI_RMS_NORM_SCALE: ${GGML_GAUDI_RMS_NORM_SCALE:-}
