@@ -772,6 +772,9 @@ services:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
       - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+      # h1405: large F8 fixture GGUFs live outside build_gaudi/ on the card
+      # host (the build-tree sync would re-stream/delete them); read-only.
+      - ../fixtures_h1405:/mnt/fixtures_h1405:rx
       # production ARC firmware images the FW bring-up (plan H4) loads;
       # present on any host with the habanalabs suite installed
       - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
@@ -1795,6 +1798,9 @@ services:
       - ../build_gaudi:/mnt/build_gaudi:rx
       - ../run_logs:/mnt/run_logs:w
       - ./run_in_container.sh:/mnt/run_in_container.sh:rx
+      # h1405: large F8 fixture GGUFs live outside build_gaudi/ on the card
+      # host (the build-tree sync would re-stream/delete them); read-only.
+      - ../fixtures_h1405:/mnt/fixtures_h1405:rx
       # production ARC firmware images the FW bring-up (plan H4) loads
       - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
     command: bash -c /mnt/run_in_container.sh
