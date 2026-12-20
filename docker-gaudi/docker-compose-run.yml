@@ -211,6 +211,11 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1409: also build the h1404 TPC decode GEMV plane (a second fp8 weight
+      # image, 2x weight bytes resident; n_tok == 1 then runs the TPC GEMV).
+      # STRICT opt-in, default OFF: the plane is one MME abt image (1x) and
+      # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
+      GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
       # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
@@ -775,6 +780,9 @@ services:
       # h1405: large F8 fixture GGUFs live outside build_gaudi/ on the card
       # host (the build-tree sync would re-stream/delete them); read-only.
       - ../fixtures_h1405:/mnt/fixtures_h1405:rx
+      # h1409: large fixtures staged under the card host's models/ dir
+      # (e.g. models/h1409_qwen4_lossless_l0_39_f8.gguf); read-only.
+      - ../models:/mnt/models:rx
       # production ARC firmware images the FW bring-up (plan H4) loads;
       # present on any host with the habanalabs suite installed
       - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
@@ -1239,6 +1247,11 @@ services:
       # feature). STRICT opt-in: unset/empty/"0" = OFF, "1" = ON;
       # anything else reads as OFF with a warning. Default OFF.
       GGML_GAUDI_FP8: ${GGML_GAUDI_FP8:-}
+      # h1409: also build the h1404 TPC decode GEMV plane (a second fp8 weight
+      # image, 2x weight bytes resident; n_tok == 1 then runs the TPC GEMV).
+      # STRICT opt-in, default OFF: the plane is one MME abt image (1x) and
+      # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
+      GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; needs GGML_GAUDI_FP8=1 for FP8 MoE).
       # STRICT opt-in: unset/empty/"0" = OFF, "1" = ON; anything else reads
@@ -1801,6 +1814,9 @@ services:
       # h1405: large F8 fixture GGUFs live outside build_gaudi/ on the card
       # host (the build-tree sync would re-stream/delete them); read-only.
       - ../fixtures_h1405:/mnt/fixtures_h1405:rx
+      # h1409: large fixtures staged under the card host's models/ dir
+      # (e.g. models/h1409_qwen4_lossless_l0_39_f8.gguf); read-only.
+      - ../models:/mnt/models:rx
       # production ARC firmware images the FW bring-up (plan H4) loads
       - /opt/habanalabs/engines_fw:/opt/habanalabs/engines_fw:ro
     command: bash -c /mnt/run_in_container.sh
