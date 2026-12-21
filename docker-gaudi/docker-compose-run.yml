@@ -232,9 +232,9 @@ services:
       GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
       # h1418: admit a SET_ROWS destination whose row stride exceeds the row
       # (Qwen4's indexer cache key | pooled-key row: pooled view is the second
-      # half, width 128 at row stride 256 elements). STRICT opt-in, default
-      # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
-      # ON. Forwarded in both run services so --env reaches the container.
+      # half, width 128 at row stride 256 elements). Default ON: unset, empty
+      # and any value but the literal "0" are ON; exactly "0" is the opt-out.
+      # Forwarded in both run services so --env reaches the container.
       GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
       # h1421: the dense BF16 decode GEMV cast-plane cache (the D6 state's x16
       # plane, plane kind cast16: one f32->bf16 cast per activation). Default
@@ -242,9 +242,9 @@ services:
       # non-empty value is ON (set_nonzero). Forwarded in both run services so
       # --env reaches the container.
       GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
-      # h1422: the dense BF16 decode GEMV body selector (bf16a | bf16a_r2 |
-      # bf16a_r4 | bf16a_r6 | bf16a_r2g | bf16a_r4g | bf16a_k2). Forwarded in
-      # both run services so --env reaches the container.
+      # h1422: the dense BF16 decode GEMV body selector (auto | bf16a |
+      # bf16a_r2 | bf16a_r6). Forwarded in both run services so --env reaches
+      # the container.
       GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
       # h1422 Job 2: the cast body selector (shipped | unroll). Forwarded in
       # both run services so --env reaches the container.
@@ -1302,9 +1302,9 @@ services:
       GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
       # h1418: admit a SET_ROWS destination whose row stride exceeds the row
       # (Qwen4's indexer cache key | pooled-key row: pooled view is the second
-      # half, width 128 at row stride 256 elements). STRICT opt-in, default
-      # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
-      # ON. Forwarded in both run services so --env reaches the container.
+      # half, width 128 at row stride 256 elements). Default ON: unset, empty
+      # and any value but the literal "0" are ON; exactly "0" is the opt-out.
+      # Forwarded in both run services so --env reaches the container.
       GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
       # h1421: the dense BF16 decode GEMV cast-plane cache (the D6 state's x16
       # plane, plane kind cast16: one f32->bf16 cast per activation). Default
@@ -1312,9 +1312,9 @@ services:
       # non-empty value is ON (set_nonzero). Forwarded in both run services so
       # --env reaches the container.
       GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
-      # h1422: the dense BF16 decode GEMV body selector (bf16a | bf16a_r2 |
-      # bf16a_r4 | bf16a_r6 | bf16a_r2g | bf16a_r4g | bf16a_k2). Forwarded in
-      # both run services so --env reaches the container.
+      # h1422: the dense BF16 decode GEMV body selector (auto | bf16a |
+      # bf16a_r2 | bf16a_r6). Forwarded in both run services so --env reaches
+      # the container.
       GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
       # h1422 Job 2: the cast body selector (shipped | unroll). Forwarded in
       # both run services so --env reaches the container.
