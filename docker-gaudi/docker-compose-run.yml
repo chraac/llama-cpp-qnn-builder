@@ -224,6 +224,12 @@ services:
       # = the same-binary opt-out (OFF); anything else stays ON with one
       # warning. Forwarded in both run services.
       GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
+      # h1417 (FP8 #1): opt-in hoist of the F8 MoE MUL_MAT_ID activation
+      # gather/amax/quant once per op at n_tok == 1 && b_rows == 1 (one shared
+      # fp8 plane + scale on one shared cast SOB). Default OFF: unset, empty
+      # and exactly "0" are OFF; any other non-empty value is ON. Forwarded in
+      # both run services so --env reaches the container.
+      GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
@@ -1269,6 +1275,12 @@ services:
       # = the same-binary opt-out (OFF); anything else stays ON with one
       # warning. Forwarded in both run services.
       GGML_GAUDI_MUL_MAT_ID: ${GGML_GAUDI_MUL_MAT_ID:-}
+      # h1417 (FP8 #1): opt-in hoist of the F8 MoE MUL_MAT_ID activation
+      # gather/amax/quant once per op at n_tok == 1 && b_rows == 1 (one shared
+      # fp8 plane + scale on one shared cast SOB). Default OFF: unset, empty
+      # and exactly "0" are OFF; any other non-empty value is ON. Forwarded in
+      # both run services so --env reaches the container.
+      GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
