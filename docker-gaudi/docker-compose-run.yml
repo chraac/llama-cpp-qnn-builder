@@ -236,6 +236,12 @@ services:
       # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
       # ON. Forwarded in both run services so --env reaches the container.
       GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
+      # h1421: the dense BF16 decode GEMV cast-plane cache (the D6 state's x16
+      # plane, plane kind cast16: one f32->bf16 cast per activation). Default
+      # OFF at this stage: unset, empty and exactly "0" are OFF; any other
+      # non-empty value is ON (set_nonzero). Forwarded in both run services so
+      # --env reaches the container.
+      GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
@@ -1293,6 +1299,12 @@ services:
       # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
       # ON. Forwarded in both run services so --env reaches the container.
       GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
+      # h1421: the dense BF16 decode GEMV cast-plane cache (the D6 state's x16
+      # plane, plane kind cast16: one f32->bf16 cast per activation). Default
+      # OFF at this stage: unset, empty and exactly "0" are OFF; any other
+      # non-empty value is ON (set_nonzero). Forwarded in both run services so
+      # --env reaches the container.
+      GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
