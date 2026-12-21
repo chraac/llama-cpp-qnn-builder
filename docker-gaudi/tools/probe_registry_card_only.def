@@ -293,6 +293,12 @@ KERNEL gemv_f32_abl_mac | dead | no dispatch or test reference (manifest + build
 KERNEL gemv_f32_abl_wts | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_f32_tok2 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_f32_test.cpp
 KERNEL gemv_f32_tok4 | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_f32_test.cpp
+KERNEL gemv_bf16a_k2 | optin | h1422: BF16 dense decode GEMV K-unroll-2 control body (one row per item, two accumulators; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL gemv_bf16a_r2 | optin | h1422: BF16 dense decode GEMV rows-per-item body (2 rows/item, branch-free full item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL gemv_bf16a_r2g | optin | h1422: BF16 dense decode GEMV rows-per-item guarded-only snapshot (2 rows/item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL gemv_bf16a_r4 | optin | h1422: BF16 dense decode GEMV rows-per-item body (4 rows/item, branch-free full item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL gemv_bf16a_r4g | optin | h1422: BF16 dense decode GEMV rows-per-item guarded-only snapshot (4 rows/item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL gemv_bf16a_r6 | optin | h1422: BF16 dense decode GEMV rows-per-item body (6 rows/item, branch-free full item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
 KERNEL gemv_iq4_xs_lanes | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
 KERNEL gemv_iq4_xs_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
 KERNEL gemv_iq4_xs_lanes_constxprobe | optin | h1413: card-only const-x timing control twin of gemv_iq4_xs_lanes (per-block x_d scalar load replaced by 1.0f, wrong arithmetic by design); own ELF loaded by name through GGML_GAUDI_IQX_KERNEL (decode, n_tok==1), never dispatched by default, no sim test by design

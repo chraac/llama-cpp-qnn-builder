@@ -242,6 +242,10 @@ services:
       # non-empty value is ON (set_nonzero). Forwarded in both run services so
       # --env reaches the container.
       GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
+      # h1422: the dense BF16 decode GEMV body selector (bf16a | bf16a_r2 |
+      # bf16a_r4 | bf16a_r6 | bf16a_r2g | bf16a_r4g | bf16a_k2). Forwarded in
+      # both run services so --env reaches the container.
+      GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
@@ -1305,6 +1309,10 @@ services:
       # non-empty value is ON (set_nonzero). Forwarded in both run services so
       # --env reaches the container.
       GGML_GAUDI_BF16_CAST_CACHE: ${GGML_GAUDI_BF16_CAST_CACHE:-}
+      # h1422: the dense BF16 decode GEMV body selector (bf16a | bf16a_r2 |
+      # bf16a_r4 | bf16a_r6 | bf16a_r2g | bf16a_r4g | bf16a_k2). Forwarded in
+      # both run services so --env reaches the container.
+      GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
