@@ -438,6 +438,17 @@ if [ -f ./bin/test-gaudi-mulmat-shipped ]; then
     rsync -avc ./bin/test-gaudi-mulmat-shipped "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/test-gaudi-mulmat-shipped" 2>/dev/null || true
 fi
+# h1417/h1418: the two card-only gtests that drive the shipped backend (the
+# hoisted F8 MoE path and the padded-destination SET_ROWS). Staged only when
+# the targets were built.
+if [ -f ./bin/test-gaudi-fp8-moe-hoist ]; then
+    rsync -avc ./bin/test-gaudi-fp8-moe-hoist "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-fp8-moe-hoist" 2>/dev/null || true
+fi
+if [ -f ./bin/test-gaudi-set-rows-strided ]; then
+    rsync -avc ./bin/test-gaudi-set-rows-strided "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-set-rows-strided" 2>/dev/null || true
+fi
 # h1226: the Q4_0 blk128 sim binary, for the official-profiler route
 # (TPC_RUNNER=1 + HABANA_PROFILE=1). Built only when it is in --targets.
 if [ -f ./bin/sim-gemv_q4_0_blk128bias ]; then

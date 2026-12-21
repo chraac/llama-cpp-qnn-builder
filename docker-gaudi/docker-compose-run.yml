@@ -230,6 +230,12 @@ services:
       # and exactly "0" are OFF; any other non-empty value is ON. Forwarded in
       # both run services so --env reaches the container.
       GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
+      # h1418: admit a SET_ROWS destination whose row stride exceeds the row
+      # (Qwen4's indexer cache key | pooled-key row: pooled view is the second
+      # half, width 128 at row stride 256 elements). STRICT opt-in, default
+      # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
+      # ON. Forwarded in both run services so --env reaches the container.
+      GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
@@ -1281,6 +1287,12 @@ services:
       # and exactly "0" are OFF; any other non-empty value is ON. Forwarded in
       # both run services so --env reaches the container.
       GGML_GAUDI_FP8_MOE_HOIST: ${GGML_GAUDI_FP8_MOE_HOIST:-}
+      # h1418: admit a SET_ROWS destination whose row stride exceeds the row
+      # (Qwen4's indexer cache key | pooled-key row: pooled view is the second
+      # half, width 128 at row stride 256 elements). STRICT opt-in, default
+      # OFF: unset, empty and exactly "0" are OFF; any other non-empty value is
+      # ON. Forwarded in both run services so --env reaches the container.
+      GGML_GAUDI_SET_ROWS_STRIDED: ${GGML_GAUDI_SET_ROWS_STRIDED:-}
       # h1404: the FP8 E4M3 TPC decode GEMV rung (gaudi-bringup gemv_f8,
       # gemv_f8_e4m3_lanes_gaudi2.o): model-free correctness + rate cells.
       # Forwarded in both run services so --env reaches the container.
