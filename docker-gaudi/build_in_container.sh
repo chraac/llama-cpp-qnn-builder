@@ -71,7 +71,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         _extra_options="${_extra_options} -DGGML_GAUDI_KERNELS=on -DGGML_GAUDI_TESTS=on"
         # gemv_row/gemv_kdim are probe ELFs with no dependent target — build
         # them explicitly so they stage for gemv_probe on the card host
-        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-mme-desc test-gaudi-f16-copy test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk test-gaudi-knobs test-gaudi-stage-selector test-gaudi-exact test-gaudi-exact-device test-gaudi-fp8-moe-hoist test-gaudi-set-rows-strided test-gaudi-bf16-gemv-bodies gaudi-bringup gaudi-pass21-probe ggml_gaudi_kernels_glue sim-h1213_glue_registration gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf stream_load-elf stream_load_stride-elf stream_triad-elf gemv_q8_0_k14_xhoist-elf gemv_q8_0_k14_split-elf gemv_q8_0_k14_both-elf gemv_q8_0_splitk2-elf gemv_q8_0_splitk4-elf gemv_q8_0_splitk8-elf gemv_q8_0_splitk16-elf gemv_q8_0_lanes_splitk4-elf gemv_q8_0_lanes_splitk4_rolled-elf gemv_q8_0_lanes_splitk4_tok1-elf gemv_q8_0_lanes_splitk4_tok2-elf gemv_q8_0_lanes_splitk4_tok2_diet-elf gemv_q8_0_lanes_splitk4_tok2_adiet-elf gemv_q8_0_k2_u1-elf gemv_q8_0_k2_u4-elf gemv_q8_0_k2_u8-elf gemv_q8_0_k2_u16-elf gemv_q8_0_k2_c2-elf gemv_q8_0_k2_c4-elf gemv_q8_0_k2_c8-elf gemv_q8_0_k2_noact-elf gemv_q8_0_k2_noact_c4-elf gemv_q8_0_k2_noact_c8-elf gemv_q8_0_k2_noact_u8-elf gemv_q8_0_k2_noact_u16-elf gemv_q8_0_k2_nowts-elf gemv_q8_0_k2_noact_nowts-elf gemv_q8_0_k2_nomac-elf     gemv_q4_0_abl_gone-elf gemv_f32_abl_wts-elf gemv_f32_abl_act-elf gemv_f32_abl_mac-elf         gemv_q4_0_acc16c2-elf gemv_q4_0_acc16c2_u2-elf gemv_q4_0_acc16c2_u4-elf gemv_q4_0_acc16c2_u8-elf gemv_f32_abl_gone-elf gemv_q4_0_k2_pipe0-elf gemv_q4_0_k2_pipe1-elf gemv_q4_0_k2_pipe2-elf gemv_q4_0_k2_pipe4-elf gemv_mxfp4_lanes_tok4-elf gemv_q8_0_lanes_tok4-elf gemv_q4_0_xhoist-elf gemv_q4_0_zp-elf gemv_q4_0_bias-elf gemv_q4_0_bias_sp-elf gemv_q4_0_bias_splp-elf gemv_q4_0_bias_splp_reord-elf gemv_q4_0_bias_splp_negbias-elf gemv_q4_0_lanes_tok_zw4-elf gemv_q4_0_lanes_tok_zw4_csplit-elf gemv_q4_0_pdpd-elf gemv_q4_0_pf4-elf  gemv_q4_0_lanes_tok4-elf ld_probe-elf k35_probe-elf get_rows_f32-elf copy_f32-elf copy_packed_f32-elf concat_f32-elf shuffle_transpose_f32-elf ssm_conv_f32-elf gated_delta_net_f32-elf gated_delta_net_f32_uj8-elf   gated_delta_net_f32_rb16-elf            gdn_block_f32-elf gated_delta_net_f32_fused-elf gemv_q6_k_lanes-elf gemv_q6_k_lanes_c-elf gemv_q6_k_lanes_pre_k21-elf gemv_q6_k_lanes_hoist-elf gemv_q6_k_lanes_tok2-elf  gemv_q6_k_tok4_uj2-elf gemv_q6_k_tok4_uj2_diet-elf gemv_q4_k_lanes-elf gemv_q4_k_lanes_tok4-elf gemv_q4_k_lanes_gu-elf gemv_q5_k_lanes_gu-elf gemv_q4_k_tok4_uj2-elf gemv_q4_k_tok2_uj4-elf gemv_q4_k_tok4_uj8-elf gemv_q4_k_tok2_uj2-elf gemv_q5_k_lanes-elf gemv_q5_k_lanes_tok4-elf gemv_iq4_xs_lanes-elf gemv_iq4_xs_lanes_tok4-elf quantize_q8_1s-elf gemv_bf16-elf gemv_f16-elf gemv_bf16a-elf gemv_f16a-elf gemv_bf16a_r2-elf gemv_bf16a_r6-elf gemm_f16_wide_tok-elf sim-gemm_f16_wide_tok cast_f32_to_bf16-elf cast_f32_to_f16-elf cast_f16_to_f32-elf cast_f16_to_f32_u4-elf cast_f32_to_bf16_u2-elf gemv_q8_0_lanes-elf gemv_q8_0_lanes_const-elf gemv_q8_0_lanes_c-elf gemv_q8_0_lanes_bc-elf gemv_q8_0_lanes_tok4_bc-elf sim-bc_probe gemv_q8_0_lanes_xp-elf gemv_q8_0_lanes_xdp-elf gemv_iq4_xs_lanes_constxprobe-elf gemv_q8_0_lanes_gu-elf gemv_q8_0_lanes_gu_hoist-elf gemv_q4_0_lanes_gu-elf      gemv_q4_0_lanes-elf gemv_mxfp4_lanes-elf mul_f32-elf add_bcast_f32-elf rms_norm_f32-elf rms_norm_f32_strided-elf swiglu_f32-elf scale_f32-elf unary_silu-elf unary_sigmoid-elf unary_softplus-elf quantize_q8_1-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_f16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q4_0_bias sim-s4_probe sim-ld_probe sim-k35_probe sim-get_rows_f32 sim-copy_f32 sim-copy_packed_f32 sim-concat_f32 sim-shuffle_transpose_f32 sim-gated_delta_net_f32 sim-gated_delta_net_f32_uj8 sim-gemv_q8_0 sim-gemv_q8_0_lanes_const sim-gemv_q8_0_lanes_c sim-gemv_q8_0_lanes_bc sim-gemv_q8_0_lanes_tok4_bc sim-gemv_q8_0_lanes_xp sim-gemv_q8_0_lanes_xdp sim-gemv_q6_k sim-gemv_q6_k_lanes_c sim-gemv_q4_k sim-gemv_q5_k sim-gemv_iq4_xs sim-quantize_q8_1s sim-gemv_mxfp4 sim-gemv_q8_splitk sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 sim-scale_f32 sim-unary_f32 sim-rope_f32 sim-set_rows_f16 sim-set_rows_f32 sim-shuf_probe sim-flash_attn_ext_f32 sim-x2_probe sim-unpack_probe sim-bf16_probe sim-gemv_q4_0_blk128bias sim-gemv_q4_0_blk128shuf_xp sim-gemv_q4_0_blk128shuf_xr sim-gemv_q4_0_blk128bias_xr sim-rms_norm_scale_f32 sim-copy_packed_f32_sqz0probe sim-gemv_q4_0_zp sim-quantize_q8_1_pack_xp sim-gemv_bf16a sim-gemv_bf16a_variants sim-gemv_f16a sim-gemv_q4_0_bias_splp sim-ssm_conv_f32 sim-gdn_block_f32 sim-gemv_q8_0_lanes_gu_hoist sim-gated_delta_net_f32_rb16 sim-gated_delta_net_f32_fused dequant_q4_0_f16_blk128-elf dequant_q4_0_f16_blk128_dhoist-elf sim-dequant_q4_0_f16_blk128 rope_f32-elf set_rows_f16-elf set_rows_f32-elf wait_so-elf wait_idx-elf wait_idx_flush-elf wait_idx_rstpref-elf wait_idx_const-elf wait_idx_const_flush-elf wait_nop-elf closer_fused-elf closer_fused_tailfold-elf signal-elf signal_dual-elf signal_retry-elf signal_const-elf signal_fence-elf signal_sentinel-elf signal_selfwitness-elf seq_advance-elf flash_attn_ext_f32-elf flash_attn_ext_f32_cephes-elf flash_attn_ext_f32_chains2-elf add_f32_tail-elf bf16_probe-elf s4_probe-elf unpack_probe-elf pad_probe-elf x2_zp_probe-elf shuf_probe-elf x2_probe-elf gemv_f32_tok2-elf gemv_f32_tok4-elf test-tpc-elf-extract            gemv_q4_0_acc16c2zp_u8-elf gemv_q4_0_acc16c2zp_u4-elf gemv_q4_0_acc16c2zp_u8_abl_mac-elf gemv_q4_0_acc16c2zp_u8_abl_skel-elf gemv_q4_0_epix2-elf gemv_q4_0_epix2_base-elf gemv_q4_0_u4cvt-elf gemv_q4_0_u4cvt_base-elf gemv_q4_0_blk128shuf_xp-elf gemv_q4_0_blk128shuf_xr-elf gemv_q4_0_blk128bias_xr-elf gemv_q4_0_blk128shuf_xp_fq-elf    gemv_q4_k_u4cvt-elf gemv_q4_k_u4cvt_base-elf gemv_q4_k_u4cvt_epix2-elf gemv_q4_k_epix2-elf gemv_q4_k_lanes_gu_u4cvt-elf gemv_q4_k_lanes_gu_u4cvt_base-elf gemv_q4_k_lanes_gu_u4cvt_epix2-elf gemv_q4_k_lanes_gu_epix2-elf flash_attn_ext_f32_x2dot-elf flash_attn_ext_f32_x2dot_base-elf flash_attn_ext_f32_chains2_accx2-elf  quantize_q8_1_pack-elf quantize_q8_1_pack_xp-elf gemv_q4_0_blk128shuf_xp_fqd-elf gemv_q4_0_blk128shuf_xp_fs-elf gemv_q4_0_blk128shuf_xp_fr-elf gemv_q4_0_blk128bias_xr_r256_c0x2-elf gemv_q4_0_blk128shuf_xp_r768_c0x2-elf gemv_q4_0_blk128shuf_xp_r256_c0x2-elf gemv_q4_0_blk128shuf_xp_r256-elf gemv_q4_0_blk128shuf_xp_r128-elf gemv_q4_0_blk128shuf_xp_r256_noshuf-elf gemv_q4_0_blk128shuf_xp_r256_noact-elf gemv_q4_0_blk128shuf_xp_r256_noact_c0x2-elf gemv_q4_0_blk128shuf_xp_r256_noact_bx2-elf  gemv_q4_0_lanes_tok_blk128probe-elf copy_packed_f32_sqz0probe-elf add_f32-elf dequant_pass-elf dequant_pass_q8-elf mme_chain-elf xdrow_blk128-elf vlm_size_probe-elf h1317_seqprobe-elf mme_epilogue_nop-elf mme_epilogue_widen_bf16-elf mme_epilogue_widen_f32-elf mme_epilogue_scale_bf16-elf mme_epilogue_scale_f32-elf mme_epilogue_sscale_bf16-elf mme_epilogue_sscale_f32-elf sim-epilogue_probe fp8_amax_f32-elf fp8_quant_f32-elf fp8_quant_dyn_f32-elf fp8_epilogue_f32-elf sim-fp8_kernels gemv_f8_e4m3_lanes-elf sim-gemv_f8_e4m3"
+        BUILD_TARGETS="${BUILD_TARGETS} test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-mme-desc test-gaudi-f16-copy test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk test-gaudi-knobs test-gaudi-stage-selector test-gaudi-exact test-gaudi-exact-device test-gaudi-fp8-moe-hoist test-gaudi-set-rows-strided test-gaudi-bf16-gemv-bodies gaudi-bringup gaudi-pass21-probe ggml_gaudi_kernels_glue sim-h1213_glue_registration gemv_row-elf gemv_kdim-elf gemv_wsel-elf gemv_flat-elf gemv_lddump-elf gemv_stream-elf gemv_lanes-elf stream_load-elf stream_load_stride-elf stream_triad-elf gemv_q8_0_k14_xhoist-elf gemv_q8_0_k14_split-elf gemv_q8_0_k14_both-elf gemv_q8_0_splitk2-elf gemv_q8_0_splitk4-elf gemv_q8_0_splitk8-elf gemv_q8_0_splitk16-elf gemv_q8_0_lanes_splitk4-elf gemv_q8_0_lanes_splitk4_rolled-elf gemv_q8_0_lanes_splitk4_tok1-elf gemv_q8_0_lanes_splitk4_tok2-elf gemv_q8_0_lanes_splitk4_tok2_diet-elf gemv_q8_0_lanes_splitk4_tok2_adiet-elf gemv_q8_0_k2_u1-elf gemv_q8_0_k2_u4-elf gemv_q8_0_k2_u8-elf gemv_q8_0_k2_u16-elf gemv_q8_0_k2_c2-elf gemv_q8_0_k2_c4-elf gemv_q8_0_k2_c8-elf gemv_q8_0_k2_noact-elf gemv_q8_0_k2_noact_c4-elf gemv_q8_0_k2_noact_c8-elf gemv_q8_0_k2_noact_u8-elf gemv_q8_0_k2_noact_u16-elf gemv_q8_0_k2_nowts-elf gemv_q8_0_k2_noact_nowts-elf gemv_q8_0_k2_nomac-elf     gemv_q4_0_abl_gone-elf gemv_f32_abl_wts-elf gemv_f32_abl_act-elf gemv_f32_abl_mac-elf         gemv_q4_0_acc16c2-elf gemv_q4_0_acc16c2_u2-elf gemv_q4_0_acc16c2_u4-elf gemv_q4_0_acc16c2_u8-elf gemv_f32_abl_gone-elf gemv_q4_0_k2_pipe0-elf gemv_q4_0_k2_pipe1-elf gemv_q4_0_k2_pipe2-elf gemv_q4_0_k2_pipe4-elf gemv_mxfp4_lanes_tok4-elf gemv_q8_0_lanes_tok4-elf gemv_q4_0_xhoist-elf gemv_q4_0_zp-elf gemv_q4_0_bias-elf gemv_q4_0_bias_sp-elf gemv_q4_0_bias_splp-elf gemv_q4_0_bias_splp_reord-elf gemv_q4_0_bias_splp_negbias-elf gemv_q4_0_lanes_tok_zw4-elf gemv_q4_0_lanes_tok_zw4_csplit-elf gemv_q4_0_pdpd-elf gemv_q4_0_pf4-elf  gemv_q4_0_lanes_tok4-elf ld_probe-elf k35_probe-elf get_rows_f32-elf copy_f32-elf copy_packed_f32-elf concat_f32-elf shuffle_transpose_f32-elf ssm_conv_f32-elf gated_delta_net_f32-elf gated_delta_net_f32_uj8-elf   gated_delta_net_f32_rb16-elf            gdn_block_f32-elf gated_delta_net_f32_fused-elf gemv_q6_k_lanes-elf gemv_q6_k_lanes_c-elf gemv_q6_k_lanes_pre_k21-elf gemv_q6_k_lanes_hoist-elf gemv_q6_k_lanes_tok2-elf  gemv_q6_k_tok4_uj2-elf gemv_q6_k_tok4_uj2_diet-elf gemv_q4_k_lanes-elf gemv_q4_k_lanes_tok4-elf gemv_q4_k_lanes_gu-elf gemv_q5_k_lanes_gu-elf gemv_q4_k_tok4_uj2-elf gemv_q4_k_tok2_uj4-elf gemv_q4_k_tok4_uj8-elf gemv_q4_k_tok2_uj2-elf gemv_q5_k_lanes-elf gemv_q5_k_lanes_tok4-elf gemv_iq4_xs_lanes-elf gemv_iq4_xs_lanes_tok4-elf quantize_q8_1s-elf gemv_f16-elf gemv_f16a-elf gemv_bf16a_r2-elf gemv_bf16a_r6-elf gemm_f16_wide_tok-elf sim-gemm_f16_wide_tok cast_f32_to_bf16-elf cast_f32_to_f16-elf cast_f16_to_f32-elf cast_f16_to_f32_u4-elf cast_f32_to_bf16_u2-elf gemv_q8_0_lanes-elf gemv_q8_0_lanes_const-elf gemv_q8_0_lanes_c-elf gemv_q8_0_lanes_bc-elf gemv_q8_0_lanes_tok4_bc-elf sim-bc_probe gemv_q8_0_lanes_xp-elf gemv_q8_0_lanes_xdp-elf gemv_iq4_xs_lanes_constxprobe-elf gemv_q8_0_lanes_gu-elf gemv_q8_0_lanes_gu_hoist-elf gemv_q4_0_lanes_gu-elf      gemv_q4_0_lanes-elf gemv_mxfp4_lanes-elf mul_f32-elf add_bcast_f32-elf rms_norm_f32-elf rms_norm_f32_strided-elf swiglu_f32-elf scale_f32-elf unary_silu-elf unary_sigmoid-elf unary_softplus-elf quantize_q8_1-elf imac_probe-elf gemv_f32_r2-elf gemv_f32_r4-elf gemv_f32_r8-elf gemv_f32_r16-elf sim-add_f32 sim-gemv_f32 sim-gemv_f16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q4_0_bias sim-s4_probe sim-ld_probe sim-k35_probe sim-get_rows_f32 sim-copy_f32 sim-copy_packed_f32 sim-concat_f32 sim-shuffle_transpose_f32 sim-gated_delta_net_f32 sim-gated_delta_net_f32_uj8 sim-gemv_q8_0 sim-gemv_q8_0_lanes_const sim-gemv_q8_0_lanes_c sim-gemv_q8_0_lanes_bc sim-gemv_q8_0_lanes_tok4_bc sim-gemv_q8_0_lanes_xp sim-gemv_q8_0_lanes_xdp sim-gemv_q6_k sim-gemv_q6_k_lanes_c sim-gemv_q4_k sim-gemv_q5_k sim-gemv_iq4_xs sim-quantize_q8_1s sim-gemv_mxfp4 sim-gemv_q8_splitk sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 sim-scale_f32 sim-unary_f32 sim-rope_f32 sim-set_rows_f16 sim-set_rows_f32 sim-shuf_probe sim-flash_attn_ext_f32 sim-x2_probe sim-unpack_probe sim-bf16_probe sim-gemv_q4_0_blk128bias sim-gemv_q4_0_blk128shuf_xp sim-gemv_q4_0_blk128shuf_xr sim-gemv_q4_0_blk128bias_xr sim-rms_norm_scale_f32 sim-copy_packed_f32_sqz0probe sim-gemv_q4_0_zp sim-quantize_q8_1_pack_xp sim-gemv_bf16a_variants sim-gemv_f16a sim-gemv_q4_0_bias_splp sim-ssm_conv_f32 sim-gdn_block_f32 sim-gemv_q8_0_lanes_gu_hoist sim-gated_delta_net_f32_rb16 sim-gated_delta_net_f32_fused dequant_q4_0_f16_blk128-elf dequant_q4_0_f16_blk128_dhoist-elf sim-dequant_q4_0_f16_blk128 rope_f32-elf set_rows_f16-elf set_rows_f32-elf wait_so-elf wait_idx-elf wait_idx_flush-elf wait_idx_rstpref-elf wait_idx_const-elf wait_idx_const_flush-elf wait_nop-elf closer_fused-elf closer_fused_tailfold-elf signal-elf signal_dual-elf signal_retry-elf signal_const-elf signal_fence-elf signal_sentinel-elf signal_selfwitness-elf seq_advance-elf flash_attn_ext_f32-elf flash_attn_ext_f32_cephes-elf flash_attn_ext_f32_chains2-elf add_f32_tail-elf bf16_probe-elf s4_probe-elf unpack_probe-elf pad_probe-elf x2_zp_probe-elf shuf_probe-elf x2_probe-elf gemv_f32_tok2-elf gemv_f32_tok4-elf test-tpc-elf-extract            gemv_q4_0_acc16c2zp_u8-elf gemv_q4_0_acc16c2zp_u4-elf gemv_q4_0_acc16c2zp_u8_abl_mac-elf gemv_q4_0_acc16c2zp_u8_abl_skel-elf gemv_q4_0_epix2-elf gemv_q4_0_epix2_base-elf gemv_q4_0_u4cvt-elf gemv_q4_0_u4cvt_base-elf gemv_q4_0_blk128shuf_xp-elf gemv_q4_0_blk128shuf_xr-elf gemv_q4_0_blk128bias_xr-elf gemv_q4_0_blk128shuf_xp_fq-elf    gemv_q4_k_u4cvt-elf gemv_q4_k_u4cvt_base-elf gemv_q4_k_u4cvt_epix2-elf gemv_q4_k_epix2-elf gemv_q4_k_lanes_gu_u4cvt-elf gemv_q4_k_lanes_gu_u4cvt_base-elf gemv_q4_k_lanes_gu_u4cvt_epix2-elf gemv_q4_k_lanes_gu_epix2-elf flash_attn_ext_f32_x2dot-elf flash_attn_ext_f32_x2dot_base-elf flash_attn_ext_f32_chains2_accx2-elf  quantize_q8_1_pack-elf quantize_q8_1_pack_xp-elf gemv_q4_0_blk128shuf_xp_fqd-elf gemv_q4_0_blk128shuf_xp_fs-elf gemv_q4_0_blk128shuf_xp_fr-elf gemv_q4_0_blk128bias_xr_r256_c0x2-elf gemv_q4_0_blk128shuf_xp_r768_c0x2-elf gemv_q4_0_blk128shuf_xp_r256_c0x2-elf gemv_q4_0_blk128shuf_xp_r256-elf gemv_q4_0_blk128shuf_xp_r128-elf gemv_q4_0_blk128shuf_xp_r256_noshuf-elf gemv_q4_0_blk128shuf_xp_r256_noact-elf gemv_q4_0_blk128shuf_xp_r256_noact_c0x2-elf gemv_q4_0_blk128shuf_xp_r256_noact_bx2-elf  gemv_q4_0_lanes_tok_blk128probe-elf copy_packed_f32_sqz0probe-elf add_f32-elf dequant_pass-elf dequant_pass_q8-elf mme_chain-elf xdrow_blk128-elf vlm_size_probe-elf h1317_seqprobe-elf mme_epilogue_nop-elf mme_epilogue_widen_bf16-elf mme_epilogue_widen_f32-elf mme_epilogue_scale_bf16-elf mme_epilogue_scale_f32-elf mme_epilogue_sscale_bf16-elf mme_epilogue_sscale_f32-elf sim-epilogue_probe fp8_amax_f32-elf fp8_quant_f32-elf fp8_quant_dyn_f32-elf fp8_epilogue_f32-elf sim-fp8_kernels gemv_f8_e4m3_lanes-elf sim-gemv_f8_e4m3"
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -92,7 +92,7 @@ if [ "${GAUDI_ASAN_SIMS:-0}" -eq 1 ]; then
     _extra_options="${_extra_options} -DLLAMA_SANITIZE_ADDRESS=ON -DGGML_SANITIZE_ADDRESS=ON"
     # every sim-${t} from kernels/CMakeLists.txt's sim foreach, INCLUDING
     # copy_packed_f32 (the one sim the normal CI loop never runs).
-    _asan_sims='add_f32 mul_f32 scale_f32 rms_norm_f32 swiglu_f32 rope_f32 set_rows_f16 set_rows_f32 shuf_probe x2_probe bc_probe unpack_probe bf16_probe s4_probe ld_probe k35_probe get_rows_f32 copy_f32 copy_packed_f32 concat_f32 shuffle_transpose_f32 gated_delta_net_f32 gated_delta_net_f32_uj8 flash_attn_ext_f32 gemv_f32 gemv_bf16 gemv_f16 gemv_block_f32 quantize_q8_1 quantize_q8_1s gemv_q4_0 gemv_q4_0_bias gemv_q8_0 gemv_q8_0_lanes_bc gemv_q8_0_lanes_tok4_bc gemv_mxfp4 gemv_q6_k gemv_q4_k gemv_q5_k gemv_iq4_xs gemv_q8_splitk unary_f32 gemm_f16_wide_tok'
+    _asan_sims='add_f32 mul_f32 scale_f32 rms_norm_f32 swiglu_f32 rope_f32 set_rows_f16 set_rows_f32 shuf_probe x2_probe bc_probe unpack_probe bf16_probe s4_probe ld_probe k35_probe get_rows_f32 copy_f32 copy_packed_f32 concat_f32 shuffle_transpose_f32 gated_delta_net_f32 gated_delta_net_f32_uj8 flash_attn_ext_f32 gemv_f32 gemv_f16 gemv_block_f32 quantize_q8_1 quantize_q8_1s gemv_q4_0 gemv_q4_0_bias gemv_q8_0 gemv_q8_0_lanes_bc gemv_q8_0_lanes_tok4_bc gemv_mxfp4 gemv_q6_k gemv_q4_k gemv_q5_k gemv_iq4_xs gemv_q8_splitk unary_f32 gemm_f16_wide_tok'
     _asan_targets='ggml_gaudi_kernels_glue'
     for _s in ${_asan_sims}; do
         _asan_targets="${_asan_targets} sim-${_s}"
@@ -300,7 +300,7 @@ if [ "${GAUDI_CTEST:-0}" -eq 1 ]; then
     # normal ctest above passed; with SIM_PLANT_REF=1 each reference is
     # deliberately corrupted and the binary MUST exit non-zero -- a gate that
     # has never failed is not a gate.
-    for _p in gemv_bf16a gemv_bf16a_variants gemv_f16a gemv_q4_0_bias_splp ssm_conv_f32 gemv_f8_e4m3; do
+    for _p in gemv_bf16a_variants gemv_f16a gemv_q4_0_bias_splp ssm_conv_f32 gemv_f8_e4m3; do
         if [ -x "./bin/sim-${_p}" ]; then
             _plog="$OUTPUT_DIR/logs/h1260-plant-sim-${_p}.log"
             if SIM_PLANT_REF=1 "./bin/sim-${_p}" > "$_plog" 2>&1; then
@@ -549,7 +549,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
         echo "CB golden REGEN mode: vectors land in $GAUDI_CB_GOLDEN_OUT"
     fi
     _gtest_failed=0
-    for _t in test-gaudi-exact test-gaudi-exact-device test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-mme-desc test-gaudi-f16-copy test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk test-gaudi-knobs test-gaudi-stage-selector test-tpc-elf-extract test-gaudi-bf16-gemv-bodies sim-add_f32 sim-gemv_f32 sim-gemv_bf16 sim-gemv_f16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q4_0_bias sim-s4_probe sim-ld_probe sim-k35_probe sim-get_rows_f32 sim-copy_f32 sim-concat_f32 sim-shuffle_transpose_f32 sim-gated_delta_net_f32 sim-gated_delta_net_f32_uj8 sim-gemv_q8_0 sim-gemv_q8_0_lanes_const sim-gemv_q8_0_lanes_c sim-gemv_q8_0_lanes_bc sim-gemv_q8_0_lanes_tok4_bc sim-gemv_q6_k sim-gemv_q4_k sim-gemv_q5_k sim-gemv_iq4_xs sim-quantize_q8_1s sim-gemv_mxfp4 sim-gemv_q8_splitk sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 sim-scale_f32 sim-unary_f32 sim-rope_f32 sim-set_rows_f16 sim-set_rows_f32 sim-shuf_probe sim-flash_attn_ext_f32 sim-x2_probe sim-bc_probe sim-unpack_probe sim-bf16_probe sim-gemm_f16_wide_tok sim-h1213_glue_registration sim-gemv_bf16a sim-gemv_bf16a_variants sim-gemv_f16a sim-gemv_q4_0_bias_splp sim-ssm_conv_f32; do
+    for _t in test-gaudi-exact test-gaudi-exact-device test-gaudi-cb test-gaudi-tpc-desc test-gaudi-q8-repack test-gaudi-arc-cmds test-gaudi-ecb-list test-gaudi-mme-desc test-gaudi-f16-copy test-gaudi-scal-stream test-gaudi-scal-init test-gaudi-scal-sync test-gaudi-shim-cs test-gaudi-host-map test-gaudi-session test-gaudi-launch-hlthunk test-gaudi-knobs test-gaudi-stage-selector test-tpc-elf-extract test-gaudi-bf16-gemv-bodies sim-add_f32 sim-gemv_f32 sim-gemv_f16 sim-gemv_block_f32 sim-quantize_q8_1 sim-gemv_q4_0 sim-gemv_q4_0_bias sim-s4_probe sim-ld_probe sim-k35_probe sim-get_rows_f32 sim-copy_f32 sim-concat_f32 sim-shuffle_transpose_f32 sim-gated_delta_net_f32 sim-gated_delta_net_f32_uj8 sim-gemv_q8_0 sim-gemv_q8_0_lanes_const sim-gemv_q8_0_lanes_c sim-gemv_q8_0_lanes_bc sim-gemv_q8_0_lanes_tok4_bc sim-gemv_q6_k sim-gemv_q4_k sim-gemv_q5_k sim-gemv_iq4_xs sim-quantize_q8_1s sim-gemv_mxfp4 sim-gemv_q8_splitk sim-mul_f32 sim-rms_norm_f32 sim-swiglu_f32 sim-scale_f32 sim-unary_f32 sim-rope_f32 sim-set_rows_f16 sim-set_rows_f32 sim-shuf_probe sim-flash_attn_ext_f32 sim-x2_probe sim-bc_probe sim-unpack_probe sim-bf16_probe sim-gemm_f16_wide_tok sim-h1213_glue_registration sim-gemv_bf16a_variants sim-gemv_f16a sim-gemv_q4_0_bias_splp sim-ssm_conv_f32; do
         if [ ! -f "./bin/$_t" ]; then
             echo "gtest binary ./bin/$_t missing — build incomplete"
             _gtest_failed=1
@@ -584,7 +584,7 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     : > "$_vlm_log"
     for _n in add_f32 add_bcast_f32 mul_f32 swiglu_f32 rms_norm_f32 scale_f32 rope_f32 \
               get_rows_f32 copy_f32 set_rows_f16 set_rows_f32 quantize_q8_1 quantize_q8_1s \
-              quantize_q8_1_pack gemv_f16 gemv_bf16 \
+              quantize_q8_1_pack gemv_f16 \
               gated_delta_net_f32 gemv_f32_tok2 gemv_f32_r2 gemv_f32_r4 gemv_f32_r8 \
               gemv_f32_r16 rms_norm_f32_strided; do
         if [ -f "$_kernels_dir/${_n}_gaudi2.vlm-ok" ]; then
@@ -1131,8 +1131,8 @@ static R g_gemv_a(bool bf16) {
             w[(size_t) row * k + i] = bf16 ? GGML_FP32_TO_BF16(v).bits : GGML_FP32_TO_FP16(v);
         }
     std::vector<float> o(n, -999.0f);
-    auto d = mk(bf16 ? "ggml_gemv_bf16a" : "ggml_gemv_f16a");
-    d.index_space[0] = n; d.index_space[1] = 1;
+    auto d = mk(bf16 ? "ggml_gemv_bf16a_r2" : "ggml_gemv_f16a");
+    d.index_space[0] = bf16 ? (n + 1) / 2 : n; d.index_space[1] = 1;
     d.tensors[0] = tv(a.data(), k, 1, 2);
     d.tensors[1] = tv(w.data(), k, n, 2);
     d.tensors[2] = tv(o.data(), n, 0, 4);
@@ -1298,19 +1298,19 @@ static R g_q6k_lanes() {
     return res;
 }
 
-// --- h388: gemv_f16 / gemv_bf16 (the half-precision-weight GEMV) -----------
+// --- h388: gemv_f16 (the half-precision-weight GEMV; bf16 body removed) ----
 // Descriptor mirrors rung_gemv_perf's halfw form (gaudi-bringup.cpp:7761-7769):
 // activation {K} f32, weights {K, N} 2-byte, output {N} f32.
-static R g_gemv_w2(bool bf16) {
+static R g_gemv_w2() {
     const uint32_t k = 64, n = 8;
     std::vector<float>    x(k), out(n, -999.0f);
     std::vector<uint16_t> w((size_t) k * n);
     for (uint32_t i = 0; i < k; i++) x[i] = (float) ((int) (i % 11) - 5) * 0.25f;
     for (uint32_t i = 0; i < w.size(); i++) {
         const float v = (float) ((int) (i % 7) - 3) * 0.5f;
-        w[i] = bf16 ? ggml_fp32_to_bf16(v).bits : ggml_fp32_to_fp16(v);
+        w[i] = ggml_fp32_to_fp16(v);
     }
-    auto d = mk(bf16 ? "ggml_gemv_bf16" : "ggml_gemv_f16");
+    auto d = mk("ggml_gemv_f16");
     d.index_space[0] = n; d.index_space[1] = 1;
     d.tensors[0] = tv(x.data(), k, 0, 4);
     d.tensors[1] = tv(w.data(), k, n, 2);
@@ -1320,13 +1320,7 @@ static R g_gemv_w2(bool bf16) {
     size_t bad = 0;
     for (uint32_t row = 0; row < n; row++) {
         float acc = 0.0f;
-        for (uint32_t i = 0; i < k; i++) {
-            const uint16_t hv = w[(size_t) row * k + i];
-            float          wv;
-            if (bf16) { ggml_bf16_t t; t.bits = hv; wv = GGML_BF16_TO_FP32(t); }
-            else      { wv = GGML_FP16_TO_FP32(hv); }
-            acc += x[i] * wv;
-        }
+        for (uint32_t i = 0; i < k; i++) acc += x[i] * GGML_FP16_TO_FP32(w[(size_t) row * k + i]);
         if (fneq(out[row], acc)) bad++;
     }
     R res{rc, bad, n};
@@ -1515,7 +1509,7 @@ static R g_q5k_tok4() {
 static const char * g_drop = nullptr;
 static const char * const k_drop_names[] = {
     "ggml_flash_attn_ext_f32_chains2", "ggml_copy_packed_f32_sqz0probe",
-    "ggml_gemv_q6_k_lanes", "ggml_gemv_f16", "ggml_gemv_bf16",
+    "ggml_gemv_q6_k_lanes", "ggml_gemv_f16",
     "ggml_add_f32_tail", "ggml_quantize_q8_1", "ggml_gemv_iq4_xs_lanes",
     "ggml_gemv_q4_k_lanes_tok4", "ggml_gemv_q5_k_lanes_tok4",
 };
@@ -1587,8 +1581,7 @@ int main() {
     if (!dropped("ggml_flash_attn_ext_f32_chains2")) check(g_fattn_chains2());
     if (!dropped("ggml_copy_packed_f32_sqz0probe"))  check(g_packedsqz());
     if (!dropped("ggml_gemv_q6_k_lanes"))            check(g_q6k_lanes());
-    if (!dropped("ggml_gemv_f16"))                   check(g_gemv_w2(false));
-    if (!dropped("ggml_gemv_bf16"))                  check(g_gemv_w2(true));
+    if (!dropped("ggml_gemv_f16"))                   check(g_gemv_w2());
     // the canary must FAIL to compute (it is the gate's negative arm)
     const R canary = g_canary();
     if (canary.rc != 0 || canary.bad == 0) {
@@ -1625,9 +1618,9 @@ H354_GUARD_EOF
                   ggml_gemv_q4_0_lanes_tok_zw4_csplit ggml_gemv_q4_0_lanes_gu ggml_gemv_q8_0_lanes_bc \
                   ggml_gemv_q8_0_lanes_gu ggml_gemv_q4_k_lanes_gu ggml_gemv_q5_k_lanes_gu \
                   ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
-                  ggml_gemv_f16a ggml_gemv_bf16a \
+                  ggml_gemv_f16a ggml_gemv_bf16a_r2 \
                   ggml_flash_attn_ext_f32_chains2 ggml_copy_packed_f32_sqz0probe \
-                  ggml_gemv_q6_k_lanes ggml_gemv_f16 ggml_gemv_bf16 \
+                  ggml_gemv_q6_k_lanes ggml_gemv_f16 \
                   ggml_add_f32_tail ggml_quantize_q8_1 ggml_gemv_iq4_xs_lanes \
                   ggml_gemv_q4_k_lanes_tok4 ggml_gemv_q5_k_lanes_tok4; do
             if grep -q "gaudi-mock: no CPU compute for kernel $_n" "$OUTPUT_DIR/logs/h354-stub-guard.log"; then
@@ -1684,7 +1677,7 @@ H354_GUARD_EOF
                       ggml_gemv_q4_0_lanes_tok_zw4_csplit ggml_gemv_q4_0_lanes_gu ggml_gemv_q8_0_lanes_bc \
                       ggml_gemv_q8_0_lanes_gu ggml_gemv_q4_k_lanes_gu ggml_gemv_q5_k_lanes_gu \
                       ggml_gemv_q6_k_tok4_uj2 ggml_cast_f32_to_f16 ggml_cast_f32_to_bf16 \
-                      ggml_gemv_f16a ggml_gemv_bf16a \
+                      ggml_gemv_f16a ggml_gemv_bf16a_r2 \
                       ggml_add_f32_tail ggml_quantize_q8_1 ggml_gemv_iq4_xs_lanes \
                       ggml_gemv_q4_k_lanes_tok4 ggml_gemv_q5_k_lanes_tok4; do
                 if ! grep -q "\[H354 GUARD\] kernel=$_n .*mismatches=0/.* -> PASS" "$_drop_log"; then
@@ -1693,7 +1686,7 @@ H354_GUARD_EOF
                 fi
             done
             for _n in ggml_flash_attn_ext_f32_chains2 ggml_copy_packed_f32_sqz0probe \
-                      ggml_gemv_f16 ggml_gemv_bf16; do
+                      ggml_gemv_f16; do
                 if ! grep -q "\[H354 GUARD\] kernel=$_n .*mismatches=0/.* -> PASS" "$_drop_log"; then
                     echo "h388: FAIL — the drop run lost the new arm $_n (only one may drop)"
                     _drop_failed=1
@@ -1752,7 +1745,7 @@ H354_GUARD_EOF
             echo "h354: stub guard FAILED — see $OUTPUT_DIR/logs/h354-stub-guard.log"
             exit 1
         fi
-        echo "h354: stub guard GREEN (14 handled names + h388's 5 + h439's 5 = 24 compute; canary warns and fails; copy_ab exempt — device-only rung)"
+        echo "h354: stub guard GREEN (14 handled names + h388's 4 + h439's 5 = 23 compute; canary warns and fails; copy_ab exempt — device-only rung)"
     else
         echo "h354: no libggml-gaudi.so in the build tree — stub guard skipped (backend/full build off?)"
     fi
