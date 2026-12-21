@@ -299,6 +299,8 @@ KERNEL gemv_bf16a_r2g | optin | h1422: BF16 dense decode GEMV rows-per-item guar
 KERNEL gemv_bf16a_r4 | optin | h1422: BF16 dense decode GEMV rows-per-item body (4 rows/item, branch-free full item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
 KERNEL gemv_bf16a_r4g | optin | h1422: BF16 dense decode GEMV rows-per-item guarded-only snapshot (4 rows/item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
 KERNEL gemv_bf16a_r6 | optin | h1422: BF16 dense decode GEMV rows-per-item body (6 rows/item, branch-free full item; GGML_GAUDI_BF16_GEMV_BODY); kernel bite: kernels/tests/gemv_bf16a_variants_test.cpp
+KERNEL cast_f16_to_f32_u4 | optin | h1422 Job 2: unrolled f16->f32 widen body (GGML_GAUDI_CAST_BODY=unroll); kernel bite: kernels/tests/h1213_glue_registration_test.cpp
+KERNEL cast_f32_to_bf16_u2 | optin | h1422 Job 2: unrolled f32->bf16 cast body (GGML_GAUDI_CAST_BODY=unroll); kernel bite: kernels/tests/h1213_glue_registration_test.cpp
 KERNEL gemv_iq4_xs_lanes | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
 KERNEL gemv_iq4_xs_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_iq4_xs_test.cpp
 KERNEL gemv_iq4_xs_lanes_constxprobe | optin | h1413: card-only const-x timing control twin of gemv_iq4_xs_lanes (per-block x_d scalar load replaced by 1.0f, wrong arithmetic by design); own ELF loaded by name through GGML_GAUDI_IQX_KERNEL (decode, n_tok==1), never dispatched by default, no sim test by design
