@@ -271,13 +271,30 @@ run_profile_arm() { # <arm> <f8|q4|q4h> [extra env ...]
     local bl
     bl=$(grep -aE 'pp64\+tg128' "$log" 2>/dev/null | tail -1 | sed -E 's/\x1b\[[0-9;]*m//g' | tr -d '\r' | cut -c1-200)
 
+    # Cache-on gate: the cache-ON arms need FINAL hits > 0. A PASS_CACHE=0
+    # twin has no prepared-pass table at all, and the launcher prints no FINAL
+    # line when pc_hits + pc_misses == 0 (gaudi-launch-hlthunk.cpp:269); for a
+    # twin require the [gaudi-knobs] header to show PASS_CACHE=0, the L10
+    # census line present, and no FINAL hits.
+    local pc_on=1 e
+    for e in "${aenv[@]}"; do
+        [ "$e" = "GGML_GAUDI_PASS_CACHE=0" ] && pc_on=0
+    done
+
     [ "$rc" = 0 ] || pass=0
     [ "$FAULT" = 0 ] || pass=0
     [ "$STOP" = 0 ] || pass=0
     [ "$MOCK" = 0 ] || pass=0
     [ "$ERRH" = 0 ] || pass=0
     [ "$ATT" -gt 0 ] || pass=0
-    [ "$HITS" -gt 0 ] || pass=0
+    if [ "$pc_on" = 1 ]; then
+        [ "$HITS" -gt 0 ] || pass=0
+        [ -n "$L10_LINE" ] || pass=0
+    else
+        grep -a '\[gaudi-knobs\]' "$log" 2>/dev/null | tail -1 | grep -q 'GGML_GAUDI_PASS_CACHE=0' || pass=0
+        grep -aq 'L10 census:' "$log" || pass=0
+        [ "$HITS" = 0 ] || pass=0
+    fi
     [ "$p_rows" -gt 0 ] || pass=0
     [ "$g_rows" -ge 64 ] || pass=0
     [ "$t_rows" -ge 32 ] || pass=0
@@ -291,6 +308,7 @@ run_profile_arm() { # <arm> <f8|q4|q4h> [extra env ...]
         "csv: pass=$p_rows graph=$g_rows op=$o_rows token=$t_rows" \
         "census: ok=$census_ok lines=$(wc -l <"$census" 2>/dev/null || echo 0)" \
         "lpre_all: $lpre_ok" \
+        "l10_gate: $([ "$pc_on" = 1 ] && echo cache-on || echo cache-off-twin)" \
         "lib_perf_logger_strings: $perf_n"
     exit $?
 }
