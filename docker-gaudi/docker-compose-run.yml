@@ -246,6 +246,11 @@ services:
       # bf16a_r2 | bf16a_r6). Forwarded in both run services so --env reaches
       # the container.
       GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
+      # Step 1: dense decode GEMV body selectors for f32 / f16a / f16.
+      # Forwarded in both run services so --env reaches the container.
+      GGML_GAUDI_F32_GEMV_BODY: ${GGML_GAUDI_F32_GEMV_BODY:-}
+      GGML_GAUDI_F16A_GEMV_BODY: ${GGML_GAUDI_F16A_GEMV_BODY:-}
+      GGML_GAUDI_F16_GEMV_BODY: ${GGML_GAUDI_F16_GEMV_BODY:-}
       # h1422 Job 2: the cast body selector (shipped | unroll). Forwarded in
       # both run services so --env reaches the container.
       GGML_GAUDI_CAST_BODY: ${GGML_GAUDI_CAST_BODY:-}
@@ -1316,6 +1321,11 @@ services:
       # bf16a_r2 | bf16a_r6). Forwarded in both run services so --env reaches
       # the container.
       GGML_GAUDI_BF16_GEMV_BODY: ${GGML_GAUDI_BF16_GEMV_BODY:-}
+      # Step 1: dense decode GEMV body selectors for f32 / f16a / f16.
+      # Forwarded in both run services so --env reaches the container.
+      GGML_GAUDI_F32_GEMV_BODY: ${GGML_GAUDI_F32_GEMV_BODY:-}
+      GGML_GAUDI_F16A_GEMV_BODY: ${GGML_GAUDI_F16A_GEMV_BODY:-}
+      GGML_GAUDI_F16_GEMV_BODY: ${GGML_GAUDI_F16_GEMV_BODY:-}
       # h1422 Job 2: the cast body selector (shipped | unroll). Forwarded in
       # both run services so --env reaches the container.
       GGML_GAUDI_CAST_BODY: ${GGML_GAUDI_CAST_BODY:-}
