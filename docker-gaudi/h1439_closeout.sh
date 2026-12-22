@@ -47,7 +47,10 @@ step() { # <name> <run_device args...>
     return 1
 }
 
-step det_aligned -- env P1_MODEL=/mnt/models/h1409_qwen4_lossless_l0_39_f8_aligned.gguf P1_RUNS=8 P1_TOK=64 ./p1_race.sh -c 512 || exit 1
+# The first attempt OOM-killed llama-cli on the card host (13.9 GB anonymous, no reset): p1_race.sh
+# does not set GGML_GAUDI_WEIGHT_ON_DEVICE, so the weights sat in host buffers. The h1439
+# driver sets it for every arm; the determinism run needs it and -lm mmap as well.
+step det_aligned --env GGML_GAUDI_WEIGHT_ON_DEVICE=1 -- env P1_MODEL=/mnt/models/h1409_qwen4_lossless_l0_39_f8_aligned.gguf P1_RUNS=8 P1_TOK=64 ./p1_race.sh -c 512 -lm mmap || exit 1
 step ops_mul_mat --ops "MUL_MAT" || exit 1
 step ops_mul_mat_id --ops "MUL_MAT_ID" || exit 1
 step ops_add_id --ops "ADD_ID" || exit 1
