@@ -43,9 +43,9 @@ arm() { # <arm> [repeat]
     log="$OUT/h1440_${a}${r:+r$r}.$REV.log"
     say "START $a${r:+ r$r}"
     if [ -n "$r" ]; then
-        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1440_R=$r" ./h1440_gate_ab.sh "$a" >>"$LOG" 2>&1
+        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1440_R=$r" ./h1440_probe.sh "$a" >>"$LOG" 2>&1
     else
-        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- ./h1440_gate_ab.sh "$a" >>"$LOG" 2>&1
+        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- ./h1440_probe.sh "$a" >>"$LOG" 2>&1
     fi
     rc=$?
     if [ "$rc" = 0 ] && grep -aq 'gate: PASS' "$log" 2>/dev/null; then
