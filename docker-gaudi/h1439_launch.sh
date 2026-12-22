@@ -16,7 +16,7 @@
 # failed (no reset, no attestation). That is a host-memory stop, not a fault:
 # the launcher drops the cached pages of the two model files with an
 # unprivileged posix_fadvise(DONTNEED) when MemAvailable is under 3.5 GB, and
-# retries an arm once when it fails that way. An arm whose log already says
+# retries an arm once when it fails that way; the cache drop triggers on MemFree < 3 GB. An arm whose log already says
 # gate: PASS is skipped, so a stopped campaign resumes with the same command.
 #
 # Stage 1 (24 processes): aligned off/hoist0 x6 interleaved, aligned text pair,
@@ -63,9 +63,12 @@ MODEL_CACHE_FILES=(
 )
 
 drop_model_cache() { # unprivileged posix_fadvise(DONTNEED) on the card host when memory is tight
+    # Trigger: MemFree < 3 GB. MemAvailable counts the page cache and stays near 14 GB even when
+    # the free memory is too fragmented for the device context's contiguous allocation
+    # (ctx_init failed -12 with 179 MB free and 14 GB available).
     ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" '
-        avail=$(awk "/MemAvailable/ {print \$2}" /proc/meminfo)
-        [ "${avail:-0}" -ge 3500000 ] && exit 0
+        free=$(awk "/MemFree/ {print \$2}" /proc/meminfo)
+        [ "${free:-0}" -ge 3000000 ] && exit 0
         python3 -c "
 import os, sys
 for p in sys.argv[1:]:
