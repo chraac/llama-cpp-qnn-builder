@@ -279,8 +279,67 @@ run_text() { # <arm> <unaligned|aligned> <p1|p2|p3>
     [ "$pass" = 1 ]
 }
 
+# ------------------------------------------------- per-token log-prob dump
+run_dlog() { # <arm> <unaligned|aligned>
+    local arm=$1 which=$2
+    local model pass=1
+    case "$which" in
+        unaligned) model="$MODEL_UNALIGNED" ;;
+        aligned)   model="$MODEL_ALIGNED" ;;
+        *) echo "h1436b: bad model kind '$which'" >&2; exit 2 ;;
+    esac
+    local -a aenv=("${BASE_ENV[@]}" GGML_GAUDI_SET_ROWS_STRIDED=1 GGML_GAUDI_WEIGHT_ON_DEVICE=1)
+    local log; log=$(log_path "$arm")
+    local lf="$OUT/h1436b_dlog_${which}.logits"
+    rm -f "$lf"
+    check_tree "$arm" "$model" llama-perplexity
+    local cmdstr="./llama-perplexity -m $model -f $CORPUS -c 64 -b 1 --chunks 4 -ngl 99 -nkvo -lm mmap --save-all-logits $lf -v"
+    write_header "$log" "$arm" "$model" "$cmdstr" "${aenv[@]}"
+
+    GENV=("${aenv[@]}")
+    run_to_log "$log" "$TMO" ./llama-perplexity -m "$model" -f "$CORPUS" -c 64 -b 1 --chunks 4 -ngl 99 -nkvo -lm mmap --save-all-logits "$lf" -v
+    local rc=$RUN_RC
+    collect_counts "$log"
+    local clean PPL_LINE CHUNKS_LINE lsize lsha
+    clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | tr -d '\r')
+    PPL_LINE=$(printf '%s\n' "$clean" | grep -aE 'Final estimate: PPL' | tail -1)
+    CHUNKS_LINE=$(printf '%s\n' "$clean" | grep -aE '^\[[0-9]+\][0-9]' | tail -1)
+    lsize=$(stat -c %s "$lf" 2>/dev/null || echo 0)
+    lsha=$(sha256sum "$lf" 2>/dev/null | awk '{print $1}')
+
+    [ -n "$PPL_LINE" ] || pass=0
+    [ "$lsize" -gt 0 ] || pass=0
+    [ -n "$BUILD_LINE" ] || BUILD_LINE="build: (no line printed)"
+    common_gate
+
+    local at_ln fa_ln st_ln er_ln
+    at_ln=$(grep -am1 "$ATTR_RE" "$log" 2>/dev/null | cut -c1-200)
+    fa_ln=$(grep -am1E "$FAULT_RE" "$log" 2>/dev/null | cut -c1-200)
+    st_ln=$(grep -am1E "$STOP_RE" "$log" 2>/dev/null | cut -c1-200)
+    er_ln=$(grep -am1E "$ERR_RE" "$log" 2>/dev/null | cut -c1-200)
+    {
+        echo "--- END $arm rc=$rc ---"
+        [ "$rc" = 124 ] && echo "  !! TIMED OUT after ${TMO}s"
+        echo "  attest: count=$ATT first=${at_ln:-(none)}"
+        echo "  mock: count=$MOCK"
+        echo "  faults: count=$FAULT first=${fa_ln:-(none)}"
+        echo "  stop: count=$STOP first=${st_ln:-(none)}"
+        echo "  errors: count=$ERRH first=${er_ln:-(none)}"
+        echo "  build: ${BUILD_LINE}"
+        echo "  tensors: ${TENSORS_LINE}"
+        echo "  ppl: ${PPL_LINE:-(missing)}"
+        echo "  chunks: ${CHUNKS_LINE:-(missing)}"
+        echo "  logits_file: $lf size=$lsize sha256=${lsha:-(none)}"
+        echo "  knobs: $(knob_val GGML_GAUDI_CLAIM_SCALE) $(knob_val GGML_GAUDI_CONCAT_DECODE) $(knob_val GGML_GAUDI_FP8_MOE_HOIST) $(knob_val GGML_GAUDI_CLAIM_TRACE)"
+        echo "  L10: ${L10_LINE:-(missing)}"
+        echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
+        echo "  log: $log"
+    } | tee -a "$log"
+    [ "$pass" = 1 ]
+}
+
 usage() {
-    echo "usage: h1436b_decode.sh ppl_b1_unaligned | ppl_b1_aligned | ppl_b1_q4 | text_<unaligned|aligned>_<p1|p2|p3>  (repeat via H1436B_R=<n>)" >&2
+    echo "usage: h1436b_decode.sh ppl_b1_unaligned | ppl_b1_aligned | ppl_b1_q4 | dlog_unaligned | dlog_aligned | text_<unaligned|aligned>_<p1|p2|p3>  (repeat via H1436B_R=<n>)" >&2
     exit 2
 }
 
@@ -290,6 +349,8 @@ case "$ARM" in
     ppl_b1_unaligned) run_ppl_b1 "$ARM" unaligned ;;
     ppl_b1_aligned)   run_ppl_b1 "$ARM" aligned ;;
     ppl_b1_q4)        run_ppl_b1 "$ARM" q4 ;;
+    dlog_unaligned)   run_dlog "$ARM" unaligned ;;
+    dlog_aligned)     run_dlog "$ARM" aligned ;;
     text_unaligned_p1) run_text "$ARM" unaligned p1 ;;
     text_unaligned_p2) run_text "$ARM" unaligned p2 ;;
     text_unaligned_p3) run_text "$ARM" unaligned p3 ;;
