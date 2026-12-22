@@ -129,12 +129,23 @@ case "$STAGE" in
     arm t_u_off || exit 1; arm t_u_hoist0 || exit 1
     arm r_q4_off 1 || exit 1; arm r_q4_hoist0 1 || exit 1
     ;;
+cache8)
+    # Powered repeat of the cast-cache A/B (stage 2 was n=4 flagless / n=5 cache with a 2 %
+    # spread, so it could not resolve a sub-1 % effect). Decision rule fixed before this run,
+    # the user's ship policy ("launch if no regression") rather than stage 2's +2.0 % bar:
+    # the cast cache becomes the default iff (a) every one of the 8 cache processes is faster
+    # than every one of the 8 flagless processes, (b) pp512 is within +-1 %, (c) greedy text is
+    # identical (stage 2: 64/64), (d) the Q4 mean is not lower by more than 1 %. Otherwise it
+    # stays opt-in. The cast unroll is not repeated: stage 2 read -1.39 % with overlap.
+    for r in 1 2 3 4 5 6 7 8; do arm r_a_off "$((r + 10))" || exit 1; arm r_a_cache "$((r + 5))" || exit 1; done
+    for r in 2 3 4; do arm r_q4_off "$r" || exit 1; arm r_q4_cache "$r" || exit 1; done
+    ;;
 2)
     arm r_a_cache 1 || exit 1
     for r in 1 2 3 4; do arm r_a_off "$((r + 6))" || exit 1; arm r_a_cache "$((r + 1))" || exit 1; arm r_a_unroll "$r" || exit 1; done
     arm t_a_cache || exit 1; arm t_a_unroll || exit 1
     arm r_q4_cache 1 || exit 1; arm r_q4_unroll 1 || exit 1
     ;;
-*) echo "usage: h1439_launch.sh 1|2" >&2; exit 2 ;;
+*) echo "usage: h1439_launch.sh 1|2|cache8" >&2; exit 2 ;;
 esac
 say "stage $STAGE complete"
