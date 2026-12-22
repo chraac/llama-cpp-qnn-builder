@@ -10,6 +10,14 @@
 # pgrep, never pgrep -f, which matches the ssh shell itself) and waits while
 # it is not. The card is shared: if someone else is using it, this launcher
 # queues behind them.
+# Host memory: the 59 GB model is mmap-loaded, so after a few loads the card
+# host's free memory falls under what the device context needs and the load
+# fails with "Failed to create context -12" / hlthunk_device_memory_alloc
+# failed (no reset, no attestation). That is a host-memory stop, not a fault:
+# the launcher drops the cached pages of the two model files with an
+# unprivileged posix_fadvise(DONTNEED) when MemAvailable is under 3.5 GB, and
+# retries an arm once when it fails that way. An arm whose log already says
+# gate: PASS is skipped, so a stopped campaign resumes with the same command.
 #
 # Stage 1 (24 processes): aligned off/hoist0 x6 interleaved, aligned text pair,
 #   unaligned off/hoist0 x3 interleaved, unaligned text pair, Q4 off/hoist0 x1.
@@ -49,24 +57,63 @@ wait_card() {
     done
 }
 
+MODEL_CACHE_FILES=(
+    "~/gaudi-device/models/h1409_qwen4_lossless_l0_39_f8_aligned.gguf"
+    "~/gaudi-device/models/h1409_qwen4_lossless_l0_39_f8.gguf"
+)
+
+drop_model_cache() { # unprivileged posix_fadvise(DONTNEED) on the card host when memory is tight
+    ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" '
+        avail=$(awk "/MemAvailable/ {print \$2}" /proc/meminfo)
+        [ "${avail:-0}" -ge 3500000 ] && exit 0
+        python3 -c "
+import os, sys
+for p in sys.argv[1:]:
+    fd = os.open(os.path.expanduser(p), os.O_RDONLY)
+    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    os.close(fd)
+" "$@"
+        awk "/MemFree|MemAvailable/ {printf \"%s=%s kB \", \$1, \$2}" /proc/meminfo; echo' \
+        "${MODEL_CACHE_FILES[@]}" 2>/dev/null | tail -1
+}
+
 arm() { # <arm> [repeat]
-    local a=$1 r="${2:-}" log rc
-    wait_card
+    local a=$1 r="${2:-}" log rc tries=0 why
     log="$OUT/h1439_${a}${r:+r$r}.$REV.log"
-    say "START $a${r:+ r$r}"
-    if [ -n "$r" ]; then
-        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1439_R=$r" ./h1439_gate_ab.sh "$a" >>"$LOG" 2>&1
-    else
-        bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- ./h1439_gate_ab.sh "$a" >>"$LOG" 2>&1
-    fi
-    rc=$?
-    if [ "$rc" = 0 ] && grep -aq 'gate: PASS' "$log" 2>/dev/null; then
-        say "PASS  $a${r:+ r$r}  $(grep -a 'bench tg128:\|perf_line:' "$log" | tail -1 | sed 's/^ *//' | cut -c1-80)"
+    if [ -f "$log" ] && grep -aq 'gate: PASS' "$log"; then
+        say "SKIP  $a${r:+ r$r}  (already PASS)"
         return 0
     fi
-    say "STOP  $a${r:+ r$r} rc=$rc -- gate not PASS; nothing further is launched"
-    grep -a -A12 -- "--- END $a" "$log" 2>/dev/null | tail -14 >>"$LOG"
-    return 1
+    while :; do
+        wait_card
+        if [ -f "$log" ]; then     # an earlier attempt failed to load: keep its log under another name
+            mv "$log" "$log.loadfail$(date -u +%H%M%S)" || exit 1
+        fi
+        why=$(drop_model_cache)
+        [ -z "$why" ] || say "card host memory low: dropped the cached model pages ($why)"
+        say "START $a${r:+ r$r}${tries:+ (retry $tries)}"
+        if [ -n "$r" ]; then
+            bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1439_R=$r" ./h1439_gate_ab.sh "$a" >>"$LOG" 2>&1
+        else
+            bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- ./h1439_gate_ab.sh "$a" >>"$LOG" 2>&1
+        fi
+        rc=$?
+        if [ "$rc" = 0 ] && grep -aq 'gate: PASS' "$log" 2>/dev/null; then
+            say "PASS  $a${r:+ r$r}  $(grep -a 'bench tg128:\|perf_line:' "$log" | tail -1 | sed 's/^ *//' | cut -c1-80)"
+            return 0
+        fi
+        # A host-memory load failure is not a gate failure (no reset, no attestation): retry once.
+        if [ "$tries" = 0 ] && grep -aqE 'Failed to create context|ctx_init failed|hlthunk_device_memory_alloc failed' "$log" 2>/dev/null \
+           && ! grep -aqE 'Going to reset|reset device' "$log" 2>/dev/null; then
+            tries=1
+            say "LOAD  $a${r:+ r$r}: the card host was out of free memory for the device context; waiting 90 s, retrying once"
+            sleep 90
+            continue
+        fi
+        say "STOP  $a${r:+ r$r} rc=$rc -- gate not PASS; nothing further is launched"
+        grep -a -A12 -- "--- END $a" "$log" 2>/dev/null | tail -14 >>"$LOG"
+        return 1
+    done
 }
 
 case "$STAGE" in
