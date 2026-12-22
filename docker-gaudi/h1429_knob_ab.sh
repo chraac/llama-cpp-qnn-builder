@@ -98,7 +98,8 @@ collect_counts() { # <log>; sets ATT MOCK FAULT STOP ERRH L10_LINE HITS CENSUS_L
     HITS=$(printf '%s\n' "$L10_LINE" | sed -nE 's/.*FINAL: ([0-9]+) hits.*/\1/p')
     [ -n "$HITS" ] || HITS=0
     CENSUS_LINE=$(grep -a 'L10 census:' "$log" 2>/dev/null | tail -1 | cut -c1-260)
-    KNOBS_LINE=$(grep -a '^\[gaudi-knobs\]' "$log" 2>/dev/null | tail -1)
+    # llama-cli -v can timestamp-prefix the knobs line ("0.46... I [gaudi-knobs]")
+    KNOBS_LINE=$(grep -a '\[gaudi-knobs\]' "$log" 2>/dev/null | tail -1)
 }
 
 knob_val() { # <name>: raw value from the [gaudi-knobs] header, or (no-knobs-line)
