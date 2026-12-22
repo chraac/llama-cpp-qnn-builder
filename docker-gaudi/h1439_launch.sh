@@ -91,6 +91,9 @@ arm() { # <arm> [repeat]
         fi
         why=$(drop_model_cache)
         [ -z "$why" ] || say "card host memory low: dropped the cached model pages ($why)"
+        # The driver refuses to overwrite a log, and its log lives on the card host: a
+        # failed attempt left one there. Its copy is kept locally as <log>.loadfail<time>.
+        ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "rm -f ~/gaudi-device/run_logs/gaudi/h1439/${log##*/}" 2>/dev/null
         say "START $a${r:+ r$r}${tries:+ (retry $tries)}"
         if [ -n "$r" ]; then
             bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1439_R=$r" ./h1439_gate_ab.sh "$a" >>"$LOG" 2>&1

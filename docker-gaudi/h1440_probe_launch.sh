@@ -33,7 +33,7 @@ OUT=run_logs/gaudi/device/h1440
 LOG="$OUT/launch_stage${STAGE}.log"
 REV=643eaeae1a
 mkdir -p "$OUT" || exit 1
-[ -f build_gaudi/h1440_probe.sh ] || { echo "h1440: copy docker-gaudi/h1440_probe.sh into build_gaudi/ first" >&2; exit 1; }
+[ -f build_gaudi/h1440_probe.sh ] || { echo "h1440: copy docker-gaudi/h1440_gate_ab.sh into build_gaudi/ first" >&2; exit 1; }
 [ "$(head -n 1 build_gaudi/build_rev.txt | tr -d '\r\n')" = "$REV" ] || { echo "h1440: build_gaudi is not at $REV" >&2; exit 1; }
 
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG"; }
@@ -91,6 +91,9 @@ arm() { # <arm> [repeat]
         fi
         why=$(drop_model_cache)
         [ -z "$why" ] || say "card host memory low: dropped the cached model pages ($why)"
+        # The driver refuses to overwrite a log, and its log lives on the card host: a
+        # failed attempt left one there. Its copy is kept locally as <log>.loadfail<time>.
+        ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "rm -f ~/gaudi-device/run_logs/gaudi/h1440/${log##*/}" 2>/dev/null
         say "START $a${r:+ r$r}${tries:+ (retry $tries)}"
         if [ -n "$r" ]; then
             bash docker-gaudi/run_device.sh --host "$HOST" --sync-check -- env "H1440_R=$r" ./h1440_probe.sh "$a" >>"$LOG" 2>&1
@@ -116,7 +119,7 @@ arm() { # <arm> [repeat]
     done
 }
 
-case "${STAGE:-probe}" in
+case "$STAGE" in
 probe)
     for r in 1 2 3 4; do arm r_a_off "$r" || exit 1; arm r_a_sig "$r" || exit 1; done
     arm t_a_off || exit 1; arm t_a_sig || exit 1
