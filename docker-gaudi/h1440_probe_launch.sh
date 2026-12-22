@@ -127,6 +127,13 @@ probe)
     arm t_a_off || exit 1; arm t_a_sig || exit 1
     arm sd_a_sig || exit 1
     ;;
-*) echo "usage: h1440_probe_launch.sh [probe]" >&2; exit 2 ;;
+pure)
+    # sigmoid only (CLAIM_OFF keeps SCALE, SSM_CONV and CONCAT on the CPU), with a fresh
+    # flagless arm in the same window: repeats 5-8 for flagless, 1-4 for pure.
+    for r in 1 2 3 4; do arm r_a_off "$((r + 4))" || exit 1; arm r_a_pure "$r" || exit 1; done
+    arm t_a_pure || exit 1
+    arm sd_a_pure || exit 1
+    ;;
+*) echo "usage: h1440_probe_launch.sh [probe|pure]" >&2; exit 2 ;;
 esac
 say "probe complete"

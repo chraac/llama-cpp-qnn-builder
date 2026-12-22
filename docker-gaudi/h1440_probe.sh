@@ -16,9 +16,16 @@
 # text pair is EXPECTED to differ; it is recorded, not gated on identity.
 #
 # ARMS
-#   r_a_off r_a_sig    aligned full-F8 llama-bench -p 512 -n 128 -r 3
-#   t_a_off t_a_sig    aligned full-F8 greedy llama-cli text, 64 tokens
-#   sd_a_sig           aligned full-F8 scheduler dump, -p 0 -n 4 -r 1, sig env
+#   r_a_off r_a_sig r_a_pure    aligned full-F8 llama-bench -p 512 -n 128 -r 3
+#   t_a_off t_a_sig t_a_pure    aligned full-F8 greedy llama-cli text, 64 tokens
+#   sd_a_sig sd_a_pure          aligned full-F8 scheduler dump, -p 0 -n 4 -r 1
+# The `sig` arm is NOT sigmoid-only: CLAIM_EXTRA also claims SCALE, SSM_CONV and the
+# indexer CONCAT islands (measured: 284 SCALE islands leave the CPU, see the sd_a_sig
+# dump). The `pure` arm adds GGML_GAUDI_CLAIM_OFF=SCALE,SSM_CONV,CONCAT so that only
+# SIGMOID is claimed. Pre-registered prediction for the sd_a_pure dump: 1680 splits
+# = 840 CPU / 840 GAUDI (flagless 1742 = 871 / 871, minus the 141 standalone SIGMOID
+# islands, plus one extra CPU island per hyper-connection combine that the claimed
+# SIGMOID splits in two: 79).
 # A repeat number from H1440_R=<n> names the log h1440_<arm>r<N>.<rev>.log.
 #
 # Regime as h1439: inherited GGML_GAUDI_* unset first; base env LAUNCH=hlthunk,
@@ -107,7 +114,7 @@ knob_val() { # <name>: raw value from the [gaudi-knobs] header, or (no-knobs-lin
 }
 
 knob_summary() {
-    echo "knobs: $(knob_val GGML_GAUDI_CLAIM_EXTRA) $(knob_val GGML_GAUDI_CLAIM_SILU) $(knob_val GGML_GAUDI_CLAIM_SOFTPLUS) $(knob_val GGML_GAUDI_CLAIM_TRACE)"
+    echo "knobs: $(knob_val GGML_GAUDI_CLAIM_EXTRA) $(knob_val GGML_GAUDI_CLAIM_SILU) $(knob_val GGML_GAUDI_CLAIM_SOFTPLUS) $(knob_val GGML_GAUDI_CLAIM_OFF) $(knob_val GGML_GAUDI_CLAIM_TRACE)"
 }
 
 common_gate() { # sets pass=0 on any common gate failure
@@ -190,6 +197,10 @@ apply_knob() { # <off|sig>; fills global KNOB_ENV
     case "$1" in
         off) ;;
         sig) KNOB_ENV+=(GGML_GAUDI_CLAIM_EXTRA=1 GGML_GAUDI_CLAIM_SILU=0 GGML_GAUDI_CLAIM_SOFTPLUS=0) ;;
+        # CLAIM_EXTRA also claims SCALE, SSM_CONV and the indexer CONCAT islands (the h1429
+        # set among them), and only the three unaries have per-op off knobs. CLAIM_OFF is the
+        # reject-only seam that keeps them on the CPU, so `pure` claims SIGMOID and nothing else.
+        pure) KNOB_ENV+=(GGML_GAUDI_CLAIM_EXTRA=1 GGML_GAUDI_CLAIM_SILU=0 GGML_GAUDI_CLAIM_SOFTPLUS=0 GGML_GAUDI_CLAIM_OFF=SCALE,SSM_CONV,CONCAT) ;;
         *)   echo "h1440: bad knob '$1'" >&2; exit 2 ;;
     esac
 }
@@ -295,7 +306,7 @@ run_text() { # <arm> <a|f8> <knob>
 }
 
 usage() {
-    echo "usage: h1440_probe.sh r_a_off | r_a_sig | t_a_off | t_a_sig | sd_a_sig  (repeat via H1440_R=<n>)" >&2
+    echo "usage: h1440_probe.sh r_a_{off,sig,pure} | t_a_{off,sig,pure} | sd_a_{sig,pure}  (repeat via H1440_R=<n>)" >&2
     exit 2
 }
 
@@ -329,8 +340,9 @@ run_sd() { # <arm> <knob>
 ARM="${1:-}"
 [ -n "$ARM" ] || usage
 case "$ARM" in
-    r_a_off|r_a_sig) run_bench "$ARM" a "${ARM#r_a_}" ;;
-    t_a_off|t_a_sig) run_text  "$ARM" a "${ARM#t_a_}" ;;
-    sd_a_sig)         run_sd    "$ARM" sig ;;
+    r_a_off|r_a_sig|r_a_pure) run_bench "$ARM" a "${ARM#r_a_}" ;;
+    t_a_off|t_a_sig|t_a_pure) run_text  "$ARM" a "${ARM#t_a_}" ;;
+    sd_a_sig)                run_sd    "$ARM" sig ;;
+    sd_a_pure)               run_sd    "$ARM" pure ;;
     *)                usage ;;
 esac
