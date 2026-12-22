@@ -304,6 +304,7 @@ run_sd() { # <arm> <knob>
     local arm=$1 knob=$2 pass=1 model="$MODEL_A" lm=mmap
     arm_env "$knob"
     local -a aenv=("${GENV[@]}" GGML_SCHED_DEBUG=2)
+    GENV=("${aenv[@]}")     # run_to_log passes GENV to the tool; the dump needs the debug level
     local log; log=$(log_path "$arm")
     check_tree "$arm"
     [ ! -e "$log" ] || { echo "h1440: log exists, refusing to overwrite: $log" >&2; exit 1; }
