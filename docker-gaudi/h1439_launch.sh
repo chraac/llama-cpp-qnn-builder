@@ -31,10 +31,10 @@ HOST="${H1439_HOST:-chraac@192.168.1.115}"
 STAGE="${1:-}"
 OUT=run_logs/gaudi/device/h1439
 LOG="$OUT/launch_stage${STAGE}.log"
-REV=643eaeae1a
+REV="$(head -n 1 build_gaudi/build_rev.txt 2>/dev/null | tr -d '\r\n')"
+case "$REV" in 643eaeae1a|53f99a0da6) ;; *) echo "h1439: build_gaudi is not at 643eaeae1a or 53f99a0da6 (found '$REV')" >&2; exit 1 ;; esac
 mkdir -p "$OUT" || exit 1
 [ -f build_gaudi/h1439_gate_ab.sh ] || { echo "h1439: copy docker-gaudi/h1439_gate_ab.sh into build_gaudi/ first" >&2; exit 1; }
-[ "$(head -n 1 build_gaudi/build_rev.txt | tr -d '\r\n')" = "$REV" ] || { echo "h1439: build_gaudi is not at $REV" >&2; exit 1; }
 
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG"; }
 
@@ -143,12 +143,22 @@ cache8)
     for r in 1 2 3 4 5 6 7 8; do arm r_a_off "$((r + 10))" || exit 1; arm r_a_cache "$((r + 5))" || exit 1; done
     for r in 2 3 4; do arm r_q4_off "$r" || exit 1; arm r_q4_cache "$r" || exit 1; done
     ;;
+cacheflip)
+    # Flagless gate of the cast-cache default (h1442, tree 53f99a0da6): the new default
+    # (flagless) against GGML_GAUDI_BF16_CAST_CACHE=0, same binary. Gate, fixed before the
+    # run: greedy text identical, 0 faults, pp512 within 1 %, Q4 mean within 1 %, and the
+    # flagless mean not lower than the =0 mean by more than 1 % (a lower mean is reported
+    # as a regression of the flip, whatever the earlier A/B read).
+    for r in 1 2 3 4 5 6 7 8; do arm r_a_off "$((r + 20))" || exit 1; arm r_a_cache0 "$r" || exit 1; done
+    arm t_a_flagless || exit 1; arm t_a_cache0 || exit 1
+    for r in 1 2 3; do arm r_q4_off "$((r + 4))" || exit 1; arm r_q4_cache0 "$r" || exit 1; done
+    ;;
 2)
     arm r_a_cache 1 || exit 1
     for r in 1 2 3 4; do arm r_a_off "$((r + 6))" || exit 1; arm r_a_cache "$((r + 1))" || exit 1; arm r_a_unroll "$r" || exit 1; done
     arm t_a_cache || exit 1; arm t_a_unroll || exit 1
     arm r_q4_cache 1 || exit 1; arm r_q4_unroll 1 || exit 1
     ;;
-*) echo "usage: h1439_launch.sh 1|2|cache8" >&2; exit 2 ;;
+*) echo "usage: h1439_launch.sh 1|2|cache8|cacheflip" >&2; exit 2 ;;
 esac
 say "stage $STAGE complete"
