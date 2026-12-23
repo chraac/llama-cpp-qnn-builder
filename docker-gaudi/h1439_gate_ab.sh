@@ -16,7 +16,9 @@
 # (libggml-gaudi.so must contain ZERO PERF_LOGGER strings) and any tree whose
 # build_rev.txt is not 643eaeae1a.
 #
-# ARMS   <knob> ::= off | hoist0 | cache | unroll
+# ARMS   <knob> ::= off | hoist0 | cache | unroll | cache0 | flagless
+#   cache0    GGML_GAUDI_BF16_CAST_CACHE=0   the flagless gate of the h1442 cast-cache default
+#   flagless  no knob, for the text arms of that gate (the tree at 53f99a0da6)
 #   r_a_<knob>    aligned full-F8 (the F8 subject), llama-bench -p 512 -n 128 -r 3
 #   r_u_<knob>    unaligned full-F8 (the h1428/h1429 baseline file)
 #   r_q4_<knob>   Qwen4 Q4_0 (guard; the hoist does not claim it)
@@ -195,8 +197,15 @@ check_tree() { # <arm>; refuses profiling tree / missing staged files / missing 
         echo "h1439: $arm needs the release tree (libggml-gaudi.so has the PERF_LOGGER string)" >&2
         exit 1
     fi
-    [ "$REV" = 643eaeae1a ] || {
-        echo "h1439: $arm needs the release tree at 643eaeae1a, found '$REV' -- refusing to run" >&2; exit 1; }
+    case "$REV" in
+        643eaeae1a|53f99a0da6) ;;
+        *) echo "h1439: $arm needs the release tree at 643eaeae1a or 53f99a0da6, found '$REV' -- refusing to run" >&2; exit 1 ;;
+    esac
+    case "$arm" in
+        *cache0*|*flagless*)   # only meaningful on the tree where the cast cache is the default
+            [ "$REV" = 53f99a0da6 ] || {
+                echo "h1439: $arm needs the release tree at 53f99a0da6 (cast cache default), found '$REV'" >&2; exit 1; } ;;
+    esac
 }
 
 apply_knob() { # <off|hoist0|cache|unroll>; fills global KNOB_ENV
@@ -206,6 +215,9 @@ apply_knob() { # <off|hoist0|cache|unroll>; fills global KNOB_ENV
         hoist0) KNOB_ENV+=(GGML_GAUDI_FP8_MOE_HOIST=0) ;;
         cache)  KNOB_ENV+=(GGML_GAUDI_BF16_CAST_CACHE=1) ;;
         unroll) KNOB_ENV+=(GGML_GAUDI_CAST_BODY=unroll) ;;
+        # h1442: the cast cache is the default in dev 53f99a0da6; its flagless gate is the
+        # new default (flagless) against this arm. Refused on the older tree (see check_tree).
+        cache0) KNOB_ENV+=(GGML_GAUDI_BF16_CAST_CACHE=0) ;;
         *)      echo "h1439: bad knob '$1'" >&2; exit 2 ;;
     esac
 }
@@ -311,7 +323,7 @@ run_text() { # <arm> <a|f8> <knob>
 }
 
 usage() {
-    echo "usage: h1439_gate_ab.sh r_{a,u,q4}_{off,hoist0,cache,unroll} | t_{a,u}_{off,hoist0,cache,unroll}  (repeat via H1439_R=<n>)" >&2
+    echo "usage: h1439_gate_ab.sh r_{a,u,q4}_{off,hoist0,cache,unroll,cache0,flagless} | t_{a,u}_{off,hoist0,cache,unroll,cache0,flagless}  (repeat via H1439_R=<n>)" >&2
     exit 2
 }
 
