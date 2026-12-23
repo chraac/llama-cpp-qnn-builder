@@ -424,6 +424,8 @@ KERNEL set_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/set
 KERNEL shuf_probe | optin | env-gated A/B variant; kernel bite: kernels/tests/shuf_probe_test.cpp
 KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/tests/shuffle_transpose_f32_test.cpp
 KERNEL sigmoid_exact_f32 | optin | h1440: bit-exact f32 sigmoid (GGML_GAUDI_SIGMOID_EXACT); sim kernels/tests/sigmoid_exact_f32_test.cpp; card test-gaudi-sigmoid-exact
+KERNEL mul_f32_dim0_bcast | optin | h1443: bit-exact dim0-broadcast multiply (GGML_GAUDI_CLAIM_MUL_DIM0); sim kernels/tests/mul_f32_dim0_bcast_test.cpp; card test-gaudi-mul-dim0
+KERNEL scale_f32_exact | optin | h1443: bit-exact decode scale (GGML_GAUDI_CLAIM_SCALE_DECODE); sim kernels/tests/scale_f32_exact_test.cpp; card test-gaudi-scale-decode
 KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
 KERNEL closer_fused | optin | h1372 candidate C1: the fused pass closer — one TPC launch that spins on every queue's last published word then stores the pass sequence into the host-mapped completion page (own ELF, selected by GGML_GAUDI_BATCH_CLOSER_FUSED; card-only, no sim test by design)
 KERNEL closer_fused_tailfold | optin | h1383 candidate C-C: strict opt-in (GGML_GAUDI_BATCH_CLOSER_TAILFOLD=1, needs CLOSER_EARLY=0) closer tail-signal fold in its own ELF; card-only, no sim test by design
