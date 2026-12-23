@@ -277,6 +277,7 @@ KERNEL fp8_quant_dyn_f32 | shipped | h1403: f32 -> fp8_143 dynamic amax/240 quan
 KERNEL fp8_quant_f32 | shipped | h1403: f32 -> fp8_143 static input-scale quantizer (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
 KERNEL gemv_f8_e4m3_lanes | shipped | h1404: FP8 E4M3 TPC decode GEMV (v_f8_mac_acc32 lanes-over-rows, 256-row item), GGML_GAUDI_FP8 n_tok=1 claim in mme_mul_mat_fp8_claim; kernel bite: kernels/tests/gemv_f8_e4m3_test.cpp, op bite: test-backend-ops MUL_MAT
 KERNEL dequant_q4_0_f16_blk128_dhoist | optin | h1398: hoisted-delta A/B variant of the shipped dequant body; loaded by name from the dequant_q4_0_f16_blk128 / kxn_strip rungs (GAUDI_DQ4B_KERNEL / GAUDI_KXN_DQ_KERNEL); no sim test by design
+KERNEL dsv4_hc_post_f32 | optin | h1441: fused hyper-connection combine (GGML_GAUDI_HC_POST); sim kernels/tests/dsv4_hc_post_f32_test.cpp
 KERNEL flash_attn_ext_f32_cephes | test | kernel/probe body; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2 | shipped | dispatch default; kernel bite: kernels/tests/flash_attn_ext_f32_test.cpp
 KERNEL flash_attn_ext_f32_chains2_accx2 | dead | no dispatch or test reference (manifest + build only); dead ELF
@@ -405,6 +406,7 @@ KERNEL mme_epilogue_sscale_f32 | test | h1402 Item 2: C f32 -> f32 dst with scal
 KERNEL mme_epilogue_widen_bf16 | test | h1402 Item 2: plain C bf16 -> f32 dst widen on the MME C layout; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
 KERNEL mme_epilogue_widen_f32 | test | h1402 Item 2: plain C f32 -> f32 dst store on the MME C layout; loaded by name from the widen_scale_probe rung; kernel bite: kernels/tests/epilogue_probe_test.cpp
 KERNEL mul_f32 | shipped | dispatch default; kernel bite: kernels/tests/mul_f32_test.cpp
+KERNEL mul_f32_scalar_bcast | optin | h1441: scalar-broadcast multiply (GGML_GAUDI_CLAIM_MUL_SCALAR); sim kernels/tests/mul_f32_scalar_bcast_test.cpp
 KERNEL pad_probe | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL quantize_q8_1 | shipped | dispatch default; kernel bite: kernels/tests/quantize_q8_1_test.cpp
 KERNEL quantize_q8_1_pack | optin | the GGML_GAUDI_Q4_XD_IN_PLANE=0/xr states' plane producer (not the default); kernel bite (the h1245 chain test's control arm): kernels/tests/quantize_q8_1_pack_xp_test.cpp
@@ -421,6 +423,7 @@ KERNEL set_rows_f16 | shipped | dispatch default; kernel bite: kernels/tests/set
 KERNEL set_rows_f32 | shipped | dispatch default; kernel bite: kernels/tests/set_rows_f32_test.cpp
 KERNEL shuf_probe | optin | env-gated A/B variant; kernel bite: kernels/tests/shuf_probe_test.cpp
 KERNEL shuffle_transpose_f32 | test | kernel/probe body; kernel bite: kernels/tests/shuffle_transpose_f32_test.cpp
+KERNEL sigmoid_exact_f32 | optin | h1440: bit-exact f32 sigmoid (GGML_GAUDI_SIGMOID_EXACT); sim kernels/tests/sigmoid_exact_f32_test.cpp; card test-gaudi-sigmoid-exact
 KERNEL signal | shipped | dispatch default; op bite: test-backend-ops
 KERNEL closer_fused | optin | h1372 candidate C1: the fused pass closer — one TPC launch that spins on every queue's last published word then stores the pass sequence into the host-mapped completion page (own ELF, selected by GGML_GAUDI_BATCH_CLOSER_FUSED; card-only, no sim test by design)
 KERNEL closer_fused_tailfold | optin | h1383 candidate C-C: strict opt-in (GGML_GAUDI_BATCH_CLOSER_TAILFOLD=1, needs CLOSER_EARLY=0) closer tail-signal fold in its own ELF; card-only, no sim test by design

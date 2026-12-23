@@ -180,6 +180,21 @@ services:
       GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
       GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
       GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      # h1440/h1441: strict opt-in exact-f32 claim seams -- the bit-exact
+      # sigmoid (GGML_GAUDI_SIGMOID_EXACT), the fused hyper-connection combine
+      # (GGML_GAUDI_HC_POST), the scalar-broadcast MUL
+      # (GGML_GAUDI_CLAIM_MUL_SCALAR) and the attention gate's strided CONT
+      # (GGML_GAUDI_CLAIM_CONT_ATTN). Unset/empty = OFF.
+      GGML_GAUDI_SIGMOID_EXACT: ${GGML_GAUDI_SIGMOID_EXACT:-}
+      GGML_GAUDI_HC_POST: ${GGML_GAUDI_HC_POST:-}
+      GGML_GAUDI_CLAIM_MUL_SCALAR: ${GGML_GAUDI_CLAIM_MUL_SCALAR:-}
+      GGML_GAUDI_CLAIM_CONT_ATTN: ${GGML_GAUDI_CLAIM_CONT_ATTN:-}
+      # h1443 lanes: the dim0-broadcast multiply, the exact decode scale, the
+      # narrow decode concat and the stream-mean CONT. Unset/empty = OFF.
+      GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
+      GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
+      GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      GGML_GAUDI_CLAIM_CONT: ${GGML_GAUDI_CLAIM_CONT:-}
       # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
       GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}
       GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
@@ -1255,6 +1270,21 @@ services:
       GGML_GAUDI_CLAIM_SIGMOID: ${GGML_GAUDI_CLAIM_SIGMOID:-}
       GGML_GAUDI_CLAIM_SOFTPLUS: ${GGML_GAUDI_CLAIM_SOFTPLUS:-}
       GGML_GAUDI_CLAIM_CONCAT: ${GGML_GAUDI_CLAIM_CONCAT:-}
+      # h1440/h1441: strict opt-in exact-f32 claim seams -- the bit-exact
+      # sigmoid (GGML_GAUDI_SIGMOID_EXACT), the fused hyper-connection combine
+      # (GGML_GAUDI_HC_POST), the scalar-broadcast MUL
+      # (GGML_GAUDI_CLAIM_MUL_SCALAR) and the attention gate's strided CONT
+      # (GGML_GAUDI_CLAIM_CONT_ATTN). Unset/empty = OFF.
+      GGML_GAUDI_SIGMOID_EXACT: ${GGML_GAUDI_SIGMOID_EXACT:-}
+      GGML_GAUDI_HC_POST: ${GGML_GAUDI_HC_POST:-}
+      GGML_GAUDI_CLAIM_MUL_SCALAR: ${GGML_GAUDI_CLAIM_MUL_SCALAR:-}
+      GGML_GAUDI_CLAIM_CONT_ATTN: ${GGML_GAUDI_CLAIM_CONT_ATTN:-}
+      # h1443 lanes: the dim0-broadcast multiply, the exact decode scale, the
+      # narrow decode concat and the stream-mean CONT. Unset/empty = OFF.
+      GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
+      GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
+      GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      GGML_GAUDI_CLAIM_CONT: ${GGML_GAUDI_CLAIM_CONT:-}
       # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
       GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}
       GGML_GAUDI_CLAIM_CPY: ${GGML_GAUDI_CLAIM_CPY:-}
