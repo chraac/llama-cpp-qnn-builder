@@ -233,6 +233,8 @@ services:
       # STRICT opt-in, default OFF: the plane is one MME abt image (1x) and
       # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
+      # h1450 route C: the fused device-routed MoE decode path over the MME plane; off unless set
+      GGML_GAUDI_MOE_SLOT_TPC: ${GGML_GAUDI_MOE_SLOT_TPC:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -1323,6 +1325,8 @@ services:
       # STRICT opt-in, default OFF: the plane is one MME abt image (1x) and
       # n_tok == 1 runs the h1403 MME fp8 claim. Forwarded in both services.
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
+      # h1450 route C: the fused device-routed MoE decode path over the MME plane; off unless set
+      GGML_GAUDI_MOE_SLOT_TPC: ${GGML_GAUDI_MOE_SLOT_TPC:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
