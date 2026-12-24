@@ -235,6 +235,8 @@ services:
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1450 route C: the fused device-routed MoE decode path over the MME plane; off unless set
       GGML_GAUDI_MOE_SLOT_TPC: ${GGML_GAUDI_MOE_SLOT_TPC:-}
+      # h1452 L8: strict opt-in; a route-C MoE op joins the surrounding pass (no entry/exit flush)
+      GGML_GAUDI_MOE_SLOT_MERGE: ${GGML_GAUDI_MOE_SLOT_MERGE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -1327,6 +1329,8 @@ services:
       GGML_GAUDI_FP8_TPC_PLANE: ${GGML_GAUDI_FP8_TPC_PLANE:-}
       # h1450 route C: the fused device-routed MoE decode path over the MME plane; off unless set
       GGML_GAUDI_MOE_SLOT_TPC: ${GGML_GAUDI_MOE_SLOT_TPC:-}
+      # h1452 L8: strict opt-in; a route-C MoE op joins the surrounding pass (no entry/exit flush)
+      GGML_GAUDI_MOE_SLOT_MERGE: ${GGML_GAUDI_MOE_SLOT_MERGE:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
