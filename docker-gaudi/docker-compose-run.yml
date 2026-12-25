@@ -515,6 +515,7 @@ services:
       GGML_GAUDI_BATCH_ALLDEPS: ${GGML_GAUDI_BATCH_ALLDEPS:-}
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
       GGML_GAUDI_BATCH_CUT_OPS: ${GGML_GAUDI_BATCH_CUT_OPS:-}
+      GGML_GAUDI_BATCH_CUT_TAIL_MERGE: ${GGML_GAUDI_BATCH_CUT_TAIL_MERGE:-}
       GGML_GAUDI_BATCH_DELAY_US: ${GGML_GAUDI_BATCH_DELAY_US:-}
       GGML_GAUDI_BATCH_DRAIN: ${GGML_GAUDI_BATCH_DRAIN:-}
       GGML_GAUDI_BATCH_FLUSH_EACH: ${GGML_GAUDI_BATCH_FLUSH_EACH:-}
@@ -1586,6 +1587,7 @@ services:
       GGML_GAUDI_BATCH_CHUNKS: ${GGML_GAUDI_BATCH_CHUNKS:-}
       # h1358/h1361: the decode-only op-count cut at 7, guarded to small graphs; default ON since h1385 ("0" opts out)
       GGML_GAUDI_BATCH_CUT_OPS: ${GGML_GAUDI_BATCH_CUT_OPS:-}
+      GGML_GAUDI_BATCH_CUT_TAIL_MERGE: ${GGML_GAUDI_BATCH_CUT_TAIL_MERGE:-}
       # h829/R1: the KMD per-CS SUBMISSION timeout, integer SECONDS (unset/0 =
       # the driver's 30 s default). Passed via hlthunk_command_submission_timeout
       # so a batch pass on the scal-owned engine CQ survives its host reference.
