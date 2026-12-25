@@ -194,6 +194,10 @@ services:
       GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
       GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
       GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      # h1451 router claim: exact SUM_ROWS / CLAMP / DIV for the MoE router (default ON, =0 off)
+      GGML_GAUDI_ROUTER_NORM_EXACT: ${GGML_GAUDI_ROUTER_NORM_EXACT:-}
+      # h1451 router claim: the fused SUM_ROWS + CLAMP + DIV chain in one launch (default ON, =0 off)
+      GGML_GAUDI_ROUTER_NORM_FUSED: ${GGML_GAUDI_ROUTER_NORM_FUSED:-}
       GGML_GAUDI_CLAIM_CONT: ${GGML_GAUDI_CLAIM_CONT:-}
       # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
       GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}
@@ -1289,6 +1293,10 @@ services:
       GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
       GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
       GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      # h1451 router claim: exact SUM_ROWS / CLAMP / DIV for the MoE router (default ON, =0 off)
+      GGML_GAUDI_ROUTER_NORM_EXACT: ${GGML_GAUDI_ROUTER_NORM_EXACT:-}
+      # h1451 router claim: the fused SUM_ROWS + CLAMP + DIV chain in one launch (default ON, =0 off)
+      GGML_GAUDI_ROUTER_NORM_FUSED: ${GGML_GAUDI_ROUTER_NORM_FUSED:-}
       GGML_GAUDI_CLAIM_CONT: ${GGML_GAUDI_CLAIM_CONT:-}
       # h1293: Route A re-test seam (decode-only CONCAT + SSM_CONV claim); off unless set
       GGML_GAUDI_CONCAT_DECODE: ${GGML_GAUDI_CONCAT_DECODE:-}

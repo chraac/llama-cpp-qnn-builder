@@ -604,3 +604,12 @@ LEGACY GAUDI_TPC_SLEEP | tpc dispatch bringup rung: read by gaudi-bringup only, 
 LEGACY GAUDI_TPC_SO | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
 LEGACY GAUDI_TPC_TEXT | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
 LEGACY GAUDI_TPC_TID | tpc dispatch bringup rung: read by gaudi-bringup only, forwarded by gaudi-device (the probe's service); no shipped-backend reader
+KERNEL fp8_amax_cols_f32 | shipped | h1450 route C: per-column activation amax for the fused device-routed MoE GEMV (GGML_GAUDI_MOE_SLOT_TPC default ON); op bite: test-backend-ops
+KERNEL fp8_quant_dyn_cols_f32 | shipped | h1450 route C: per-column dynamic quantizer feeding the fused MoE GEMV (default ON); op bite: test-backend-ops
+KERNEL moe_f8_slot_gemv_kc | shipped | h1450 route C: the dispatched K-contiguous fused device-routed MoE GEMV (default ON); op bite: test-backend-ops
+KERNEL moe_f8_slot_gemv | test | h1450 route C: the N-fastest record body, kept for reference; not dispatched
+KERNEL moe_slot_gather | test | h1450 route C: the slot-gather record body, kept for reference; not dispatched
+KERNEL clamp_f32_exact | shipped | h1451 router claim: bit-exact CLAMP for an isolated router op (GGML_GAUDI_ROUTER_NORM_EXACT default ON); op bite: test-backend-ops
+KERNEL div_f32_exact | shipped | h1451 router claim: bit-exact correctly-rounded DIV for an isolated router op (default ON); op bite: test-backend-ops
+KERNEL sum_rows_f32_exact | shipped | h1451 router claim: bit-exact binary64 SUM_ROWS for an isolated router op (default ON); op bite: test-backend-ops
+KERNEL router_norm_f32_exact | shipped | h1451 router claim: the fused SUM_ROWS + CLAMP + DIV router chain in one launch (GGML_GAUDI_ROUTER_NORM_FUSED default ON); op bite: test-backend-ops
