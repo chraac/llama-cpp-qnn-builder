@@ -120,11 +120,13 @@ BASE_ENV=(
     "GGML_GAUDI_WEIGHT_ON_DEVICE=1"
 )
 
-arm_ok() { case "$1" in on|off) return 0 ;; *) return 1 ;; esac; }
+arm_ok() { case "$1" in on|off|sm|ar) return 0 ;; *) return 1 ;; esac; }
 arm_knob_env() { # fills KNOB_ENV
     KNOB_ENV=()
     case "$1" in
         on)  KNOB_ENV+=("GGML_GAUDI_ROUTER_SOFTMAX=1" "GGML_GAUDI_ROUTER_ARGSORT=1") ;;
+        sm)  KNOB_ENV+=("GGML_GAUDI_ROUTER_SOFTMAX=1") ;;
+        ar)  KNOB_ENV+=("GGML_GAUDI_ROUTER_ARGSORT=1") ;;
         off) ;;
         *) echo "h1453_c70: bad arm $1" >&2; exit 2 ;;
     esac
@@ -275,6 +277,16 @@ common_pass() { # <arm> [expect_engage=1]
                 [ "$L_SM" -eq 0 ] || pass=0
                 [ "$L_AR" -eq 0 ] || pass=0
             fi ;;
+        sm)
+            [ "$K_RS" = "1" ] || pass=0
+            knob_off_or_unset "$K_RA" || pass=0
+            [ "$L_SM" -gt 0 ] || pass=0
+            [ "$L_AR" -eq 0 ] || pass=0 ;;
+        ar)
+            knob_off_or_unset "$K_RS" || pass=0
+            [ "$K_RA" = "1" ] || pass=0
+            [ "$L_AR" -gt 0 ] || pass=0
+            [ "$L_SM" -eq 0 ] || pass=0 ;;
         *) pass=0 ;;
     esac
     [ "$K_CUT" = "(unset)" ] || pass=0
