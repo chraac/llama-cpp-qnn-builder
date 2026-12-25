@@ -225,6 +225,10 @@ services:
       # h1337 diagnostic bisect: the merged-program DIAG bitmask (meaningful only
       # under MME_IN_PASS). Forwarded so --env reaches the container.
       GGML_GAUDI_MME_IN_PASS_DIAG: ${GGML_GAUDI_MME_IN_PASS_DIAG:-}
+      # h1453 L9: the >= 48 MiB dense-MAT seam claim joins the open pass instead
+      # of flushing before/after (strict opt-in, default OFF; unset/empty/"0"
+      # off). Forwarded in both services.
+      GGML_GAUDI_MME_SEAM_MERGE: ${GGML_GAUDI_MME_SEAM_MERGE:-}
       # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
@@ -1325,6 +1329,10 @@ services:
       # h1337 diagnostic bisect: the merged-program DIAG bitmask (meaningful only
       # under MME_IN_PASS). Forwarded so --env reaches the container.
       GGML_GAUDI_MME_IN_PASS_DIAG: ${GGML_GAUDI_MME_IN_PASS_DIAG:-}
+      # h1453 L9: the >= 48 MiB dense-MAT seam claim joins the open pass instead
+      # of flushing before/after (strict opt-in, default OFF; unset/empty/"0"
+      # off). Forwarded in both services.
+      GGML_GAUDI_MME_SEAM_MERGE: ${GGML_GAUDI_MME_SEAM_MERGE:-}
       # h737: the MME seam's operand dtype. Absent/empty = fp16 (the shipped
       # default, descriptor + program bytes unchanged); the literal "bf16"
       # admits BF16 weights (A/W bf16, C fp16). Opt-in only.
