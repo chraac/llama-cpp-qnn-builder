@@ -830,7 +830,6 @@ services:
       GGML_GAUDI_STAGE_CHUNK: ${GGML_GAUDI_STAGE_CHUNK:-}
       GGML_GAUDI_TPC: ${GGML_GAUDI_TPC:-}
       GGML_GAUDI_TPC_DCORE_MASK: ${GGML_GAUDI_TPC_DCORE_MASK:-}
-      GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
       GGML_GAUDI_WIDE_ACT: ${GGML_GAUDI_WIDE_ACT:-}
       # h463/h461: the band instrument's paths. tools/band.sh reads these from
       # its environment; empty falls through to the script's own defaults, so
@@ -1809,8 +1808,6 @@ services:
       # N1 (b): 0 = disable the per-launch SO reset inside the launch CB (default: on)
       # S8/S11-lite: 0 = wait per op (default: 1, pipelined launches)
       GGML_GAUDI_PIPELINE: ${GGML_GAUDI_PIPELINE:-}
-      # H4 Phase 2 (K1): block GEMV rows per work item (1|2|4|8|16, default 1)
-      GGML_GAUDI_TPC_ROWS: ${GGML_GAUDI_TPC_ROWS:-}
       # H4 Phase 1: 0 restores the per-partition CS form (S1 a/b)
       GGML_GAUDI_CS_SINGLE: ${GGML_GAUDI_CS_SINGLE:-}
       # S4/S5: per-launch cost-centre report (build / staging DMA / compute CS)
