@@ -618,6 +618,22 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
     rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.compile.txt' "${_kernels_dir}"/*.compile.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
     # h90: tpc-clang's own register/spill report, one per kernel object
     rsync -avcL --exclude 'gemv_q4_0_blk128bias_gaudi2.spill.txt' "${_kernels_dir}"/*.spill.txt "$OUTPUT_DIR/kernels/" 2>/dev/null || true
+    # h1453: prune stale spill reports. The copy-out never deletes, so a report
+    # for an ELF a later commit retired stays in $OUTPUT_DIR/kernels for ever;
+    # once its budget row is gone the spill gate applies the default 40/0/0 to
+    # it and the tree goes red on a kernel that no longer exists (h1390 left
+    # five such reports, dated 1 h 42 min before the commit that retired them).
+    _pruned=0
+    for _f in "$OUTPUT_DIR"/kernels/*_gaudi2.spill.txt; do
+        [ -e "$_f" ] || continue
+        if [ ! -e "${_kernels_dir}/$(basename "$_f")" ]; then
+            rm -f "$_f"
+            _pruned=$((_pruned + 1))
+        fi
+    done
+    if [ "$_pruned" -gt 0 ]; then
+        echo "pruned $_pruned stale spill report(s) from $OUTPUT_DIR/kernels"
+    fi
     if ls "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* >/dev/null 2>&1; then
         rsync -avL "${_kernels_dir}"/libggml_gaudi_kernels_glue.so* "$OUTPUT_DIR/kernels/"
     fi
