@@ -194,6 +194,8 @@ services:
       GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
       GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
       GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      # h1448: the conv-state CONCAT claim form (named by gaudi-h1443-claims.h)
+      GGML_GAUDI_CLAIM_CONCAT_CONV_STATE: ${GGML_GAUDI_CLAIM_CONCAT_CONV_STATE:-}
       # h1451 router claim: exact SUM_ROWS / CLAMP / DIV for the MoE router (default ON, =0 off)
       GGML_GAUDI_ROUTER_NORM_EXACT: ${GGML_GAUDI_ROUTER_NORM_EXACT:-}
       # h1451 router claim: the fused SUM_ROWS + CLAMP + DIV chain in one launch (default ON, =0 off)
@@ -1293,6 +1295,8 @@ services:
       GGML_GAUDI_CLAIM_MUL_DIM0: ${GGML_GAUDI_CLAIM_MUL_DIM0:-}
       GGML_GAUDI_CLAIM_SCALE_DECODE: ${GGML_GAUDI_CLAIM_SCALE_DECODE:-}
       GGML_GAUDI_CLAIM_CONCAT_DECODE: ${GGML_GAUDI_CLAIM_CONCAT_DECODE:-}
+      # h1448: the conv-state CONCAT claim form (named by gaudi-h1443-claims.h)
+      GGML_GAUDI_CLAIM_CONCAT_CONV_STATE: ${GGML_GAUDI_CLAIM_CONCAT_CONV_STATE:-}
       # h1451 router claim: exact SUM_ROWS / CLAMP / DIV for the MoE router (default ON, =0 off)
       GGML_GAUDI_ROUTER_NORM_EXACT: ${GGML_GAUDI_ROUTER_NORM_EXACT:-}
       # h1451 router claim: the fused SUM_ROWS + CLAMP + DIV chain in one launch (default ON, =0 off)
