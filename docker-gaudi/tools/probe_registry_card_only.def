@@ -607,7 +607,6 @@ LEGACY GAUDI_TPC_TID | tpc dispatch bringup rung: read by gaudi-bringup only, fo
 KERNEL fp8_amax_cols_f32 | shipped | h1450 route C: per-column activation amax for the fused device-routed MoE GEMV (GGML_GAUDI_MOE_SLOT_TPC default ON); op bite: test-backend-ops
 KERNEL fp8_quant_dyn_cols_f32 | shipped | h1450 route C: per-column dynamic quantizer feeding the fused MoE GEMV (default ON); op bite: test-backend-ops
 KERNEL moe_f8_slot_gemv_kc | shipped | h1450 route C: the dispatched K-contiguous fused device-routed MoE GEMV (default ON); op bite: test-backend-ops
-KERNEL moe_f8_slot_gemv_kc_wide | shipped | h1455/h1456: the wide 4-row work-item K-contiguous MoE GEMV dispatched for K>=1024, N>=4 (GGML_GAUDI_MOE_SLOT_WIDE default ON); op bite: test-backend-ops (shape selection) and host twin test-gaudi-moe-f8-slot-twin-kc; card cell test-gaudi-moe-f8-slot-kc-card
 KERNEL moe_f8_slot_gemv | test | h1450 route C: the N-fastest record body, kept for reference; not dispatched
 KERNEL moe_slot_gather | test | h1450 route C: the slot-gather record body, kept for reference; not dispatched
 KERNEL clamp_f32_exact | shipped | h1451 router claim: bit-exact CLAMP for an isolated router op (GGML_GAUDI_ROUTER_NORM_EXACT default ON); op bite: test-backend-ops
