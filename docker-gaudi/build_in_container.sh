@@ -544,6 +544,13 @@ if [ -f ./bin/test-gaudi-moe-f8-slot-kc-card ]; then
     rsync -avc ./bin/test-gaudi-moe-f8-slot-kc-card "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/test-gaudi-moe-f8-slot-kc-card" 2>/dev/null || true
 fi
+# h1457 Phase A: model-free Q4_0 MoE-slice proxy cell (blk128 body vs
+# ggml_gemv_q4_0_zp at the Qwen4 slice shapes; one arm per process). Built only
+# when it is in --targets; copies only if present in --output.
+if [ -f ./bin/test-gaudi-q4-slice-cell ]; then
+    rsync -avc ./bin/test-gaudi-q4-slice-cell "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-q4-slice-cell" 2>/dev/null || true
+fi
 # h1226: the Q4_0 blk128 sim binary, for the official-profiler route
 # (TPC_RUNNER=1 + HABANA_PROFILE=1). Built only when it is in --targets.
 if [ -f ./bin/sim-gemv_q4_0_blk128bias ]; then
