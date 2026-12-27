@@ -18,15 +18,17 @@
 #   r12 dequant_q4_0_f16_blk128_h1461_r12      bit-exact (both next chunks preloaded before the decode)
 #   r13 dequant_q4_0_f16_blk128_h1461_r13      bit-exact (one next chunk preloaded)
 #   r14 dequant_q4_0_f16_blk128_h1461_r14      timing-only (launch floor: sync_publish_behalf only)
+#   r15 dequant_q4_0_f16_blk128_h1461_r15      timing-only (bf16 scale path, raw bf16 bits stored)
+#   r16 dequant_q4_0_f16_blk128_h1461_r16      timing-only (bf16 scale path, bf16->f16 convert before store)
 #
 # ARMS (inside the device container, one arm per invocation = one process):
-#   dequant <r0|r1..r14> [runs] [warmup] [parts] [tag]
+#   dequant <r0|r1..r16> [runs] [warmup] [parts] [tag]
 #       gaudi-bringup dequant_q4_0_f16_blk128 with GAUDI_DQ4B_KERNEL = the rung
 #       ELF, GAUDI_DQ4B_RUNS (default 30), GAUDI_DQ4B_WARMUP (default 5),
-#       GAUDI_DQ4B_PARTS (default 24). R2-R7, R9 and R14 add GAUDI_DQ4B_NOREF=1 (skip the
+#       GAUDI_DQ4B_PARTS (default 24). R2-R7, R9, R14, R15 and R16 add GAUDI_DQ4B_NOREF=1 (skip the
 #       reference readback/compare/slack; timing-only). [tag] suffixes the log
 #       name (e.g. first/last for the R0 A/A).
-#       PASS: r0/r1/r8/r10/r11/r12/r13 need [DQ4B PASS] rc 0; r2-r7/r9/r14 need [DQ4B TIMING-ONLY] rc 0.
+#       PASS: r0/r1/r8/r10/r11/r12/r13 need [DQ4B PASS] rc 0; r2-r7/r9/r14/r15/r16 need [DQ4B TIMING-ONLY] rc 0.
 #       The 4 shapes are the rung's: 17408x5120 row0=0 full plane,
 #       17408x5120 row0=4096 rows=4096 strip, 17408x5120 row0=16384 rows=1024
 #       tail, 1024x256 row0=512 rows=512 small plane.
@@ -46,22 +48,22 @@ BIN=./gaudi-bringup
 [ -x "$BIN" ] || { echo "h1461: gaudi-bringup not found in $TREE" >&2; exit 1; }
 ATTR='hlthunk launcher: card'
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault'
-MD5_FILES="./gaudi-bringup ./libggml-gaudi.so ./kernels/dequant_q4_0_f16_blk128_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r1_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r2_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r3_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r4_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r5_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r6_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r7_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r8_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r9_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r10_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r11_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r12_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r13_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r14_gaudi2.o"
+MD5_FILES="./gaudi-bringup ./libggml-gaudi.so ./kernels/dequant_q4_0_f16_blk128_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r1_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r2_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r3_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r4_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r5_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r6_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r7_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r8_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r9_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r10_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r11_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r12_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r13_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r14_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r15_gaudi2.o ./kernels/dequant_q4_0_f16_blk128_h1461_r16_gaudi2.o"
 
 ARM="${1:-}"; shift || true
 case "$ARM" in
     dequant)
-        which="${1:-r0}"; [ -n "$which" ] || { echo "h1461: dequant needs r0|r1..r14" >&2; exit 2; }
+        which="${1:-r0}"; [ -n "$which" ] || { echo "h1461: dequant needs r0|r1..r16" >&2; exit 2; }
         shift || true
         case "$which" in
             r0|R0|ship|shipped) idx=0; kname=dequant_q4_0_f16_blk128 ;;
-            [rR]10|[rR]1[1-4]|[rR][1-9]) idx=${which#?}; kname=dequant_q4_0_f16_blk128_h1461_r${idx} ;;
-            *) echo "h1461: bad rung '$which' (want r0|r1..r14)" >&2; exit 2 ;;
+            [rR]10|[rR]1[1-6]|[rR][1-9]) idx=${which#?}; kname=dequant_q4_0_f16_blk128_h1461_r${idx} ;;
+            *) echo "h1461: bad rung '$which' (want r0|r1..r16)" >&2; exit 2 ;;
         esac
         runs="${1:-30}"; warm="${2:-5}"; parts="${3:-24}"; rep="${4:-}"
         nenv=""
         case "$idx" in
-            2|3|4|5|6|7|9|14) nenv="GAUDI_DQ4B_NOREF=1" ;;
+            2|3|4|5|6|7|9|14|15|16) nenv="GAUDI_DQ4B_NOREF=1" ;;
         esac
         expect="[DQ4B PASS]"
         [ -n "$nenv" ] && expect="[DQ4B TIMING-ONLY] rc 0"
@@ -105,7 +107,7 @@ case "$ARM" in
         [ "$pass" = 1 ] || exit 1
         ;;
     *)
-        echo "usage: h1461_probe.sh dequant <r0|r1..r14> [runs] [warmup] [parts] [tag]" >&2
+        echo "usage: h1461_probe.sh dequant <r0|r1..r16> [runs] [warmup] [parts] [tag]" >&2
         exit 2
         ;;
 esac
