@@ -252,6 +252,8 @@ services:
       GGML_GAUDI_MOE_SLOT_MERGE: ${GGML_GAUDI_MOE_SLOT_MERGE:-}
       # h1455/h1456: wide 4-row work-item MoE slot GEMV for K>=1024, N>=4; default ON, exactly "0" off
       GGML_GAUDI_MOE_SLOT_WIDE: ${GGML_GAUDI_MOE_SLOT_WIDE:-}
+      # h1458: device-routed slot kernel for Q4_0 MoE experts (256-row items per slot, 2 launches per node); default ON, exactly "0" off
+      GGML_GAUDI_MOE_SLOT_QUANT: ${GGML_GAUDI_MOE_SLOT_QUANT:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -1361,6 +1363,8 @@ services:
       GGML_GAUDI_MOE_SLOT_MERGE: ${GGML_GAUDI_MOE_SLOT_MERGE:-}
       # h1455/h1456: wide 4-row work-item MoE slot GEMV for K>=1024, N>=4; default ON, exactly "0" off
       GGML_GAUDI_MOE_SLOT_WIDE: ${GGML_GAUDI_MOE_SLOT_WIDE:-}
+      # h1458: device-routed slot kernel for Q4_0 MoE experts (256-row items per slot, 2 launches per node); default ON, exactly "0" off
+      GGML_GAUDI_MOE_SLOT_QUANT: ${GGML_GAUDI_MOE_SLOT_QUANT:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
