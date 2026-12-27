@@ -22,12 +22,14 @@
 #   r16 dequant_q4_0_f16_blk128_h1461_r16      timing-only (bf16 scale path, bf16->f16 convert before store)
 #
 # ARMS (inside the device container, one arm per invocation = one process):
-#   dequant <r0|r1..r16> [runs] [warmup] [parts] [tag]
+#   dequant <r0|r1..r16> [runs] [warmup] [parts] [tag] [split]
 #       gaudi-bringup dequant_q4_0_f16_blk128 with GAUDI_DQ4B_KERNEL = the rung
 #       ELF, GAUDI_DQ4B_RUNS (default 30), GAUDI_DQ4B_WARMUP (default 5),
 #       GAUDI_DQ4B_PARTS (default 24). R2-R7, R9, R14, R15 and R16 add GAUDI_DQ4B_NOREF=1 (skip the
 #       reference readback/compare/slack; timing-only). [tag] suffixes the log
-#       name (e.g. first/last for the R0 A/A).
+#       name (e.g. first/last for the R0 A/A). [split] adds
+#       GGML_GAUDI_LAUNCH_SPLIT=1 to the probe process (the launcher's host-side
+#       non-batch launch split; its #h1461 launch split block prints at exit).
 #       PASS: r0/r1/r8/r10/r11/r12/r13 need [DQ4B PASS] rc 0; r2-r7/r9/r14/r15/r16 need [DQ4B TIMING-ONLY] rc 0.
 #       The 4 shapes are the rung's: 17408x5120 row0=0 full plane,
 #       17408x5120 row0=4096 rows=4096 strip, 17408x5120 row0=16384 rows=1024
@@ -60,11 +62,19 @@ case "$ARM" in
             [rR]10|[rR]1[1-6]|[rR][1-9]) idx=${which#?}; kname=dequant_q4_0_f16_blk128_h1461_r${idx} ;;
             *) echo "h1461: bad rung '$which' (want r0|r1..r16)" >&2; exit 2 ;;
         esac
-        runs="${1:-30}"; warm="${2:-5}"; parts="${3:-24}"; rep="${4:-}"
+        runs="${1:-30}"; warm="${2:-5}"; parts="${3:-24}"; rep="${4:-}"; split="${5:-}"
+        case "$split" in
+            ""|split) ;;
+            *) echo "h1461: bad split arg '$split' (want 'split' or omit)" >&2; exit 2 ;;
+        esac
         nenv=""
         case "$idx" in
             2|3|4|5|6|7|9|14|15|16) nenv="GAUDI_DQ4B_NOREF=1" ;;
         esac
+        senv=""
+        [ "$split" = split ] && senv="GGML_GAUDI_LAUNCH_SPLIT=1"
+        penv="$nenv"
+        [ -n "$senv" ] && penv="${penv:+$penv }$senv"
         expect="[DQ4B PASS]"
         [ -n "$nenv" ] && expect="[DQ4B TIMING-ONLY] rc 0"
         tag="r${idx}$( [ "$parts" != 24 ] && echo "_p${parts}" )${rep:+_$rep}"
@@ -72,13 +82,13 @@ case "$ARM" in
         {
             echo "=== h1461 dequant $tag ($kname) @ rev=$REV $(date -u +%FT%TZ) ==="
             echo "binary: $(md5sum $MD5_FILES 2>/dev/null | tr '\n' ' ')"
-            echo "env: GGML_GAUDI_KERNEL_PATH=$TREE/kernels GAUDI_DQ4B_RUNS=$runs GAUDI_DQ4B_WARMUP=$warm GAUDI_DQ4B_PARTS=$parts GAUDI_DQ4B_KERNEL=$kname ${nenv}"
+            echo "env: GGML_GAUDI_KERNEL_PATH=$TREE/kernels GAUDI_DQ4B_RUNS=$runs GAUDI_DQ4B_WARMUP=$warm GAUDI_DQ4B_PARTS=$parts GAUDI_DQ4B_KERNEL=$kname ${penv}"
             echo "--- BEGIN dequant $tag ---"
         } >"$log" 2>&1
         timeout 180 env GGML_GAUDI_KERNEL_PATH="$TREE/kernels" \
             GAUDI_DQ4B_RUNS="$runs" GAUDI_DQ4B_WARMUP="$warm" \
             GAUDI_DQ4B_PARTS="$parts" GAUDI_DQ4B_KERNEL="$kname" \
-            ${nenv} "$BIN" dequant_q4_0_f16_blk128 </dev/null >>"$log" 2>&1
+            ${nenv} ${senv} "$BIN" dequant_q4_0_f16_blk128 </dev/null >>"$log" 2>&1
         rc=$?
         fault=0; grep -aqE "$FAULT_RE" "$log" && fault=1
         mock=0; grep -aq 'MOCK launcher' "$log" && mock=1
@@ -107,7 +117,7 @@ case "$ARM" in
         [ "$pass" = 1 ] || exit 1
         ;;
     *)
-        echo "usage: h1461_probe.sh dequant <r0|r1..r16> [runs] [warmup] [parts] [tag]" >&2
+        echo "usage: h1461_probe.sh dequant <r0|r1..r16> [runs] [warmup] [parts] [tag] [split]" >&2
         exit 2
         ;;
 esac
