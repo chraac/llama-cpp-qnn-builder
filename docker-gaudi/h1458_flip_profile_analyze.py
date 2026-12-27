@@ -122,7 +122,7 @@ def main():
     print("== profiled pair mechanism counters (35B Q4, -p 512 -n 256 -r 3, profiling build) ==")
     for arm in ("new", "old"):
         csvp = os.path.join(OUT, "prof_%s_r1.csv" % arm)
-        logs = sorted(glob.glob(os.path.join(D, "bash_._h1458_flip_arm.sh_prof_%s_1.%s.log" % (arm, args.rev))))
+        logs = sorted(glob.glob(os.path.join(D, "bash_._h1458_flip_prof_arm.sh_prof_%s_1.%s.log" % (arm, args.rev))))
         pr = parse_log(logs[0]) if logs else {}
         if not os.path.exists(csvp):
             print("%s: missing CSV %s" % (arm, csvp))

@@ -500,8 +500,7 @@ def main():
             continue
         t = clean(text)
         m = re.search(r"Final estimate: PPL = ([0-9.]+) \+/- ([0-9.]+)", t)
-        cm = re.search(r"^chunks:\s*(.*)$", t, re.M)
-        chunks = [(int(a), float(b)) for a, b in re.findall(r"\[(\d+)\]([0-9.eE+-]+)", cm.group(1))] if cm else []
+        chunks = [(int(a), float(b)) for a, b in re.findall(r"^\[(\d+)\]([0-9.eE+-]+),", t, re.M)]
         meta = arm_meta.get("ppl_%s" % arm, {})
         if m:
             ppl_vals[arm] = float(m.group(1))
