@@ -10,13 +10,20 @@
 #   stageB2: rate rounds 4..6, each on then off, then the extra off (A/A)
 #   text   : greedy llama-cli text pair (info only)
 #   ppl    : llama-perplexity pair (needs llama-perplexity in the tree)
+# Q8 flagless flip gate (a8c6803a63; new = knob not exported, old = exported "0"):
+#   flipA  : rate rounds 1..4, each new then old      (-p 512 -n 128 -r 3)
+#   flipB  : rate rounds 5..8, each new then old, then extra old (A/A)
+#   fliptext: greedy text pair (new then old)
+#   flipppl: perplexity pair (new then old)
+#   guards1: F7 guards guardq4 + guard27, each new, old, old, new
+#   guards2: F7 guards guardb1 + guardf8, each new, old, old, new
 #
 # Card lock around every card process; idle check; reset count before/after
 # every arm; stops on command failure, hard fault, or reset-count change.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 STAGE="${1:-}"
-case "$STAGE" in stageA|stageB1|stageB2|text|ppl) ;; *) echo "usage: $0 stageA|stageB1|stageB2|text|ppl" >&2; exit 2 ;; esac
+case "$STAGE" in stageA|stageB1|stageB2|text|ppl|flipA|flipB|fliptext|flipppl|guards1|guards2|guardsb1b) ;; *) echo "usage: $0 stageA|stageB1|stageB2|text|ppl|flipA|flipB|fliptext|flipppl|guards1|guards2|guardsb1b" >&2; exit 2 ;; esac
 HOST="${H1458_HOST:-chraac@192.168.1.115}"
 TREE="$(cd build_gaudi_h1458_q8 2>/dev/null && pwd)"
 [ -n "$TREE" ] && [ -d "$TREE" ] || { echo "gate: build tree missing: build_gaudi_h1458_q8" >&2; exit 1; }
@@ -126,6 +133,49 @@ case "$STAGE" in
     ppl)
         run_arm ppl_on  ppl on
         run_arm ppl_off ppl off
+        ;;
+    flipA)
+        for R in 1 2 3 4; do
+            echo "[$(date -u +%FT%TZ)] === flip round $R: new then old ===" | tee -a "$LOG"
+            run_arm "flip_new_r${R}" flip new "$R"
+            run_arm "flip_old_r${R}" flip old "$R"
+        done
+        ;;
+    flipB)
+        for R in 5 6 7 8; do
+            echo "[$(date -u +%FT%TZ)] === flip round $R: new then old ===" | tee -a "$LOG"
+            run_arm "flip_new_r${R}" flip new "$R"
+            run_arm "flip_old_r${R}" flip old "$R"
+        done
+        echo "[$(date -u +%FT%TZ)] === extra old run (A/A pair) ===" | tee -a "$LOG"
+        run_arm flip_old_aa flip old 9
+        ;;
+    fliptext)
+        run_arm fliptext_new fliptext new
+        run_arm fliptext_old fliptext old
+        ;;
+    flipppl)
+        run_arm flipppl_new flipppl new
+        run_arm flipppl_old flipppl old
+        ;;
+    guards1|guards2)
+        if [ "$STAGE" = guards1 ]; then KINDS="guardq4 guard27"; else KINDS="guardb1 guardf8"; fi
+        for KIND in $KINDS; do
+            echo "[$(date -u +%FT%TZ)] === $KIND round 1: new, old ===" | tee -a "$LOG"
+            run_arm "${KIND}_new_r1" "$KIND" new 1
+            run_arm "${KIND}_old_r1" "$KIND" old 1
+            echo "[$(date -u +%FT%TZ)] === $KIND round 2: old, new ===" | tee -a "$LOG"
+            run_arm "${KIND}_old_r2" "$KIND" old 2
+            run_arm "${KIND}_new_r2" "$KIND" new 2
+        done
+        ;;
+    guardsb1b)
+        echo "[$(date -u +%FT%TZ)] === guardb1 round 3: new, old ===" | tee -a "$LOG"
+        run_arm guardb1_new_r3 guardb1 new 3
+        run_arm guardb1_old_r3 guardb1 old 3
+        echo "[$(date -u +%FT%TZ)] === guardb1 round 4: old, new ===" | tee -a "$LOG"
+        run_arm guardb1_old_r4 guardb1 old 4
+        run_arm guardb1_new_r4 guardb1 new 4
         ;;
 esac
 say "STAGE_DONE stage=$STAGE resets_after=$(reset_count)"
