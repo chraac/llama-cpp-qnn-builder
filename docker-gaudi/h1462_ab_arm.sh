@@ -11,7 +11,20 @@
 #   h1462_ab_arm.sh battery <on|off>
 #   h1462_ab_arm.sh guard27q4|guard1bq4km|guardf8|guardmixed <on|off> <round>
 set -u
-MODE="${1:-}"
+RAW_MODE="${1:-}"
+MODE="$RAW_MODE"
+FLIP=0
+case "$RAW_MODE" in
+    flipmech)       FLIP=1; MODE=mech ;;
+    fliprate)       FLIP=1; MODE=rate ;;
+    fliptext)       FLIP=1; MODE=text ;;
+    flipppl)        FLIP=1; MODE=ppl ;;
+    flipbattery)    FLIP=1; MODE=battery ;;
+    flipguard27q4)  FLIP=1; MODE=guard27q4 ;;
+    flipguard1bq4km) FLIP=1; MODE=guard1bq4km ;;
+    flipguardf8)    FLIP=1; MODE=guardf8 ;;
+    flipguardmixed) FLIP=1; MODE=guardmixed ;;
+esac
 case "$MODE" in
     mech|rate) KEY="${2:-}"; ARM="${3:-}"; ROUND="${4:-}" ;;
     text|ppl)  KEY="${2:-}"; ARM="${3:-}"; ROUND="" ;;
@@ -47,11 +60,21 @@ TRACE_EXTRA=(
     "GGML_GAUDI_LAUNCH_TIMING=1"
 )
 KNOB_ENV=()
-case "$ARM" in
-    on)  KNOB_ENV+=("GGML_GAUDI_Q8_XP=1") ;;
-    off) ;;
-    *) echo "bad arm '$ARM'" >&2; exit 2 ;;
-esac
+if [ "$FLIP" = 1 ]; then
+    case "$ARM" in
+        new) ;;
+        old) KNOB_ENV+=("GGML_GAUDI_Q8_XP=0") ;;
+        *) echo "bad arm '$ARM'" >&2; exit 2 ;;
+    esac
+else
+    case "$ARM" in
+        on)  KNOB_ENV+=("GGML_GAUDI_Q8_XP=1") ;;
+        off) ;;
+        *) echo "bad arm '$ARM'" >&2; exit 2 ;;
+    esac
+fi
+PREFIX=""
+[ "$FLIP" = 1 ] && PREFIX="flip"
 
 # Resolve the model for KEY; prints the path.
 model_for() {
@@ -159,10 +182,10 @@ case "$MODE" in
             ARGSTR="-p 512 -n 64 -r 5 -ngl 99 -lm dio -v"
         fi
         if [ "$MODE" = mech ]; then
-            run_bench "mech_${KEY}_${ARM}" "$MODEL" \
+            run_bench "${PREFIX}mech_${KEY}_${ARM}" "$MODEL" \
                 "./llama-bench -m $MODEL $ARGSTR  (arm=$ARM; trace=Q8_TRACE+LAUNCH_TIMING)" "${ARGS[@]}"
         else
-            run_bench "rate_${KEY}_${ARM}r${ROUND}" "$MODEL" \
+            run_bench "${PREFIX}rate_${KEY}_${ARM}r${ROUND}" "$MODEL" \
                 "./llama-bench -m $MODEL $ARGSTR  (arm=$ARM round=$ROUND)" "${ARGS[@]}"
         fi
         ;;
@@ -171,9 +194,9 @@ case "$MODE" in
         [ -f "$MODEL" ] || { echo "model missing: $MODEL" >&2; exit 1; }
         CUR_MODEL="$MODEL"
         allenv=("${BASE[@]}" ${KNOB_ENV[@]+"${KNOB_ENV[@]}"})
-        OUTF="$OUT/text_${KEY}_${ARM}.stdout.txt"
-        ERRF="$OUT/text_${KEY}_${ARM}.stderr.txt"
-        hdr "text_${KEY}_${ARM}" \
+        OUTF="$OUT/${PREFIX}text_${KEY}_${ARM}.stdout.txt"
+        ERRF="$OUT/${PREFIX}text_${KEY}_${ARM}.stderr.txt"
+        hdr "${PREFIX}text_${KEY}_${ARM}" \
             "./llama-cli -m $MODEL -c 512 -p \"$PROMPT\" -n 64 --temp 0 -ngl 99 -lm dio -st  (arm=$ARM)" \
             "${allenv[@]}"
         rm -f "$OUTF" "$ERRF"
@@ -181,10 +204,10 @@ case "$MODE" in
             -ngl 99 -lm dio -st </dev/null >"$OUTF" 2>"$ERRF"
         rc=$?
         cat "$ERRF"
-        echo "CLI_RUN tag=text_${KEY}_${ARM} arm=$ARM rc=$rc"
-        text_summary "$ERRF" "$OUTF" "text_${KEY}_${ARM}"
+        echo "CLI_RUN tag=${PREFIX}text_${KEY}_${ARM} arm=$ARM rc=$rc"
+        text_summary "$ERRF" "$OUTF" "${PREFIX}text_${KEY}_${ARM}"
         echo "TEXT_FILES key=$KEY arm=$ARM stdout=$OUTF stderr=$ERRF"
-        echo "--- END text_${KEY}_${ARM} rc=$rc ---"
+        echo "--- END ${PREFIX}text_${KEY}_${ARM} rc=$rc ---"
         exit $rc
         ;;
     ppl)
@@ -195,47 +218,47 @@ case "$MODE" in
         [ -f "$CORPUS" ] || { echo "corpus missing: $CORPUS" >&2; exit 1; }
         CUR_MODEL="$MODEL"
         allenv=("${BASE[@]}" ${KNOB_ENV[@]+"${KNOB_ENV[@]}"})
-        hdr "ppl_${KEY}_${ARM}" \
+        hdr "${PREFIX}ppl_${KEY}_${ARM}" \
             "./llama-perplexity -m $MODEL -f $CORPUS -c 64 -b 64 --chunks 16 -ngl 99 -nkvo -lm dio -v  (arm=$ARM)" \
             "${allenv[@]}"
         env "${allenv[@]}" ./llama-perplexity -m "$MODEL" -f "$CORPUS" -c 64 -b 64 \
             --chunks 16 -ngl 99 -nkvo -lm dio -v </dev/null
         rc=$?
-        echo "--- END ppl_${KEY}_${ARM} rc=$rc ---"
+        echo "--- END ${PREFIX}ppl_${KEY}_${ARM} rc=$rc ---"
         exit $rc
         ;;
     battery)
         CUR_MODEL="(test-backend-ops MUL_MAT battery)"
         allenv=("${BASE[@]}" ${KNOB_ENV[@]+"${KNOB_ENV[@]}"})
-        hdr "battery_${ARM}" \
+        hdr "${PREFIX}battery_${ARM}" \
             "./test-backend-ops test -b GAUDI0 -o MUL_MAT  (arm=$ARM)" \
             "${allenv[@]}"
         env "${allenv[@]}" ./test-backend-ops test -b GAUDI0 -o MUL_MAT </dev/null
         rc=$?
-        echo "--- END battery_${ARM} rc=$rc ---"
+        echo "--- END ${PREFIX}battery_${ARM} rc=$rc ---"
         exit $rc
         ;;
     guard27q4)
         MODEL="$(model_for guard27q4)"
-        run_bench "guard27q4_${ARM}r${ROUND}" "$MODEL" \
+        run_bench "${PREFIX}guard27q4_${ARM}r${ROUND}" "$MODEL" \
             "./llama-bench -m $MODEL -p 1024 -n 256 -r 3 -ngl 99 -nkvo 0 -lm dio -v  (arm=$ARM round=$ROUND)" \
             -p 1024 -n 256 -r 3 -ngl 99 -nkvo 0 -lm dio -v
         ;;
     guard1bq4km)
         MODEL="$(model_for guard1bq4km)"
-        run_bench "guard1bq4km_${ARM}r${ROUND}" "$MODEL" \
+        run_bench "${PREFIX}guard1bq4km_${ARM}r${ROUND}" "$MODEL" \
             "./llama-bench -m $MODEL -p 512 -n 64 -r 5 -ngl 99 -lm dio -v  (arm=$ARM round=$ROUND)" \
             -p 512 -n 64 -r 5 -ngl 99 -lm dio -v
         ;;
     guardf8)
         MODEL="$(model_for guardf8)"
-        run_bench "guardf8_${ARM}r${ROUND}" "$MODEL" \
+        run_bench "${PREFIX}guardf8_${ARM}r${ROUND}" "$MODEL" \
             "./llama-bench -m $MODEL -p 512 -n 128 -r 3 -ngl 99 -nkvo 0 -lm mmap -v  (arm=$ARM round=$ROUND)" \
             -p 512 -n 128 -r 3 -ngl 99 -nkvo 0 -lm mmap -v
         ;;
     guardmixed)
         MODEL="$(model_for guardmixed)"
-        run_bench "guardmixed_${ARM}r${ROUND}" "$MODEL" \
+        run_bench "${PREFIX}guardmixed_${ARM}r${ROUND}" "$MODEL" \
             "./llama-bench -m $MODEL -p 512 -n 128 -r 3 -ngl 99 -nkvo 0 -lm mmap -v  (arm=$ARM round=$ROUND)" \
             -p 512 -n 128 -r 3 -ngl 99 -nkvo 0 -lm mmap -v
         ;;

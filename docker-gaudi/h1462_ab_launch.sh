@@ -13,17 +13,23 @@
 #   guards1  : guard27q4 (on, off, off, on)
 #   guards2  : guard1bq4km + guardf8 (each on, off, off, on)
 #   guards3  : guardmixed (on, off, off, on)
+# Flagless default gate (build_gaudi_h1462_flip; new = knob not exported, old = "0"):
+#   flipmech, fliprate27, fliprate1b, fliptext, flipppl, flipbattery,
+#   flipguards1, flipguards2, flipguards3  (same shapes as above, flip arms)
 set -u
 cd "$(dirname "$0")/.." || exit 1
 STAGE="${1:-}"
-case "$STAGE" in mech|rate27|rate1b|text|ppl|battery|guards1|guards2|guards3) ;;
-    *) echo "usage: $0 mech|rate27|rate1b|text|ppl|battery|guards1|guards2|guards3" >&2; exit 2 ;;
+case "$STAGE" in mech|rate27|rate1b|text|ppl|battery|guards1|guards2|guards3|flipmech|fliprate27|fliprate1b|fliptext|flipppl|flipbattery|flipguards1|flipguards2|flipguards3) ;;
+    *) echo "usage: $0 mech|rate27|rate1b|text|ppl|battery|guards1|guards2|guards3|flipmech|fliprate27|fliprate1b|fliptext|flipppl|flipbattery|flipguards1|flipguards2|flipguards3" >&2; exit 2 ;;
 esac
 HOST="${H1462_HOST:-chraac@192.168.1.115}"
-TREE="$(cd build_gaudi_h1462 2>/dev/null && pwd)"
-[ -n "$TREE" ] && [ -d "$TREE" ] || { echo "gate: build tree missing: build_gaudi_h1462" >&2; exit 1; }
+case "$STAGE" in
+    flip*) TREE_NAME=build_gaudi_h1462_flip; OUT=run_logs/gaudi/device/h1462_flip; BUILD_REL=../build_gaudi_h1462_flip ;;
+    *)     TREE_NAME=build_gaudi_h1462;      OUT=run_logs/gaudi/device/h1462_ab;   BUILD_REL=../build_gaudi_h1462 ;;
+esac
+TREE="$(cd "$TREE_NAME" 2>/dev/null && pwd)"
+[ -n "$TREE" ] && [ -d "$TREE" ] || { echo "gate: build tree missing: $TREE_NAME" >&2; exit 1; }
 TREE="${TREE%/}"
-OUT=run_logs/gaudi/device/h1462_ab
 mkdir -p "$OUT/arms" || exit 1
 LOG="$OUT/launch_${STAGE}.log"
 cp docker-gaudi/h1462_ab_arm.sh "$TREE/h1462_ab_arm.sh" || { echo "gate: cannot stage arm script" >&2; exit 1; }
@@ -86,7 +92,7 @@ run_arm() { # <local-name> <arm-script-args...>
     t0=$(date +%s)
     say "ARM_START $name resets_before=${r0:-?} cmd=$*"
     bash docker-gaudi/run_device_h1462_ab.sh --host "$HOST" --sync-check \
-        --build-dir ../build_gaudi_h1462 -- bash ./h1462_ab_arm.sh "$@" \
+        --build-dir "$BUILD_REL" -- bash ./h1462_ab_arm.sh "$@" \
         > "$OUT/arms/${name}.log" 2>&1 || rc=$?
     elapsed=$(( $(date +%s) - t0 ))
     r1=$(reset_count)
@@ -158,6 +164,52 @@ case "$STAGE" in
             echo "[$(date -u +%FT%TZ)] === $KIND round 2: off, on ===" | tee -a "$LOG"
             run_arm "${KIND}_off_r2" "$KIND" off 2
             run_arm "${KIND}_on_r2" "$KIND" on 2
+        done
+        ;;
+    flipmech)
+        for KEY in 27bq8 1bq8; do
+            for ARM in new old; do
+                run_arm "flipmech_${KEY}_${ARM}" flipmech "$KEY" "$ARM" 1
+            done
+        done
+        ;;
+    fliprate27|fliprate1b)
+        if [ "$STAGE" = fliprate27 ]; then KEY=27bq8; else KEY=1bq8; fi
+        for R in 1 2 3 4; do
+            echo "[$(date -u +%FT%TZ)] === $KEY fliprate round $R: new then old ===" | tee -a "$LOG"
+            run_arm "fliprate_${KEY}_new_r${R}" fliprate "$KEY" new "$R"
+            run_arm "fliprate_${KEY}_old_r${R}" fliprate "$KEY" old "$R"
+        done
+        echo "[$(date -u +%FT%TZ)] === $KEY extra old run (A/A pair) ===" | tee -a "$LOG"
+        run_arm "fliprate_${KEY}_old_aa" fliprate "$KEY" old 5
+        ;;
+    fliptext)
+        for KEY in 27bq8 1bq8; do
+            for ARM in new old; do
+                run_arm "fliptext_${KEY}_${ARM}" fliptext "$KEY" "$ARM"
+            done
+        done
+        ;;
+    flipppl)
+        for KEY in 27bq8 1bq8; do
+            for ARM in new old; do
+                run_arm "flipppl_${KEY}_${ARM}" flipppl "$KEY" "$ARM"
+            done
+        done
+        ;;
+    flipbattery)
+        run_arm flipbattery_new flipbattery new
+        run_arm flipbattery_old flipbattery old
+        ;;
+    flipguards1|flipguards2|flipguards3)
+        if [ "$STAGE" = flipguards1 ]; then KINDS="guard27q4"; elif [ "$STAGE" = flipguards2 ]; then KINDS="guard1bq4km guardf8"; else KINDS="guardmixed"; fi
+        for KIND in $KINDS; do
+            echo "[$(date -u +%FT%TZ)] === flip$KIND round 1: new, old ===" | tee -a "$LOG"
+            run_arm "flip${KIND}_new_r1" "flip${KIND}" new 1
+            run_arm "flip${KIND}_old_r1" "flip${KIND}" old 1
+            echo "[$(date -u +%FT%TZ)] === flip$KIND round 2: old, new ===" | tee -a "$LOG"
+            run_arm "flip${KIND}_old_r2" "flip${KIND}" old 2
+            run_arm "flip${KIND}_new_r2" "flip${KIND}" new 2
         done
         ;;
 esac
