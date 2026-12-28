@@ -806,14 +806,25 @@ esac
 [ -f "$MODEL" ] || die "model missing: $TREE_ABS/$MODEL"
 
 # 1) load skip: unprofiled load-dominated calibration -> perf record --delay <ms>
+#    Per-arm factor/margin: the 27B arm uses the h1467 values (1.05, 1.0 s).
+#    The 1B arm's load-dominated wall (3.7 s) plus 1.0 s margin exceeds the
+#    whole -p 512 -r 5 run wall (~4.5 s), so perf would be enabled after the
+#    target exited (0 samples); it uses factor 1.00 and no margin (the
+#    calibration run is load plus one tiny decode plus teardown, so its wall
+#    is already past the load phase of the arm).
+if [ "$ARM" = "record_1b_q4_pp512" ]; then
+    ARM_DELAY_FACTOR='1.00'; ARM_DELAY_MARGIN_S='0.0'
+else
+    ARM_DELAY_FACTOR="$DELAY_FACTOR"; ARM_DELAY_MARGIN_S="$DELAY_MARGIN_S"
+fi
 cal_wall="$(measure_load_wall "$MODEL" "${CAL_FLAGS[@]}")"
 if [ -z "${cal_wall:-}" ]; then
     say "LOADCAL failed; running perf record without --delay"
     DELAY_MS=""
 else
-    DELAY_MS="$(awk -v w="$cal_wall" -v f="$DELAY_FACTOR" -v m="$DELAY_MARGIN_S" \
+    DELAY_MS="$(awk -v w="$cal_wall" -v f="$ARM_DELAY_FACTOR" -v m="$ARM_DELAY_MARGIN_S" \
         'BEGIN{printf "%d", int(w*1000*f + m*1000)}')"
-    say "LOADCAL model=$MODEL calibrate_wall_s=$cal_wall delay_ms=$DELAY_MS (factor=$DELAY_FACTOR margin_s=$DELAY_MARGIN_S)"
+    say "LOADCAL model=$MODEL calibrate_wall_s=$cal_wall delay_ms=$DELAY_MS (factor=$ARM_DELAY_FACTOR margin_s=$ARM_DELAY_MARGIN_S)"
 fi
 
 # 2) perf record; dwarf first, fp fallback
@@ -839,6 +850,7 @@ if [ -z "$CG_USED" ]; then
     exit 1
 fi
 say "RECORD cg=$CG_USED rc=$LAST_RC data_bytes=$(stat -c %s "$PDATA" 2>/dev/null || echo 0) delay_ms=${DELAY_MS:-none}"
+chmod 644 "$PDATA" 2>/dev/null || true
 
 # 3) reports + launch-path analysis
 generate_perf_reports "$PDATA"

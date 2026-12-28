@@ -174,7 +174,7 @@ fetch_out() {
         rsync -av -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" --rsync-path='cd / && rsync' \
             "$HOST:$_remote_logs/gaudi/h1471_prof/" "$OUT/" || true
     else
-        sshq "tar -C $_remote_logs/gaudi -cf - h1471_prof" | tar -C run_logs/gaudi/device -xf - || true
+        sshq "tar --exclude='h1471_prof/*.perf.data' -C $_remote_logs/gaudi -cf - h1471_prof" | tar -C run_logs/gaudi/device -xf - || true
     fi
 }
 
