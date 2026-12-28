@@ -15,7 +15,10 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 _script_dir="$(cd docker-gaudi && pwd)"
 STAGE="${1:-}"
-case "$STAGE" in A|B|C|D|E|all) ;; *) echo "usage: $0 A|B|C|D|E|all" >&2; exit 2 ;; esac
+case "$STAGE" in
+    A|B|C|D|E|all|bench_A|bench_B|bench_C|bench_D|bench_E|text_A|text_B|text_C|text_D|text_E) ;;
+    *) echo "usage: $0 A|B|C|D|E|all|bench_<A-E>|text_<A-E>" >&2; exit 2 ;;
+esac
 HOST="${H1470_HOST:-chraac@192.168.1.115}"
 TREE="$(cd build_gaudi_h1461m 2>/dev/null && pwd)"
 [ -n "$TREE" ] && [ -d "$TREE" ] || { echo "gate: build tree missing: build_gaudi_h1461m" >&2; exit 1; }
@@ -247,6 +250,8 @@ case "$STAGE" in
     C) run_config C ;;
     D) run_config D ;;
     E) run_config E ;;
+    bench_*) run_cell bench "${STAGE#bench_}" ;;
+    text_*)  run_cell text "${STAGE#text_}" ;;
     all)
         run_config A
         run_config B
