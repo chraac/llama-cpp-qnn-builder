@@ -56,6 +56,11 @@ services:
       # per-engine prefix decision is keyed) and fence-head launches;
       # 16,384-entry bound (~55 MiB).
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
+      # h1470: per-op staging upload skip. Default ON; unset/empty = ON, exactly "0" opts out.
+      GGML_GAUDI_RESTAGE_SKIP: ${GGML_GAUDI_RESTAGE_SKIP:-}
+      # h1470: reuse the built launch on an identical descriptor. Opt-in, default OFF
+      # (unset/empty/"0" = OFF); only effective when RESTAGE_SKIP is on.
+      GGML_GAUDI_BUILD_SKIP: ${GGML_GAUDI_BUILD_SKIP:-}
       # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
       # host-work lever of §2.6). Set the host variable EMPTY to opt out (the
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
@@ -1135,6 +1140,11 @@ services:
       # per-engine prefix decision is keyed) and fence-head launches;
       # 16,384-entry bound (~55 MiB).
       GGML_GAUDI_BUILD_CACHE: ${GGML_GAUDI_BUILD_CACHE:-}
+      # h1470: per-op staging upload skip. Default ON; unset/empty = ON, exactly "0" opts out.
+      GGML_GAUDI_RESTAGE_SKIP: ${GGML_GAUDI_RESTAGE_SKIP:-}
+      # h1470: reuse the built launch on an identical descriptor. Opt-in, default OFF
+      # (unset/empty/"0" = OFF); only effective when RESTAGE_SKIP is on.
+      GGML_GAUDI_BUILD_SKIP: ${GGML_GAUDI_BUILD_SKIP:-}
       # L10 the prepared pass: **default ON** (h878: 99.3 % hit, +18.3 % 27B; the
       # host-work lever of §2.6). Set the host variable EMPTY to opt out (the
       # same-binary A/B) — `-`, not `:-`, so an unset variable resolves to "1".
