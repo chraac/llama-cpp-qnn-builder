@@ -386,7 +386,7 @@ KERNEL gemv_q8_0_lanes_splitk4_tok2_adiet | optin | env-gated A/B variant; kerne
 KERNEL gemv_q8_0_lanes_splitk4_tok2_diet | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_splitk_test.cpp
 KERNEL gemv_q8_0_lanes_tok4 | shipped | dispatch default; kernel bite: kernels/tests/gemv_q8_0_test.cpp
 KERNEL gemv_q8_0_lanes_tok4_bc | optin | env-gated A/B variant; kernel bite: kernels/tests/gemv_q8_0_lanes_tok4_bc_test.cpp
-KERNEL gemv_q8_0_lanes_xp | optin | h1413: Q8_0 decode in-plane probe body (activation bytes and block scale read from x_pack); own ELF registered seam-only (not dispatched by default; the default allocates no x_pack), reached through the model-free probe rung by name, sim twin kernels/tests/gemv_q8_0_lanes_xp_test.cpp
+KERNEL gemv_q8_0_lanes_xp | shipped | h1462: Q8_0 dense decode packed-activation-plane reader (GGML_GAUDI_Q8_XP default ON, exactly "0" off; paired with ggml_quantize_q8_1_pack_xp); kernel bite: kernels/tests/gemv_q8_0_lanes_xp_test.cpp; op bite: test-backend-ops MUL_MAT with the knob at its flagless default (808/808, the kernel loads); host twin tests/test-gaudi-q8-xp-twin.cpp and card cell tests/test-gaudi-q8-xp-card.cpp
 KERNEL gemv_q8_0_lanes_xdp | optin | h1413: Q8_0 decode in-plane probe body (activation bytes from x_q, block scale read from x_pack); own ELF registered seam-only (not dispatched by default; the default allocates no x_pack), reached through the model-free probe rung by name, sim twin kernels/tests/gemv_q8_0_lanes_xdp_test.cpp
 KERNEL gemv_q8_0_splitk16 | dead | no dispatch or test reference (manifest + build only); dead ELF
 KERNEL gemv_q8_0_splitk2 | dead | no dispatch or test reference (manifest + build only); dead ELF

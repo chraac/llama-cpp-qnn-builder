@@ -563,6 +563,12 @@ if [ -f ./bin/test-gaudi-moe-q8-slot-card ]; then
     rsync -avc ./bin/test-gaudi-moe-q8-slot-card "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/test-gaudi-moe-q8-slot-card" 2>/dev/null || true
 fi
+# h1462 Q8_0 xp lane: model-free card cell. Built only when in --targets;
+# copied only if present.
+if [ -f ./bin/test-gaudi-q8-xp-card ]; then
+    rsync -avc ./bin/test-gaudi-q8-xp-card "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-q8-xp-card" 2>/dev/null || true
+fi
 # h1457 Phase A: model-free Q4_0 MoE-slice proxy cell (blk128 body vs
 # ggml_gemv_q4_0_zp at the Qwen4 slice shapes; one arm per process). Built only
 # when it is in --targets; copies only if present in --output.
