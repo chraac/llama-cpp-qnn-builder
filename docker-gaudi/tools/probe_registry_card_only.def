@@ -54,6 +54,9 @@ GAUDI_DQ_WARMUP | dequant_perf rung (h570): warmup launches (default 3); ad-hoc 
 GAUDI_DQ4B_KERNEL | dequant_q4_0_f16_blk128 rung (h1398): dequant kernel ELF name selector (default dequant_q4_0_f16_blk128); ad-hoc card diagnostic
 GAUDI_DQ4B_RUNS | dequant_q4_0_f16_blk128 rung (h1364): timed launches per shape (default 10); ad-hoc card diagnostic
 GAUDI_DQ4B_WARMUP | dequant_q4_0_f16_blk128 rung (h1364): warmup launches (default 3); ad-hoc card diagnostic
+GAUDI_DQ8B_KERNEL | dequant_q8_0_f16 rung (h1472): dequant kernel ELF name selector (default dequant_q8_0_f16); ad-hoc card diagnostic
+GAUDI_DQ8B_RUNS | dequant_q8_0_f16 rung (h1472): timed launches per shape (default 30); ad-hoc card diagnostic
+GAUDI_DQ8B_WARMUP | dequant_q8_0_f16 rung (h1472): warmup launches per shape (default 5); ad-hoc card diagnostic
 GAUDI_EML_DMA | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_EML_OFF | eml_probe: EML tensor-descriptor window reachability; ad-hoc diagnostic
 GAUDI_FCYCLE_ORDER | fence_cycle rung: fence wait/order form; ad-hoc cycle measurement
@@ -272,6 +275,7 @@ KERNEL copy_packed_f32_sqz0probe | shipped | dispatch default; kernel bite: kern
 KERNEL dequant_pass | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_pass_q8 | optin | env-gated A/B variant or diagnostic body; not a default dispatch target
 KERNEL dequant_q4_0_f16_blk128 | shipped | h1364b: the MME resident-copy Q4_0 dequant (GGML_GAUDI_Q4_F16_TPC default ON); kernel bite: kernels/tests/dequant_q4_0_f16_blk128_test.cpp
+KERNEL dequant_q8_0_f16 | optin | h1472 Item 0: Q8_0 natural-plane -> f16 MME ab strip dequant body; loaded by name from the dequant_q8_0_f16 rung (GAUDI_DQ8B_KERNEL); card-only probe, no sim test by design
 KERNEL fp8_amax_f32 | shipped | h1403: dynamic activation amax partials (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
 KERNEL fp8_epilogue_f32 | shipped | h1403: scaled MME C bf16 -> f32 epilogue (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp
 KERNEL fp8_quant_dyn_f32 | shipped | h1403: f32 -> fp8_143 dynamic amax/240 quantizer (GGML_GAUDI_FP8, default ON since h1411); kernel bite: kernels/tests/fp8_kernels_test.cpp

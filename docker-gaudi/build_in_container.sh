@@ -79,6 +79,12 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
                 "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
             BUILD_TARGETS="${BUILD_TARGETS} moe_q8_0_slot_gemv_kc-elf"
         fi
+        # h1472 Q8_0 dequant strip body: same tree-gated token (a lane-only
+        # token breaks every build of a tree that lacks the kernel).
+        if grep -qF '"dequant_q8_0_f16|' \
+                "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+            BUILD_TARGETS="${BUILD_TARGETS} dequant_q8_0_f16-elf"
+        fi
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
