@@ -43,12 +43,30 @@
 # H1477MAC_RUNS / H1477MAC_WARMUP (forwarded to the probe; defaults 20 / 5).
 #
 # usage: bash docker-gaudi/h1477mac_launch.sh <list|all|one <arm>|summary>
+#        bash docker-gaudi/h1477mac_launch.sh <sram|sram-one <arm>|sram-summary>
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
 HOST="${H1477MAC_HOST:-chraac@192.168.1.115}"
 TREE_ARG="${H1477MAC_TREE:-build_gaudi_h1477_mac}"
-OUT=run_logs/gaudi/device/h1477mac
+OUT_ROOT=run_logs/gaudi/device
+STAGE_ARG="${1:-}"
+STAGE=""
+MODE=hbm
+case "$STAGE_ARG" in
+    list|all|one|summary) STAGE="$STAGE_ARG" ;;
+    sram) STAGE=all; MODE=sram ;;
+    sram-one) STAGE=one; MODE=sram ;;
+    sram-summary) STAGE=summary; MODE=sram ;;
+    *) STAGE="$STAGE_ARG" ;;
+esac
+if [ "$MODE" = sram ]; then
+    OUT="$OUT_ROOT/h1477mac_sram"
+    REMOTE_OUT="/mnt/run_logs/gaudi/h1477mac_sram"
+else
+    OUT="$OUT_ROOT/h1477mac"
+    REMOTE_OUT=""
+fi
 LOG="$OUT/launch.log"
 PROBE_LOCAL="docker-gaudi/h1477mac_probe.sh"
 LOCK_WAIT_S="${H1477MAC_LOCK_WAIT_S:-10800}"
@@ -58,16 +76,27 @@ TIMEOUT_S="${H1477MAC_TIMEOUT_S:-1800}"
 K=5120
 BODIES=(full r1 r2v r2t)
 NS=(2048 4096 17408)
+SRAM_BODIES=(full r1 r2t)
+SRAM_NS=(2048 4096)
 MD5_FILES="gaudi-bringup libggml-gaudi.so libscal.so libhl_logger.so kernels/dequant_q8_0_f16_gaudi2.o kernels/cast_f32_to_f16_gaudi2.o kernels/dequant_q8_0_f16_abl_full_gaudi2.o kernels/dequant_q8_0_f16_macperm_r1_gaudi2.o kernels/dequant_q8_0_f16_macperm_r2_gaudi2.o"
 PREFLIGHT_WANT=11
 
-arm_of() { echo "${1}_${2}x${3}_hbm"; }
+arm_of() { echo "${1}_${2}x${3}_${4}"; }
 build_plan() {
     PLAN=()
     local b n
-    for b in "${BODIES[@]}"; do
-        for n in "${NS[@]}"; do PLAN+=("${b}:${n}:${K}:hbm"); done
-    done
+    if [ "$MODE" = sram ]; then
+        for b in "${SRAM_BODIES[@]}"; do
+            for n in "${SRAM_NS[@]}"; do PLAN+=("${b}:${n}:${K}:sram"); done
+        done
+        for b in "${SRAM_BODIES[@]}"; do
+            for n in "${SRAM_NS[@]}"; do PLAN+=("${b}:${n}:${K}:hbm"); done
+        done
+    else
+        for b in "${BODIES[@]}"; do
+            for n in "${NS[@]}"; do PLAN+=("${b}:${n}:${K}:hbm"); done
+        done
+    fi
 }
 build_plan
 
@@ -82,29 +111,39 @@ kernel_for() {
 
 FAULT_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|not completed in|completion STALLED|reset device|Going to reset|AXI HBW|RAZWI|PMMU page fault|Compute error|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|no usable device|alloc failed|allocation failed|host map failed|reading .* failed|upload failed|repack failed|ARC0 DCCM|SET_MODE failed|ctx_init failed|scal_init failed|DEVICE FAULT'
 
-STAGE="${1:-}"
+STAGE="${STAGE}"
 FORCE_ONE=0
 usage() {
     cat >&2 <<'EOF'
 usage: h1477mac_launch.sh <list|all|one <arm>|summary>
-  list      print the 12-arm plan (body x shape)
-  all       run the full plan (12 fresh device processes)
-  one <arm> run one arm, e.g. full_2048x5120_hbm or r2v_4096x5120_hbm
-  summary   rebuild run_logs/gaudi/device/h1477mac/summary.txt from raw logs
+       h1477mac_launch.sh <sram|sram-one <arm>|sram-summary>
+  list          print the 12-arm HBM plan (body x shape)
+  all           run the full 12-arm HBM plan (one fresh process per arm)
+  one <arm>     run one HBM arm, e.g. full_2048x5120_hbm or r2v_4096x5120_hbm
+  summary       rebuild run_logs/gaudi/device/h1477mac/summary.txt from raw logs
+  sram          run the 12-arm SRAM-vs-HBM stage into run_logs/gaudi/device/h1477mac_sram
+                (full/r1/r2t at N=2048,4096 on dequant_sram + paired same-run dequant HBM)
+  sram-one <arm> run one SRAM-stage arm, e.g. r1_2048x5120_sram
+  sram-summary  rebuild run_logs/gaudi/device/h1477mac_sram/summary.txt
 EOF
     exit 2
 }
 print_list() {
     local pe b n k t a
-    echo "h1477mac_launch.sh plan (12 arms; one fresh process per arm; tree build_gaudi_h1477_mac):"
+    if [ "$MODE" = sram ]; then
+        echo "h1477mac_launch.sh SRAM stage plan (12 arms; one fresh process per arm; tree build_gaudi_h1477_mac):"
+    else
+        echo "h1477mac_launch.sh plan (12 arms; one fresh process per arm; tree build_gaudi_h1477_mac):"
+    fi
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
-        printf "  %-26s body=%-4s N=%-5s K=%s arm=dequant verify=%s\n" \
-            "$a" "$b" "$n" "$k" "$([ "$b" = r2t ] && echo skip || echo run)"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
+        printf "  %-26s body=%-4s N=%-5s K=%s arm=%s verify=%s\n" \
+            "$a" "$b" "$n" "$k" "$([ "$t" = sram ] && echo dequant_sram || echo dequant)" \
+            "$([ "$b" = r2t ] && echo skip || echo run)"
     done
-    echo "logs: run_logs/gaudi/device/h1477mac/{<arm>.<rev>.log,record_<arm>.txt,summary.txt}"
-    echo "host line per arm: bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 --sync-check --build-dir <tree> -- env H1477MAC_EXPECT_MD5=<md5> bash /mnt/run_logs/h1477mac_probe.sh <body> <N> 5120 hbm"
+    echo "logs: $OUT/{<arm>.<rev>.log,record_<arm>.txt,summary.txt}"
+    echo "host line per arm: bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 --sync-check --build-dir <tree> -- env H1477MAC_EXPECT_MD5=<md5> bash /mnt/run_logs/h1477mac_probe.sh <body> <N> 5120 <hbm|sram>"
 }
 case "$STAGE" in
     list) print_list; exit 0 ;;
@@ -114,7 +153,7 @@ case "$STAGE" in
         found=0
         for pe in "${PLAN[@]}"; do
             IFS=':' read -r b n k t <<<"$pe"
-            if [ "$(arm_of "$b" "$n" "$k")" = "$2" ]; then found=1; fi
+            if [ "$(arm_of "$b" "$n" "$k" "$t")" = "$2" ]; then found=1; fi
         done
         [ "$found" = 1 ] || usage
         ONE_ARM="$2"; FORCE_ONE=1 ;;
@@ -297,6 +336,7 @@ arm_parse() {
     ABODY=""; AN=""; AK=""; ATGT=""; ASHAPE=""
     case "$arm" in
         *_hbm) tgt=hbm; rest="${arm%_hbm}" ;;
+        *_sram) tgt=sram; rest="${arm%_sram}" ;;
         *) return 1 ;;
     esac
     body="${rest%%_*}"
@@ -306,7 +346,11 @@ arm_parse() {
     k="${shape#*x}"
     case "$n" in ''|*[!0-9]*) return 1 ;; esac
     case "$k" in ''|*[!0-9]*) return 1 ;; esac
-    case "$body" in full|r1|r2v|r2t) ;; *) return 1 ;; esac
+    case "$body" in
+        full|r1|r2t) ;;
+        r2v) [ "$tgt" = hbm ] || return 1 ;;
+        *) return 1 ;;
+    esac
     ABODY="$body"; AN="$n"; AK="$k"; ATGT="$tgt"; ASHAPE="${n}x${k}"
     return 0
 }
@@ -335,11 +379,15 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     [ -n "$want_md5" ] || { echo "local object missing for $kernel"; return 1; }
     grep -aq "^kernel_dequant: ${kernel}$" "$raw" || { echo "kernel_dequant header != '$kernel'"; return 1; }
     grep -aqE "^\[PROF REGIME\].*kernel_dequant=${kernel}( |$)" "$raw" || { echo "[PROF REGIME] kernel_dequant != '$kernel'"; return 1; }
-    local vexp exp_ver exp_pass exp_fail exp_time
-    case "$ABODY" in
-        full|r1) vexp=run;  exp_ver=4; exp_pass=4; exp_fail=0; exp_time=1 ;;
-        r2v)     vexp=run;  exp_ver=4; exp_pass=3; exp_fail=1; exp_time=0 ;;
-        r2t)     vexp=skip; exp_ver=0; exp_pass=0; exp_fail=0; exp_time=1 ;;
+    local vexp exp_ver exp_pass exp_fail exp_time exp_sram
+    exp_sram=0
+    case "$ABODY:$ATGT" in
+        full:hbm|r1:hbm)   vexp=run;  exp_ver=4; exp_pass=4; exp_fail=0; exp_time=1 ;;
+        r2v:hbm)           vexp=run;  exp_ver=4; exp_pass=3; exp_fail=1; exp_time=0 ;;
+        r2t:hbm)           vexp=skip; exp_ver=0; exp_pass=0; exp_fail=0; exp_time=1 ;;
+        full:sram|r1:sram) vexp=run;  exp_ver=7; exp_pass=7; exp_fail=0; exp_time=1; exp_sram=1 ;;
+        r2t:sram)          vexp=skip; exp_ver=0; exp_pass=0; exp_fail=0; exp_time=1; exp_sram=1 ;;
+        *) echo "unsupported body/target '$ABODY/$ATGT'"; return 1 ;;
     esac
     grep -aqE "^\[PROF DQ\] kernel_dequant=${kernel} verify=${vexp}( |$)" "$raw" || { echo "[PROF DQ] kernel/verify != '$kernel'/'$vexp'"; return 1; }
     local md5log exp_log dq_sum dq_local
@@ -357,7 +405,7 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     ll="$(local_luts_md5)"; rl="$(raw_luts_md5 "$raw")"
     [ -n "$ll" ] && [ "$ll" = "$rl" ] || { echo "luts md5 mismatch (local '$ll' remote '$rl')"; return 1; }
 
-    local ntime nmme nsum nref nsram nverpass nverfail nverall ndqpass ndqfail nmodefail
+    local ntime nmme nsum nref nsram nverpass nverfail nverall ndqpass ndqfail ndspass nmodefail
     ntime=$(prof_count "$raw" '[PROF TIME]')
     nmme=$(prof_count "$raw" '[PROF MME]')
     nsum=$(prof_count "$raw" '[PROF SUM]')
@@ -368,13 +416,14 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     nverall=$(prof_grep "$raw" '^\[PROF VERIFY\]' | wc -l | tr -d ' ')
     ndqpass=$(prof_grep "$raw" '^\[PROF VERIFY\].*check=dequant result=PASS.*mismatches=0 ' | wc -l | tr -d ' ')
     ndqfail=$(prof_grep "$raw" '^\[PROF VERIFY\].*check=dequant result=FAIL.*mismatches=[1-9]' | wc -l | tr -d ' ')
+    ndspass=$(prof_grep "$raw" '^\[PROF VERIFY\].*check=dequant_sram result=PASS.*mismatches=0 hbm_mismatches=0' | wc -l | tr -d ' ')
     nmodefail=$(prof_grep "$raw" '^\[PROF FAIL\].*verify dequant bit-exact mismatch' | wc -l | tr -d ' ')
 
     [ "$ntime" -eq "$exp_time" ] || { echo "timing lines=$ntime (want $exp_time)"; return 1; }
     [ "$nmme" -eq 0 ] || { echo "MME lines=$nmme (want 0)"; return 1; }
     [ "$nsum" -eq 0 ] || { echo "SUM lines=$nsum (want 0)"; return 1; }
     [ "$nref" -eq 0 ] || { echo "refusals=$nref"; return 1; }
-    [ "$nsram" -eq 0 ] || { echo "[PROF SRAM] lines=$nsram (want 0)"; return 1; }
+    [ "$nsram" -eq "$exp_sram" ] || { echo "[PROF SRAM] lines=$nsram (want $exp_sram)"; return 1; }
     [ "$nverpass" -eq "$exp_pass" ] || { echo "verify PASS=$nverpass (want $exp_pass)"; return 1; }
     [ "$nverfail" -eq "$exp_fail" ] || { echo "verify FAIL=$nverfail (want $exp_fail)"; return 1; }
     [ "$nverall" -eq "$exp_ver" ] || { echo "verify lines=$nverall (want $exp_ver)"; return 1; }
@@ -383,7 +432,10 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
             case "$endline" in *rc=0*) ;; *) echo "arm END nonzero: $endline"; return 1 ;; esac
             grep -aq '^\[PROF PASS\]' "$raw" || { echo "no [PROF PASS] line"; return 1; }
             if grep -aq '^\[PROF FAIL\]' "$raw"; then echo "[PROF FAIL] present"; return 1; fi
-            [ "$ndqpass" -eq 1 ] || { echo "check=dequant bit-exact PASS lines=$ndqpass (want 1)"; return 1; } ;;
+            [ "$ndqpass" -eq 1 ] || { echo "check=dequant bit-exact PASS lines=$ndqpass (want 1)"; return 1; }
+            if [ "$ATGT" = sram ]; then
+                [ "$ndspass" -eq 1 ] || { echo "check=dequant_sram bit-exact PASS hbm_mismatches=0 lines=$ndspass (want 1)"; return 1; }
+            fi ;;
         r2v)
             # Expected result: the bit-exact dequant verify FAILs with the
             # sign-of-zero mismatches and the rung aborts before timing.
@@ -401,7 +453,7 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
 write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog> <gate_rc>
     local arm=$1 rc=$2 r0=$3 r1=$4 elapsed=$5 raw=$6 clog=$7 gate_rc=$8
     arm_parse "$arm"
-    local rec kernel want_md5 ntime nmme nsum nref nsram nverpass nverfail nverall ndqpass ndqfail lm rm ll rl kn md5log dq_act fl=0 fs="" vres dres dmis dcomp
+    local rec kernel want_md5 ntime nmme nsum nref nsram nverpass nverfail nverall ndqpass ndqfail lm rm ll rl kn md5log dq_act fl=0 fs="" vres dres dmis dcomp dsres dsmis dshbm dscomp
     rec="$(rec_path "$arm")"
     kernel="$(kernel_for "$ABODY")"
     want_md5="$(md5_of "$TREE/kernels/${kernel}_gaudi2.o")"
@@ -423,6 +475,10 @@ write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog> <gate_rc>
     dres=$(grep -a '^verify_result:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*deq_result=\([^ ]*\).*/\1/p')
     dmis=$(grep -a '^verify_result:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*deq_mismatches=\([^ ]*\).*/\1/p')
     dcomp=$(grep -a '^verify_result:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*deq_compared=\([^ ]*\).*/\1/p')
+    dsres=$(grep -a '^dequant_sram:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*result=\([^ ]*\).*/\1/p')
+    dsmis=$(grep -a '^dequant_sram:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*mismatches=\([^ ]*\).*/\1/p')
+    dshbm=$(grep -a '^dequant_sram:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*hbm_mismatches=\([^ ]*\).*/\1/p')
+    dscomp=$(grep -a '^dequant_sram:' "$raw" 2>/dev/null | head -1 | sed -n 's/.*compared=\([^ ]*\).*/\1/p')
     if [ -f "$raw" ]; then
         fl=$(grep -acE "$FAULT_RE" "$raw" 2>/dev/null || true); fl=${fl:-0}
         fs=$(grep -aE "$FAULT_RE" "$raw" 2>/dev/null | head -2 | cut -c1-240 | tr '\n' '|')
@@ -462,6 +518,10 @@ write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog> <gate_rc>
         echo "dequant_verify_result=$dres"
         echo "dequant_verify_mismatches=$dmis"
         echo "dequant_verify_compared=$dcomp"
+        echo "dequant_sram_result=$dsres"
+        echo "dequant_sram_mismatches=$dsmis"
+        echo "dequant_sram_hbm_mismatches=$dshbm"
+        echo "dequant_sram_compared=$dscomp"
         echo "verify_pass_lines=$nverpass"
         echo "verify_fail_lines=$nverfail"
         echo "verify_all_lines=$nverall"
@@ -508,6 +568,7 @@ run_one() { # <arm>
         t0=$(date +%s)
         say "ARM_START $arm body=$body N=$n K=$k target=$tgt kernel=$kernel object_md5=$cur_md5 resets_before=${r0:-?} attempt=$attempt"
         local env_args=("H1477MAC_EXPECT_MD5=$cur_md5")
+        [ -n "$REMOTE_OUT" ] && env_args+=("H1477MAC_OUT=$REMOTE_OUT")
         [ -n "${H1477MAC_RUNS:-}" ] && env_args+=("H1477MAC_RUNS=$H1477MAC_RUNS")
         [ -n "${H1477MAC_WARMUP:-}" ] && env_args+=("H1477MAC_WARMUP=$H1477MAC_WARMUP")
         timeout "$TIMEOUT_S" bash docker-gaudi/run_device.sh --host "$HOST" --sync-check --build-dir "$TREE" -- \
@@ -561,17 +622,22 @@ summarize() {
     local sfile="$OUT/summary.txt"
     : > "$sfile"
     emit_s() { printf '%s\n' "$*" >> "$sfile"; printf '%s\n' "$*"; }
-    emit_s "=== h1477mac summary $(date -u +%FT%TZ) rev=$REV tree=$TREE ==="
-    emit_s "plan: bodies full(control) r1(bit-exact) r2v(r2 verify result) r2t(r2 NOVERIFY timing) x N=(2048,4096,17408) K=5120 n_tok=2, dequant arm into HBM"
-    emit_s "verify: full/r1 verify ON (expect 4 PASS); r2v verify ON (expect dequant bit-exact FAIL with sign-of-zero mismatches, aborts before timing); r2t NOVERIFY timing companion"
-    emit_s "bytes: read = N*K*17/16 (q plane + f16 scales), write = 2*N*K"
+    emit_s "=== h1477mac summary $(date -u +%FT%TZ) rev=$REV tree=$TREE mode=$MODE ==="
+    if [ "$MODE" = sram ]; then
+        emit_s "plan: SRAM stage -- bodies full(control) r1(bit-exact) r2t(r2 NOVERIFY timing) x N=(2048,4096) K=5120 n_tok=2, dequant_sram arm + paired same-run dequant HBM arm"
+        emit_s "verify: full/r1 verify ON (expect 7 PASS incl. check=dequant_sram mismatches=0 hbm_mismatches=0); r2t NOVERIFY timing only"
+    else
+        emit_s "plan: bodies full(control) r1(bit-exact) r2v(r2 verify result) r2t(r2 NOVERIFY timing) x N=(2048,4096,17408) K=5120 n_tok=2, dequant arm into HBM"
+        emit_s "verify: full/r1 verify ON (expect 4 PASS); r2v verify ON (expect dequant bit-exact FAIL with sign-of-zero mismatches, aborts before timing); r2t NOVERIFY timing companion"
+    fi
+    emit_s "bytes: read = N*K*17/16 (q plane + f16 scales), write = 2*N*K (HBM or SRAM target, same bytes)"
 
     local tsv="$OUT/.mac_rows.$$"
     : > "$tsv"
     local pe b n k t a raw vexp
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
         raw="$OUT/$(log_name "$a")"
         [ -s "$raw" ] || continue
         if [ "$b" = r2t ]; then vexp=skip; elif [ "$b" = r2v ]; then vexp=run_fail; else vexp=run; fi
@@ -591,86 +657,178 @@ summarize() {
     done
 
     emit_s ""
-    emit_s "table 1 -- body x shape (median/min/max us per run; effective bytes; rates over median):"
+    emit_s "table 1 -- body x shape x target (median/min/max us per run; effective bytes; rates over median):"
     emit_s "  body | shape | target | arm | median_us | min_us | max_us | read_bytes | write_bytes | read_gbs | write_gbs | agg_gbs | verify"
     awk -F'|' '{printf "  %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s\n",$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13}' "$tsv" | tee -a "$sfile" >/dev/null
     awk -F'|' '{printf "  %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s\n",$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13}' "$tsv"
-    emit_s "  note: body r2v has no timing row -- its verify-ON process stops at the expected dequant bit-exact verify FAIL before the timing block; r2t is r2 timing."
+    if [ "$MODE" != sram ]; then
+        emit_s "  note: body r2v has no timing row -- its verify-ON process stops at the expected dequant bit-exact verify FAIL before the timing block; r2t is r2 timing."
+    fi
 
     emit_s ""
-    emit_s "table 2 -- r1 / r2t timing against full control per shape (median us):"
-    emit_s "  shape | body | median_us | full_us | delta_us | delta_pct | agg_gbs | full_gbs"
+    emit_s "table 2 -- r1 / r2t timing against full control per target and shape (median us):"
+    emit_s "  shape | target | body | median_us | full_us | delta_us | delta_pct | agg_gbs | full_gbs"
     awk -F'|' '
-        $3=="hbm" {
-            k = $2 "|" $1
+        {
+            k = $3 "|" $2 "|" $1
             med[k] = $5 + 0; ag[k] = $12 + 0
-            if (!(($2) in seen)) { seen[$2] = 1; ord[++n] = $2 }
+            g = $3 "|" $2
+            if (!(g in seen)) { seen[g] = 1; ord[++n] = g }
         }
         END {
             nb = split("r1 r2t", bl, " ")
             for (i = 1; i <= n; i++) {
-                sh = ord[i]; fullk = sh "|full"
+                g = ord[i]; split(g, gp, "|"); tgt = gp[1]; sh = gp[2]
+                fullk = g "|full"
                 if (!(fullk in med)) continue
                 for (j = 1; j <= nb; j++) {
-                    b = bl[j]; k = sh "|" b
+                    b = bl[j]; k = g "|" b
                     if (!(k in med)) continue
                     d = med[k] - med[fullk]
                     p = med[fullk] > 0 ? d / med[fullk] * 100.0 : 0.0
-                    printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f\n",
-                        sh, b, med[k], med[fullk], d, p, ag[k], ag[fullk]
+                    printf "  %s | %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f\n",
+                        sh, tgt, b, med[k], med[fullk], d, p, ag[k], ag[fullk]
                 }
             }
         }' "$tsv" | tee -a "$sfile" >/dev/null
     awk -F'|' '
-        $3=="hbm" {
-            k = $2 "|" $1
+        {
+            k = $3 "|" $2 "|" $1
             med[k] = $5 + 0; ag[k] = $12 + 0
-            if (!(($2) in seen)) { seen[$2] = 1; ord[++n] = $2 }
+            g = $3 "|" $2
+            if (!(g in seen)) { seen[g] = 1; ord[++n] = g }
         }
         END {
             nb = split("r1 r2t", bl, " ")
             for (i = 1; i <= n; i++) {
-                sh = ord[i]; fullk = sh "|full"
+                g = ord[i]; split(g, gp, "|"); tgt = gp[1]; sh = gp[2]
+                fullk = g "|full"
                 if (!(fullk in med)) continue
                 for (j = 1; j <= nb; j++) {
-                    b = bl[j]; k = sh "|" b
+                    b = bl[j]; k = g "|" b
                     if (!(k in med)) continue
                     d = med[k] - med[fullk]
                     p = med[fullk] > 0 ? d / med[fullk] * 100.0 : 0.0
-                    printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f\n",
-                        sh, b, med[k], med[fullk], d, p, ag[k], ag[fullk]
+                    printf "  %s | %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f\n",
+                        sh, tgt, b, med[k], med[fullk], d, p, ag[k], ag[fullk]
                 }
             }
         }' "$tsv"
 
     emit_s ""
+    emit_s "table 2s -- SRAM vs paired same-run HBM (median us; sram_pct=(sram-hbm)/hbm; write-only and aggregate GB/s per target):"
+    emit_s "  shape | body | sram_us | hbm_us | sram_minus_hbm_us | sram_pct_vs_hbm | sram_write_gbs | sram_agg_gbs | hbm_write_gbs | hbm_agg_gbs"
+    awk -F'|' '
+        $3 == "sram" {
+            key = $2 "|" $1
+            smed[key] = $5 + 0; sw[key] = $11 + 0; sa[key] = $12 + 0
+            if (!(key in seen)) { seen[key] = 1; ord[++n] = key }
+        }
+        $3 == "hbm" {
+            key = $2 "|" $1
+            hmed[key] = $5 + 0; hw[key] = $11 + 0; ha[key] = $12 + 0
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                key = ord[i]
+                if (!(key in hmed)) continue
+                split(key, kp, "|")
+                d = smed[key] - hmed[key]
+                p = hmed[key] > 0 ? d / hmed[key] * 100.0 : 0.0
+                printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f | %.2f | %.2f\n",
+                    kp[1], kp[2], smed[key], hmed[key], d, p, sw[key], sa[key], hw[key], ha[key]
+            }
+        }' "$tsv" | tee -a "$sfile" >/dev/null
+    awk -F'|' '
+        $3 == "sram" {
+            key = $2 "|" $1
+            smed[key] = $5 + 0; sw[key] = $11 + 0; sa[key] = $12 + 0
+            if (!(key in seen)) { seen[key] = 1; ord[++n] = key }
+        }
+        $3 == "hbm" {
+            key = $2 "|" $1
+            hmed[key] = $5 + 0; hw[key] = $11 + 0; ha[key] = $12 + 0
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                key = ord[i]
+                if (!(key in hmed)) continue
+                split(key, kp, "|")
+                d = smed[key] - hmed[key]
+                p = hmed[key] > 0 ? d / hmed[key] * 100.0 : 0.0
+                printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%% | %.2f | %.2f | %.2f | %.2f\n",
+                    kp[1], kp[2], smed[key], hmed[key], d, p, sw[key], sa[key], hw[key], ha[key]
+            }
+        }' "$tsv"
+
+    emit_s ""
+    emit_s "table 2r -- r1 vs r2t gap per target and shape (median us):"
+    emit_s "  shape | target | r1_us | r2t_us | r2t_minus_r1_us | r2t_pct_of_r1"
+    awk -F'|' '
+        {
+            k = $3 "|" $2 "|" $1
+            med[k] = $5 + 0
+            g = $3 "|" $2
+            if (!(g in seen)) { seen[g] = 1; ord[++n] = g }
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                g = ord[i]; split(g, gp, "|"); tgt = gp[1]; sh = gp[2]
+                k1 = g "|r1"; k2 = g "|r2t"
+                if (!(k1 in med) || !(k2 in med)) continue
+                d = med[k2] - med[k1]
+                p = med[k1] > 0 ? d / med[k1] * 100.0 : 0.0
+                printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%%\n",
+                    sh, tgt, med[k1], med[k2], d, p
+            }
+        }' "$tsv" | tee -a "$sfile" >/dev/null
+    awk -F'|' '
+        {
+            k = $3 "|" $2 "|" $1
+            med[k] = $5 + 0
+            g = $3 "|" $2
+            if (!(g in seen)) { seen[g] = 1; ord[++n] = g }
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                g = ord[i]; split(g, gp, "|"); tgt = gp[1]; sh = gp[2]
+                k1 = g "|r1"; k2 = g "|r2t"
+                if (!(k1 in med) || !(k2 in med)) continue
+                d = med[k2] - med[k1]
+                p = med[k1] > 0 ? d / med[k1] * 100.0 : 0.0
+                printf "  %s | %s | %.3f | %.3f | %+.3f | %+.2f%%\n",
+                    sh, tgt, med[k1], med[k2], d, p
+            }
+        }' "$tsv"
+
+    emit_s ""
     emit_s "table 3 -- verify result per arm:"
-    emit_s "  arm | body | kernel | verify_result | dequant_verify | mismatches | compared | pass_lines | fail_lines | time_lines"
+    emit_s "  arm | body | target | kernel | verify_result | dequant_verify | deq_mismatches | deq_compared | dsram_verify | dsram_mismatches | dsram_hbm_mismatches | pass_lines | fail_lines | time_lines"
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
         if [ -f "$(rec_path "$a")" ]; then
-            emit_s "  $a | $b | $(rec_val "$a" kernel) | $(rec_val "$a" verify_result) | $(rec_val "$a" dequant_verify_result) | $(rec_val "$a" dequant_verify_mismatches) | $(rec_val "$a" dequant_verify_compared) | $(rec_val "$a" verify_pass_lines) | $(rec_val "$a" verify_fail_lines) | $(rec_val "$a" prof_time_lines)"
+            emit_s "  $a | $b | $t | $(rec_val "$a" kernel) | $(rec_val "$a" verify_result) | $(rec_val "$a" dequant_verify_result) | $(rec_val "$a" dequant_verify_mismatches) | $(rec_val "$a" dequant_verify_compared) | $(rec_val "$a" dequant_sram_result) | $(rec_val "$a" dequant_sram_mismatches) | $(rec_val "$a" dequant_sram_hbm_mismatches) | $(rec_val "$a" verify_pass_lines) | $(rec_val "$a" verify_fail_lines) | $(rec_val "$a" prof_time_lines)"
         else
-            emit_s "  $a | $b | $(kernel_for "$b") | NOT RUN | - | - | - | - | - | -"
+            emit_s "  $a | $b | $t | $(kernel_for "$b") | NOT RUN | - | - | - | - | - | - | - | - | -"
         fi
     done
 
     emit_s ""
     emit_s "table 4 -- object md5 per arm (header line from the raw log; expected = local tree object):"
-    emit_s "  arm | body | kernel | md5_log | md5_expected | match"
+    emit_s "  arm | body | target | kernel | md5_log | md5_expected | match"
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
         raw="$OUT/$(log_name "$a")"
         if [ -s "$raw" ]; then
             local kmd kexp match_k
             kmd=$(grep -a '^kernel_object_md5:' "$raw" | head -1 | grep -aoE '[0-9a-f]{32}' | head -1)
             kexp=$(md5_of "$TREE/kernels/$(kernel_for "$b")_gaudi2.o")
             if [ -n "$kmd" ] && [ "$kmd" = "$kexp" ]; then match_k=1; else match_k=0; fi
-            emit_s "  $a | $b | $(kernel_for "$b") | ${kmd:-missing} | ${kexp:-missing} | $match_k"
+            emit_s "  $a | $b | $t | $(kernel_for "$b") | ${kmd:-missing} | ${kexp:-missing} | $match_k"
         else
-            emit_s "  $a | $b | $(kernel_for "$b") | NOT RUN | - | -"
+            emit_s "  $a | $b | $t | $(kernel_for "$b") | NOT RUN | - | -"
         fi
     done
 
@@ -679,13 +837,13 @@ summarize() {
     local first_b="" last_a="" anomalies="" rb ra rec
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
         rec="$(rec_path "$a")"
         if [ -f "$rec" ]; then
             rb=$(rec_val "$a" resets_before); ra=$(rec_val "$a" resets_after)
             [ -n "$first_b" ] || first_b="$rb"
             last_a="$ra"
-            emit_s "  $a: gate_rc=$(rec_val "$a" gate_rc) rc=$(rec_val "$a" rc) resets=${rb:-?}->${ra:-?} elapsed_s=$(rec_val "$a" elapsed_s) time$(rec_val "$a" prof_time_lines) verify=$(rec_val "$a" verify_result) deq_mismatches=$(rec_val "$a" dequant_verify_mismatches) kernel_md5=$(rec_val "$a" kernel_object_md5_log) raw=$OUT/$(log_name "$a")"
+            emit_s "  $a: gate_rc=$(rec_val "$a" gate_rc) rc=$(rec_val "$a" rc) resets=${rb:-?}->${ra:-?} elapsed_s=$(rec_val "$a" elapsed_s) time$(rec_val "$a" prof_time_lines) verify=$(rec_val "$a" verify_result) deq_mismatches=$(rec_val "$a" dequant_verify_mismatches) dsram=$(rec_val "$a" dequant_sram_result)/$(rec_val "$a" dequant_sram_mismatches)/hbm$(rec_val "$a" dequant_sram_hbm_mismatches) kernel_md5=$(rec_val "$a" kernel_object_md5_log) raw=$OUT/$(log_name "$a")"
             if [ -z "$rb" ] || [ -z "$ra" ] || [ "$rb" != "$ra" ]; then
                 anomalies="$anomalies $a(${rb:-?}->${ra:-?})"
             fi
@@ -724,7 +882,7 @@ if [ "$STAGE" = one ]; then
 else
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
-        a="$(arm_of "$b" "$n" "$k")"
+        a="$(arm_of "$b" "$n" "$k" "$t")"
         run_one "$a" || { FAIL_CODE=$?; break; }
     done
 fi

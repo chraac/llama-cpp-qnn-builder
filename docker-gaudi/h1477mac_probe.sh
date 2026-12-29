@@ -80,7 +80,7 @@ case "$BODY" in
 esac
 case "$NN" in ''|*[!0-9]*|0) echo "h1477mac: bad N '$NN'" >&2; exit 2 ;; esac
 case "$KK" in ''|*[!0-9]*|0) echo "h1477mac: bad K '$KK'" >&2; exit 2 ;; esac
-case "$TGT" in hbm) ;; *) echo "h1477mac: bad target '$TGT' (only hbm)" >&2; exit 2 ;; esac
+case "$TGT" in hbm|sram) ;; *) echo "h1477mac: bad target '$TGT' (hbm|sram)" >&2; exit 2 ;; esac
 runs="${RUNS_ARG:-${H1477MAC_RUNS:-20}}"
 warm="${WARM_ARG:-${H1477MAC_WARMUP:-5}}"
 case "$runs" in ''|*[!0-9]*|0) echo "h1477mac: bad runs '$runs'" >&2; exit 2 ;; esac
@@ -130,17 +130,38 @@ BASE=(
     "GGML_GAUDI_BATCH=1"
 )
 ENV=("${BASE[@]}")
-case "$BODY" in
-    full|r1)
-        VEXP=run; EXPECT_VERIFY=4; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=4 ;;
-    r2v)
-        VEXP=run; EXPECT_VERIFY=4; EXPECT_TIME=0; EXPECT_FAIL=1; EXPECT_PASS=3 ;;
-    r2t)
-        VEXP=skip; EXPECT_VERIFY=0; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=0
-        ENV+=("GAUDI_PROF_NOVERIFY=1") ;;
-esac
-EXPECT_SRAM=0
-ARMS=dequant
+MODE=""
+if [ "$TGT" = sram ]; then
+    EXPECT_SRAM=1
+    ARMS=dequant_sram
+    case "$BODY" in
+        full|r1)
+            MODE=verify_sram
+            VEXP=run; EXPECT_VERIFY=7; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=7 ;;
+        r2t)
+            MODE=timing_only
+            VEXP=skip; EXPECT_VERIFY=0; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=0
+            ENV+=("GAUDI_PROF_NOVERIFY=1") ;;
+        *)
+            echo "h1477mac: body '$BODY' not supported on sram target (full|r1|r2t)" >&2
+            exit 2 ;;
+    esac
+else
+    EXPECT_SRAM=0
+    ARMS=dequant
+    case "$BODY" in
+        full|r1)
+            MODE=verify_hbm
+            VEXP=run; EXPECT_VERIFY=4; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=4 ;;
+        r2v)
+            MODE=verify_r2v
+            VEXP=run; EXPECT_VERIFY=4; EXPECT_TIME=0; EXPECT_FAIL=1; EXPECT_PASS=3 ;;
+        r2t)
+            MODE=timing_only
+            VEXP=skip; EXPECT_VERIFY=0; EXPECT_TIME=1; EXPECT_FAIL=0; EXPECT_PASS=0
+            ENV+=("GAUDI_PROF_NOVERIFY=1") ;;
+    esac
+fi
 ENV+=(
     "GAUDI_PROF_SWEEP=grid"
     "GAUDI_PROF_N=$NN"
@@ -210,6 +231,21 @@ ndqline=0
 if [ "$deq_result" = PASS ] && [ "$deq_mismatches" = 0 ]; then ndqline=1; fi
 ndqfail=0
 if [ "$deq_result" = FAIL ] && [ -n "$deq_mismatches" ] && [ "$deq_mismatches" != 0 ]; then ndqfail=1; fi
+
+# SRAM verify line (check=dequant_sram; sram cells only)
+dsram_line=$(grep -a '^\[PROF VERIFY\].*check=dequant_sram ' "$LOG" 2>/dev/null | head -1 | tr -d '\r')
+ds_result=""
+ds_compared=""
+ds_mismatches=""
+ds_hbm_mismatches=""
+if [ -n "$dsram_line" ]; then
+    ds_result=$(printf '%s\n' "$dsram_line" | sed -n 's/.*result=\([A-Z]*\).*/\1/p')
+    ds_compared=$(printf '%s\n' "$dsram_line" | sed -n 's/.*compared=\([0-9]*\).*/\1/p')
+    ds_mismatches=$(printf '%s\n' "$dsram_line" | sed -n 's/.*mismatches=\([0-9]*\).*/\1/p')
+    ds_hbm_mismatches=$(printf '%s\n' "$dsram_line" | sed -n 's/.*hbm_mismatches=\([0-9]*\).*/\1/p')
+fi
+ndsline=0
+if [ "$ds_result" = PASS ] && [ "$ds_mismatches" = 0 ] && [ "$ds_hbm_mismatches" = 0 ]; then ndsline=1; fi
 verify_result="MISSING"
 if [ "$VEXP" = skip ] && [ "$nverall" = 0 ]; then
     verify_result=skip
@@ -229,14 +265,28 @@ emptyfail=0
 [ "$kgrep" -ne 1 ] && emptyfail=1
 [ "$reg_ok" -ne 1 ] && emptyfail=1
 [ "$dqline_ok" -ne 1 ] && emptyfail=1
+case "$MODE" in
+    verify_hbm)
+        [ "$ndqline" -ne 1 ] && emptyfail=1 ;;
+    verify_sram)
+        [ "$ndqline" -ne 1 ] && emptyfail=1
+        [ "$ndsline" -ne 1 ] && emptyfail=1 ;;
+    verify_r2v)
+        [ "$ndqfail" -ne 1 ] && emptyfail=1 ;;
+    timing_only) ;;
+esac
 
 # Mode-specific pass criteria.
 mode_ok=0
-case "$BODY" in
-    full|r1)
+case "$MODE" in
+    verify_hbm)
         # rung completed, timings present, all 4 verify lines PASS, dequant 0.
         [ "$era" = 1 ] && [ "$passline" = 1 ] && [ "$fail" = 0 ] && [ "$ndqline" = 1 ] && mode_ok=1 ;;
-    r2v)
+    verify_sram)
+        # rung completed, timings present, 7 verify PASS lines incl. the
+        # SRAM bit-exact checks with mismatches=0 and hbm_mismatches=0.
+        [ "$era" = 1 ] && [ "$passline" = 1 ] && [ "$fail" = 0 ] && [ "$ndqline" = 1 ] && [ "$ndsline" = 1 ] && mode_ok=1 ;;
+    verify_r2v)
         # expected result: the rung's bit-exact dequant check FAILs with
         # mismatches > 0 (sign-of-zero) and aborts before timing. Require the
         # dequant FAIL line, the 3 earlier PASS lines, and the PROF FAIL reason.
@@ -244,7 +294,7 @@ case "$BODY" in
         if [ "$mode_ok" = 1 ]; then
             grep -aq '^\[PROF FAIL\].*verify dequant bit-exact mismatch' "$LOG" || mode_ok=0
         fi ;;
-    r2t)
+    timing_only)
         # timing companion: NOVERIFY, rung completed with PASS, timings present.
         [ "$era" = 1 ] && [ "$passline" = 1 ] && [ "$fail" = 0 ] && [ "$nverall" = 0 ] && mode_ok=1 ;;
 esac
@@ -267,6 +317,7 @@ trap 'rm -f "$TMP"' EXIT
     echo "regime: $(grep -a '^\[PROF REGIME\]' "$LOG" | head -1 | tr -d '\r')"
     echo "dqline: $(grep -a '^\[PROF DQ\]' "$LOG" | head -1 | tr -d '\r')"
     echo "verify_result: $verify_result deq_result=${deq_result:-none} deq_compared=${deq_compared:-0} deq_mismatches=${deq_mismatches:-0}"
+    echo "dequant_sram: result=${ds_result:-none} compared=${ds_compared:-0} mismatches=${ds_mismatches:-0} hbm_mismatches=${ds_hbm_mismatches:-0}"
     echo "run_rc: $rc end: ${endline:-'(none)'}"
     echo ""
     echo "timing table (us/run): body | shape | target | arm | median | min | max"
@@ -299,7 +350,8 @@ trap 'rm -f "$TMP"' EXIT
     echo "counts: time=$ntime mme=$nmme sum=$nsum refuse=$nref sram_lines=$nsram"
     echo "        verify_pass=$nverpass verify_fail=$nverfail verify_all=$nverall want_pass=$EXPECT_PASS want_fail=$EXPECT_FAIL"
     echo "        verify_result=$verify_result deq_result=${deq_result:-none} deq_mismatches=${deq_mismatches:-0}"
-    echo "        kernel_name_ok=$kgrep regime_ok=$reg_ok dqline_ok=$dqline_ok check_dequant_pass=$ndqline check_dequant_fail=$ndqfail"
+    echo "        dequant_sram_result=${ds_result:-none} dequant_sram_mismatches=${ds_mismatches:-0} dequant_sram_hbm_mismatches=${ds_hbm_mismatches:-0}"
+    echo "        kernel_name_ok=$kgrep regime_ok=$reg_ok dqline_ok=$dqline_ok check_dequant_pass=$ndqline check_dequant_fail=$ndqfail check_dequant_sram_pass=$ndsline"
     echo "kernel_object_md5 before=$ACT_BEFORE after=$ACT_AFTER expect=$EXPECT_MD5 match=$dqok"
     echo "dequant_md5 actual=$ACT_AFTER expect=$EXPECT_MD5 match=$dqok kernel=$KERNEL object=$OBJ"
     if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
@@ -307,7 +359,7 @@ trap 'rm -f "$TMP"' EXIT
     [ "$fail" = 1 ] && echo "  !! [PROF FAIL] lines present"
     [ "$dqok" = 0 ] && echo "  !! KERNEL OBJECT MD5 MISMATCH -- actual=$ACT_AFTER expect=$EXPECT_MD5 kernel=$KERNEL"
     [ "$emptyfail" = 1 ] && echo "  !! EMPTY/INCOMPLETE/COUNT/NAME MISMATCH (want time=$EXPECT_TIME mme=0 sum=0 refuse=0 sram=$EXPECT_SRAM verify=$EXPECT_VERIFY pass=$EXPECT_PASS fail=$EXPECT_FAIL kernel=$KERNEL verify=$VEXP)"
-    [ "$mode_ok" = 0 ] && echo "  !! MODE RESULT MISMATCH (body=$BODY; r2v must show a dequant-bit-exact verify FAIL with mismatches>0 and no timing)"
+    [ "$mode_ok" = 0 ] && echo "  !! MODE RESULT MISMATCH (body=$BODY target=$TGT mode=$MODE)"
     echo "  end: ${endline:-'(none)'}"
     echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
     echo "  log: $LOG"

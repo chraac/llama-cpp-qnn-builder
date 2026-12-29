@@ -95,6 +95,12 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
                 BUILD_TARGETS="${BUILD_TARGETS} ${_h1476_k}-elf"
             fi
         done
+        # h1477 product Q8_0 dequant sim twin: same tree-gated pattern (the
+        # manifest row's SIM_TEST field names the test).
+        if grep -qF '"dequant_q8_0_f16|1|0|-|dequant_q8_0_f16|' \
+                "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+            BUILD_TARGETS="${BUILD_TARGETS} sim-dequant_q8_0_f16"
+        fi
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -722,6 +728,23 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
             _gtest_failed=1
         fi
     done
+    # h1477: the product Q8_0 dequant sim twin, when the tree registers it.
+    if [ -f "./bin/sim-dequant_q8_0_f16" ]; then
+        echo "=== gtest: sim-dequant_q8_0_f16 ==="
+        if "./bin/sim-dequant_q8_0_f16" > "$OUTPUT_DIR/logs/sim-dequant_q8_0_f16.log" 2>&1; then
+            tail -n 3 "$OUTPUT_DIR/logs/sim-dequant_q8_0_f16.log"
+        else
+            cat "$OUTPUT_DIR/logs/sim-dequant_q8_0_f16.log"
+            echo "gtest sim-dequant_q8_0_f16 FAILED"
+            _gtest_failed=1
+        fi
+        if SIM_PLANT_REF=1 "./bin/sim-dequant_q8_0_f16" > "$OUTPUT_DIR/logs/sim-dequant_q8_0_f16-plant.log" 2>&1; then
+            echo "gtest sim-dequant_q8_0_f16 plant (SIM_PLANT_REF=1) did NOT fail -- gate cannot bite"
+            _gtest_failed=1
+        else
+            echo "plant OK (SIM_PLANT_REF=1 fails sim-dequant_q8_0_f16)"
+        fi
+    fi
     if [ "$_gtest_failed" -ne 0 ]; then
         echo "gaudi gtests failed — see $OUTPUT_DIR/logs/"
         exit 1
