@@ -244,22 +244,33 @@ raw_md5_list() {
     grep -a '^binary_md5:' "$1" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -7 \
         | tr '\n' ' ' | sed 's/ *$//'
 }
+local_luts_md5() {
+    ( cd "$TREE" && md5sum kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin 2>/dev/null \
+        | awk '{print $1}' | tr '\n' ' ' | sed 's/ *$//' )
+}
+raw_luts_md5() {
+    grep -a '^luts_md5:' "$1" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -2 \
+        | tr '\n' ' ' | sed 's/ *$//'
+}
 ensure_remote_tree_matches() {
     local lm rm
     lm="$(local_md5_list)"
     rm="$(sshq "cd $_remote_dir/build_gaudi 2>/dev/null && md5sum gaudi-bringup libggml-gaudi.so kernels/dequant_q8_0_f16_gaudi2.o kernels/cast_f32_to_f16_gaudi2.o kernels/cast_f16_to_f32_gaudi2.o libscal.so libhl_logger.so 2>/dev/null | awk '{print \$1}' | tr '\n' ' ' | sed 's/ *\$//'" 2>/dev/null | tr -d '\r' | tail -1)"
-    if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then
-        say "REMOTE tree binaries match local ($lm)"
+    local ll rl
+    ll="$(local_luts_md5)"
+    rl="$(sshq "cd $_remote_dir/build_gaudi 2>/dev/null && md5sum kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin 2>/dev/null | awk '{print \$1}' | tr '\n' ' ' | sed 's/ *\$//'" 2>/dev/null | tr -d '\r' | tail -1)"
+    if [ -n "$lm" ] && [ "$lm" = "$rm" ] && [ -n "$ll" ] && [ "$ll" = "$rl" ]; then
+        say "REMOTE tree binaries+luts match local ($lm | $ll)"
         return 0
     fi
-    say "WARN remote tree binaries differ from local (remote='${rm:-missing}'); dropping $_remote_dir/.sync_hash so run_device.sh re-syncs on the first arm"
+    say "WARN remote tree binaries/luts differ from local (binaries remote='${rm:-missing}' local='$lm'; luts remote='${rl:-missing}' local='$ll'); dropping $_remote_dir/.sync_hash so run_device.sh re-syncs on the first arm"
     sshq "rm -f $_remote_dir/.sync_hash" >/dev/null 2>&1 || true
     return 0
 }
 preflight_container() { # <tag>
     local tag=$1 out
     out=$(timeout 180 ssh -o ConnectTimeout=30 -o BatchMode=yes "$HOST" \
-        "cd $_remote_dir/docker-gaudi && env TEST_BACKEND=GAUDI0 'TEST_OPS=ADD' GGML_GAUDI_LAUNCH=hlthunk docker compose -f docker-compose-run.yml --profile device run --rm -T gaudi-device bash -c 'ls -la /mnt/run_logs/h1476prof_probe.sh && ls -d /mnt/build_gaudi && echo CONTAINER_H1476PROF_OK'" 2>&1)
+        "cd $_remote_dir/docker-gaudi && env TEST_BACKEND=GAUDI0 'TEST_OPS=ADD' GGML_GAUDI_LAUNCH=hlthunk docker compose -f docker-compose-run.yml --profile device run --rm -T gaudi-device bash -c 'ls -la /mnt/run_logs/h1476prof_probe.sh /mnt/build_gaudi/gaudi-bringup /mnt/build_gaudi/libscal.so /mnt/build_gaudi/libhl_logger.so /mnt/build_gaudi/kernels/tpc_func_lut.bin /mnt/build_gaudi/kernels/tpc_func_lut32.bin /mnt/build_gaudi/kernels/dequant_q8_0_f16_gaudi2.o && echo CONTAINER_H1476PROF_OK'" 2>&1)
     printf '%s\n' "$out" > "$OUT/preflight_${tag}.log"
     case "$out" in
         *CONTAINER_H1476PROF_OK*) say "PREFLIGHT container probe/build tree OK ($OUT/preflight_${tag}.log)"; return 0 ;;
@@ -284,7 +295,7 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     local endline
     endline=$(grep -a "^--- END $arm rc=" "$raw" 2>/dev/null | tail -1 | tr -d '\r')
     [ -n "$endline" ] || { echo "no '--- END $arm rc=' line"; return 1; }
-    case "$endline" in *rc=0) ;; *) echo "arm END nonzero: $endline"; return 1 ;; esac
+    case "$endline" in *rc=0*) ;; *) echo "arm END nonzero: $endline"; return 1 ;; esac
     grep -aq '^\[PROF PASS\]' "$raw" || { echo "no [PROF PASS] line"; return 1; }
     if grep -aq '^\[PROF FAIL\]' "$raw"; then echo "[PROF FAIL] present"; return 1; fi
     if grep -aq '\[PROF REFUSE\] GGML_GAUDI_Q4_KXN_STRIP_ROWS' "$raw"; then echo "rung refused split strip width"; return 1; fi
@@ -293,10 +304,13 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
         echo "hard fault line in raw/console log"; return 1
     fi
     grep -aq '^  gate: PASS' "$raw" || { echo "probe gate line is not PASS"; return 1; }
-    local lm rm
+    local lm rm ll rl
     lm="$(local_md5_list)"
     rm="$(raw_md5_list "$raw")"
     [ -n "$lm" ] && [ "$lm" = "$rm" ] || { echo "binary md5 mismatch (local '$lm' remote '$rm')"; return 1; }
+    ll="$(local_luts_md5)"
+    rl="$(raw_luts_md5 "$raw")"
+    [ -n "$ll" ] && [ "$ll" = "$rl" ] || { echo "luts md5 mismatch (local '$ll' remote '$rl')"; return 1; }
     local ntime nsum nref nsw nverpass nverfail
     ntime=$(grep -ac '^\[PROF TIME\]' "$raw" 2>/dev/null || true); ntime=${ntime:-0}
     nsum=$(grep -ac '^\[PROF SUM\]' "$raw" 2>/dev/null || true); nsum=${nsum:-0}

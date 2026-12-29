@@ -159,7 +159,7 @@ passline=0; grep -aq '^\[PROF PASS\]' "$LOG" && passline=1
 endrc=0
 endline=$(grep -a "^--- END $ARM rc=" "$LOG" 2>/dev/null | tail -1 | tr -d '\r')
 era=0
-case "$endline" in *rc=0) era=1 ;; esac
+case "$endline" in *rc=0*) era=1 ;; esac
 ntime=$(grep -ac '^\[PROF TIME\]' "$LOG" 2>/dev/null || true); ntime=${ntime:-0}
 nsum=$(grep -ac '^\[PROF SUM\]' "$LOG" 2>/dev/null || true); nsum=${nsum:-0}
 nref=$(grep -ac '^\[PROF REFUSE\]' "$LOG" 2>/dev/null || true); nref=${nref:-0}
