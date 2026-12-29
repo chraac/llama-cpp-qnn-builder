@@ -55,12 +55,28 @@ RUNS_ARG="${2:-}"
 WARM_ARG="${3:-}"
 case "$ARM" in
     mme_512x1024|mme_1024x5120|mme_2048x5120|\
-    flow_512x1024|flow_1024x5120|flow_2048x5120) ;;
+    flow_512x1024|flow_1024x5120|flow_2048x5120|\
+    dq_512x1024|dq_1024x5120|dq_2048x5120|dq_4096x5120) ;;
     *)
-        echo "usage: h1477sram_probe.sh <mme_512x1024|mme_1024x5120|mme_2048x5120|flow_512x1024|flow_1024x5120|flow_2048x5120> [runs] [warmup]" >&2
+        echo "usage: h1477sram_probe.sh <mme_512x1024|mme_1024x5120|mme_2048x5120|flow_512x1024|flow_1024x5120|flow_2048x5120|dq_512x1024|dq_1024x5120|dq_2048x5120|dq_4096x5120> [runs] [warmup]" >&2
         exit 2
         ;;
 esac
+# h1477sram phase 3: stage shipped|r4 selects the dequant object the tree must
+# carry; DQ_EXPECT is the md5 the probe proves ran (header + post-run check).
+STAGE="${H1477SRAM_STAGE:-shipped}"
+case "$STAGE" in shipped|r0|r1|r2|r3|r4|r4lane|r4prod) ;; *) echo "h1477sram: bad stage '$STAGE'" >&2; exit 2 ;; esac
+DQ_EXPECT="${H1477SRAM_EXPECT_DQ_MD5:-}"
+if [ -z "$DQ_EXPECT" ]; then
+    case "$STAGE" in
+        shipped|r0) DQ_EXPECT=17825cf425bc909a1a1e6ba6a6e7a847 ;;
+        r1)         DQ_EXPECT=8361b4785d7779ec9cdee5f213b45556 ;;
+        r2)         DQ_EXPECT=31ebf9bd4bb659886baa6969c1ca6411 ;;
+        r3)         DQ_EXPECT=1e7c923241c9008d6be4fc8581cce7de ;;
+        r4lane)     DQ_EXPECT=e9e2b4090e6d167fae8a2c8d79ec2e57 ;;
+        r4|r4prod)  DQ_EXPECT=1f629733e1fe41593e15009275700d77 ;;
+    esac
+fi
 runs="${RUNS_ARG:-${H1477SRAM_RUNS:-${H1477S_RUNS:-20}}}"
 warm="${WARM_ARG:-${H1477SRAM_WARMUP:-${H1477S_WARMUP:-5}}}"
 case "$runs" in ''|*[!0-9]*|0) echo "h1477sram: bad runs '$runs'" >&2; exit 2 ;; esac
@@ -95,26 +111,38 @@ BASE=(
 )
 ENV=("${BASE[@]}")
 NN="" KK="" NTOK="" ARMS="" KIND=""
-EXPECT_TIME=0 EXPECT_MME=0 EXPECT_SUM=0 EXPECT_VERIFY=14
+EXPECT_TIME=0 EXPECT_MME=0 EXPECT_MME_SRAM=0 EXPECT_SUM=0 EXPECT_VERIFY=14
 case "$ARM" in
     mme_512x1024)
         KK=1024; NN=512; NTOK="2,512"; ARMS="mme,mme_sram"; KIND=mme
-        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_SUM=0 ;;
+        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=0 ;;
     mme_1024x5120)
         KK=5120; NN=1024; NTOK="2,512"; ARMS="mme,mme_sram"; KIND=mme
-        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_SUM=0 ;;
+        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=0 ;;
     mme_2048x5120)
         KK=5120; NN=2048; NTOK="2,512"; ARMS="mme,mme_sram"; KIND=mme
-        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_SUM=0 ;;
+        EXPECT_TIME=4 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=0 ;;
     flow_512x1024)
         KK=1024; NN=512; NTOK="2,512"; ARMS="all,dequant_sram,mme_sram,chain_sram"; KIND=flow
-        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_SUM=2 ;;
+        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=2 ;;
     flow_1024x5120)
         KK=5120; NN=1024; NTOK="2,512"; ARMS="all,dequant_sram,mme_sram,chain_sram"; KIND=flow
-        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_SUM=2 ;;
+        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=2 ;;
     flow_2048x5120)
         KK=5120; NN=2048; NTOK="2,512"; ARMS="all,dequant_sram,mme_sram,chain_sram"; KIND=flow
-        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_SUM=2 ;;
+        EXPECT_TIME=18 EXPECT_MME=4 EXPECT_MME_SRAM=2 EXPECT_SUM=2 ;;
+    dq_512x1024)
+        KK=1024; NN=512; NTOK="2,512"; ARMS="dequant,dequant_sram"; KIND=dq
+        EXPECT_TIME=4 EXPECT_MME=0 EXPECT_MME_SRAM=0 EXPECT_SUM=0 ;;
+    dq_1024x5120)
+        KK=5120; NN=1024; NTOK="2,512"; ARMS="dequant,dequant_sram"; KIND=dq
+        EXPECT_TIME=4 EXPECT_MME=0 EXPECT_MME_SRAM=0 EXPECT_SUM=0 ;;
+    dq_2048x5120)
+        KK=5120; NN=2048; NTOK="2,512"; ARMS="dequant,dequant_sram"; KIND=dq
+        EXPECT_TIME=4 EXPECT_MME=0 EXPECT_MME_SRAM=0 EXPECT_SUM=0 ;;
+    dq_4096x5120)
+        KK=5120; NN=4096; NTOK="2,512"; ARMS="dequant,dequant_sram"; KIND=dq
+        EXPECT_TIME=4 EXPECT_MME=0 EXPECT_MME_SRAM=0 EXPECT_SUM=0 ;;
 esac
 ENV+=(
     "GAUDI_PROF_SWEEP=grid"
@@ -130,13 +158,15 @@ ENV+=(
 )
 
 LOG="$OUT/${ARM}.${REV}.log"
+[ "$STAGE" = shipped ] || LOG="$OUT/${ARM}.${STAGE}.${REV}.log"
 MD5_FILES="./gaudi-bringup ./libggml-gaudi.so ./kernels/dequant_q8_0_f16_gaudi2.o ./kernels/cast_f32_to_f16_gaudi2.o ./kernels/cast_f16_to_f32_gaudi2.o ./libscal.so ./libhl_logger.so"
 {
-    echo "=== h1477sram $ARM @ rev=$REV $(date -u +%FT%TZ) host=$(hostname 2>/dev/null) tree=$TREE ==="
-    echo "arm: $ARM kind=$KIND N=$NN K=$KK n_tok=$NTOK arms=$ARMS runs=$runs warmup=$warm"
+    echo "=== h1477sram $ARM stage=$STAGE @ rev=$REV $(date -u +%FT%TZ) host=$(hostname 2>/dev/null) tree=$TREE ==="
+    echo "arm: $ARM kind=$KIND stage=$STAGE N=$NN K=$KK n_tok=$NTOK arms=$ARMS runs=$runs warmup=$warm"
     echo "binary_md5: $(md5sum $MD5_FILES 2>/dev/null | tr '\r\n' '  ')"
     echo "luts_md5: $(md5sum kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin 2>/dev/null | tr '\r\n' '  ')"
     echo "kernel_dequant_md5: $(md5sum kernels/dequant_q8_0_f16_gaudi2.o 2>/dev/null | tr '\r\n' '  ')"
+    echo "expect_dequant_md5: $DQ_EXPECT stage=$STAGE"
     for _e in "${ENV[@]}"; do echo "  env $_e"; done
     echo "--- BEGIN $ARM ---"
 } >"$LOG" 2>&1
@@ -145,6 +175,9 @@ timeout 1800 env "${ENV[@]}" "$BIN" q8_strip_profile </dev/null >>"$LOG" 2>&1
 rc=$?
 echo "--- END $ARM rc=$rc ---" >>"$LOG"
 
+DQ_ACT="$(md5sum kernels/dequant_q8_0_f16_gaudi2.o 2>/dev/null | awk '{print $1}' | tr -d '\r\n')"
+dqok=0
+[ -n "$DQ_ACT" ] && [ "$DQ_ACT" = "$DQ_EXPECT" ] && dqok=1
 fault=0; grep -aqE "$FAULT_RE" "$LOG" && fault=1
 mock=0; grep -aq 'MOCK launcher' "$LOG" && mock=1
 fail=0; grep -aq '^\[PROF FAIL\]' "$LOG" && fail=1
@@ -166,7 +199,7 @@ nch_ok=$(grep -ac '^\[PROF VERIFY\].*check=chain_sram result=PASS.*hbm_bitdiff=0
 emptyfail=0
 [ "$ntime" -ne "$EXPECT_TIME" ] && emptyfail=1
 [ "$nmme" -ne "$EXPECT_MME" ] && emptyfail=1
-[ "$nmme_sram" -ne 2 ] && emptyfail=1
+[ "$nmme_sram" -ne "$EXPECT_MME_SRAM" ] && emptyfail=1
 [ "$nsum" -ne "$EXPECT_SUM" ] && emptyfail=1
 [ "$nref" -ne 0 ] && emptyfail=1
 [ "$nsram" -ne 1 ] && emptyfail=1
@@ -177,7 +210,7 @@ emptyfail=0
 [ "$nch_ok" -ne 2 ] && emptyfail=1
 pass=0
 if [ "$rc" = 0 ] && [ "$era" = 1 ] && [ "$fault" = 0 ] && [ "$mock" = 0 ] && [ "$fail" = 0 ] \
-   && [ "$passline" = 1 ] && [ "$emptyfail" = 0 ]; then
+   && [ "$passline" = 1 ] && [ "$emptyfail" = 0 ] && [ "$dqok" = 1 ]; then
     pass=1
 fi
 
@@ -195,6 +228,22 @@ trap 'rm -f "$TMP"' EXIT
             printf "  %s | %s | %s | %s | %s\n", v["n_tok"], v["arm"], v["median"], v["min"], v["max"]
         }' "$LOG"
     echo ""
+    echo "dequant traffic table (read = Q8 q+d planes = N*K*17/16; write = f16 = 2*N*K; rates over median):"
+    echo "  shape | n_tok | arm | median_us | min_us | max_us | read_bytes | write_bytes | write_gbs | agg_gbs"
+    awk '
+        /^\[PROF TIME\]/ {
+            delete v
+            for (i = 1; i <= NF; i++) { if (index($i,"=") > 0) { split($i, a, "="); v[a[1]] = a[2] } }
+            if (v["arm"] == "dequant" || v["arm"] == "dequant_sram") {
+                N = v["N"] + 0; K = v["K"] + 0; med = v["median"] + 0
+                rd = N * K * 17.0 / 16.0; wr = 2.0 * N * K
+                wg = med > 0 ? wr / med / 1000.0 : 0
+                ag = med > 0 ? (rd + wr) / med / 1000.0 : 0
+                printf "  %s | %s | %s | %s | %s | %s | %.0f | %.0f | %.2f | %.2f\n",
+                    v["shape"], v["n_tok"], v["arm"], v["median"], v["min"], v["max"], rd, wr, wg, ag
+            }
+        }' "$LOG"
+    echo ""
     echo "MME table: arm | N | K | n_tok | median_us | bytes | b_bytes | gbs | b_gbs | tflops"
     awk '
         /^\[PROF MME\]/ {
@@ -210,10 +259,12 @@ trap 'rm -f "$TMP"' EXIT
     grep -a '^\[PROF VERIFY\]' "$LOG" | tr -d '\r' | sed 's/^/  /'
     echo "counts: time=$ntime mme=$nmme mme_sram=$nmme_sram sum=$nsum refuse=$nref sram_lines=$nsram"
     echo "        verify_pass=$nverpass verify_fail=$nverfail dequant_sram_ok=$ndq_ok mme_sram_ok=$nmme_ok chain_sram_ok=$nch_ok"
+    echo "dequant_md5 actual=$DQ_ACT expect=$DQ_EXPECT match=$dqok stage=$STAGE"
     if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
     [ "$mock" = 1 ] && echo "  !! MOCK launcher -- nothing ran on the card"
     [ "$fail" = 1 ] && echo "  !! [PROF FAIL] lines present"
-    [ "$emptyfail" = 1 ] && echo "  !! EMPTY/INCOMPLETE/COUNT MISMATCH (want time=$EXPECT_TIME mme=$EXPECT_MME sum=$EXPECT_SUM verify=$EXPECT_VERIFY sram=1)"
+    [ "$dqok" = 0 ] && echo "  !! DEQUANT OBJECT MD5 MISMATCH -- actual=$DQ_ACT expect=$DQ_EXPECT stage=$STAGE (wrong body for stage)"
+    [ "$emptyfail" = 1 ] && echo "  !! EMPTY/INCOMPLETE/COUNT MISMATCH (want time=$EXPECT_TIME mme=$EXPECT_MME mme_sram=$EXPECT_MME_SRAM sum=$EXPECT_SUM verify=$EXPECT_VERIFY sram=1)"
     echo "  end: ${endline:-'(none)'}"
     echo "  gate: $([ "$pass" = 1 ] && echo PASS || echo FAIL)"
     echo "  log: $LOG"
