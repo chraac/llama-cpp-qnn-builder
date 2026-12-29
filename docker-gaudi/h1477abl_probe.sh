@@ -212,13 +212,14 @@ if [ "$rc" = 0 ] && [ "$era" = 1 ] && [ "$fault" = 0 ] && [ "$mock" = 0 ] && [ "
 fi
 
 # effective bytes the body actually moves (see the summary note): nomath's
-# scale (w_d) loads are DCE'd by the compiler, so it reads only the q plane.
+# scale (w_d) loads are DCE'd by the compiler, so it reads only the q plane;
+# storeonly reads nothing.
 case "$BODY" in
-    storeonly) READ_D=0; WRITES=1 ;;
-    nomath)    READ_D=0; WRITES=1 ;;
-    nostore)   READ_D=1; WRITES=0 ;;
-    loadonly)  READ_D=1; WRITES=0 ;;
-    *)         READ_D=1; WRITES=1 ;;
+    storeonly) READ_Q=0; READ_D=0; WRITES=1 ;;
+    nomath)    READ_Q=1; READ_D=0; WRITES=1 ;;
+    nostore)   READ_Q=1; READ_D=1; WRITES=0 ;;
+    loadonly)  READ_Q=1; READ_D=1; WRITES=0 ;;
+    *)         READ_Q=1; READ_D=1; WRITES=1 ;;
 esac
 
 TMP="$(mktemp "${TMPDIR:-/tmp}/h1477abl.XXXXXX")" || exit 1
@@ -239,15 +240,15 @@ trap 'rm -f "$TMP"' EXIT
             printf "  %s | %s | %s | %s | %s | %s | %s\n", body, v["shape"], tgt, v["arm"], v["median"], v["min"], v["max"]
         }' "$LOG"
     echo ""
-    echo "traffic table (bytes the body actually moves; read = N*K*(16+has_d)/16, write = 2*N*K if it stores; rates over median):"
+    echo "traffic table (bytes the body actually moves; read = N*K*(16+has_d)/16 when it reads (storeonly 0; nomath has_d=0), write = 2*N*K if it stores; rates over median):"
     echo "  body | shape | target | arm | median_us | min_us | max_us | read_bytes | write_bytes | read_gbs | write_gbs | agg_gbs"
-    awk -v rd="$READ_D" -v wrf="$WRITES" -v body="$BODY" -v tgt="$TGT" '
+    awk -v rq="$READ_Q" -v rd="$READ_D" -v wrf="$WRITES" -v body="$BODY" -v tgt="$TGT" '
         /^--- SUMMARY /{exit}
         /^\[PROF TIME\]/ {
             delete v
             for (i = 1; i <= NF; i++) { if (index($i,"=") > 0) { split($i, a, "="); v[a[1]] = a[2] } }
             N = v["N"] + 0; K = v["K"] + 0; med = v["median"] + 0
-            rdb = N * K * (16.0 + rd) / 16.0; wrb = wrf * 2.0 * N * K
+            rdb = rq * N * K * (16.0 + rd) / 16.0; wrb = wrf * 2.0 * N * K
             rg = med > 0 ? rdb / med / 1000.0 : 0
             wg = med > 0 ? wrb / med / 1000.0 : 0
             ag = med > 0 ? (rdb + wrb) / med / 1000.0 : 0

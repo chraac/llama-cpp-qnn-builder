@@ -531,31 +531,31 @@ summarize() {
     emit_s "=== h1477abl summary $(date -u +%FT%TZ) rev=$REV tree=$TREE ==="
     emit_s "plan: 8 bodies x (2048,4096,17408) HBM dequant + full/storeonly x (2048,4096) SRAM dequant_sram; K=5120 n_tok=2"
     emit_s "verify: only body=full runs the host-reference checks; other bodies use GAUDI_PROF_NOVERIFY=1"
-    emit_s "bytes: read = N*K*(16+has_d)/16 (nomath's w_d scale loads are DCE'd -> has_d=0; storeonly has_d=0); write = 2*N*K if the body stores (nostore, loadonly: 0; sink store unreachable)"
+    emit_s "bytes: read = N*K*(16+has_d)/16 when the body reads (storeonly reads nothing; nomath's w_d scale loads are DCE'd -> has_d=0); write = 2*N*K if the body stores (nostore, loadonly: 0; sink store unreachable)"
 
     local tsv="$OUT/.abl_rows.$$"
     : > "$tsv"
-    local pe b n k t a raw rd wrf vexp
+    local pe b n k t a raw rq rd wrf vexp
     for pe in "${PLAN[@]}"; do
         IFS=':' read -r b n k t <<<"$pe"
         a="$(arm_of "$b" "$n" "$k" "$t")"
         raw="$OUT/$(log_name "$a")"
         [ -s "$raw" ] || continue
         case "$b" in
-            storeonly) rd=0; wrf=1 ;;
-            nomath)    rd=0; wrf=1 ;;
-            nostore)   rd=1; wrf=0 ;;
-            loadonly)  rd=1; wrf=0 ;;
-            *)         rd=1; wrf=1 ;;
+            storeonly) rq=0; rd=0; wrf=1 ;;
+            nomath)    rq=1; rd=0; wrf=1 ;;
+            nostore)   rq=1; rd=1; wrf=0 ;;
+            loadonly)  rq=1; rd=1; wrf=0 ;;
+            *)         rq=1; rd=1; wrf=1 ;;
         esac
         if [ "$b" = full ]; then vexp=run; else vexp=skip; fi
-        awk -v body="$b" -v tgt="$t" -v rd="$rd" -v wrf="$wrf" -v arm="$a" -v vexp="$vexp" '
+        awk -v body="$b" -v tgt="$t" -v rq="$rq" -v rd="$rd" -v wrf="$wrf" -v arm="$a" -v vexp="$vexp" '
             /^--- SUMMARY /{exit}
             /^\[PROF TIME\]/ {
                 delete v
                 for (i = 1; i <= NF; i++) { if (index($i,"=") > 0) { split($i, a, "="); v[a[1]] = a[2] } }
                 N = v["N"] + 0; K = v["K"] + 0; med = v["median"] + 0
-                rdb = N * K * (16.0 + rd) / 16.0; wrb = wrf * 2.0 * N * K
+                rdb = rq * N * K * (16.0 + rd) / 16.0; wrb = wrf * 2.0 * N * K
                 rg = med > 0 ? rdb / med / 1000.0 : 0
                 wg = med > 0 ? wrb / med / 1000.0 : 0
                 ag = med > 0 ? (rdb + wrb) / med / 1000.0 : 0
