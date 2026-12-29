@@ -16,11 +16,18 @@
 # Order inside `all`: lengths ascending with the 4 arms per length, then
 # trace128_off, trace128_on, text190_off, text190_on, then summary.
 #
+# Low-length extension (stage `low`, 20 arms, additive; the 44-arm plan and
+# its stages are unchanged): lengths 2 4 8 16 get two pairs each
+# (off_r1 on_r1 on_r2 off_r2), 32 and 48 get one pair each (off_r1 on_r1), in
+# ascending order: pp2_*, pp4_*, pp8_*, pp16_*, pp32_off_r1 pp32_on_r1
+# pp48_off_r1 pp48_on_r1.
+#
 #   bash docker-gaudi/h1472_q8floor_launch.sh list
 #   bash docker-gaudi/h1472_q8floor_launch.sh all
 #   bash docker-gaudi/h1472_q8floor_launch.sh l<64|96|128|160|192|224|256|320|384|512>
 #   bash docker-gaudi/h1472_q8floor_launch.sh trace
 #   bash docker-gaudi/h1472_q8floor_launch.sh text
+#   bash docker-gaudi/h1472_q8floor_launch.sh low
 #   bash docker-gaudi/h1472_q8floor_launch.sh one <arm>
 #   bash docker-gaudi/h1472_q8floor_launch.sh summary
 #
@@ -57,8 +64,8 @@
 # 6 hard fault, 7 raw log missing.
 #
 # Env: H1472Q_HOST (chraac@192.168.1.115), H1472Q_TREE (build_gaudi_h1472b),
-# H1472Q_LOCK_WAIT_S (1800), H1472Q_TIMEOUT_S (900), H1472Q_NO_SKIP (0),
-# H1472Q_ALLOW_REV (0).
+# H1472Q_LOCK_WAIT_S (1800), H1472Q_LOCK_POLL_S (10), H1472Q_TIMEOUT_S (900),
+# H1472Q_NO_SKIP (0), H1472Q_ALLOW_REV (0).
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
@@ -69,9 +76,12 @@ OUT=run_logs/gaudi/device/h1472_q8floor
 LOG="$OUT/launch.log"
 ARM_LOCAL="docker-gaudi/h1472_q8floor_arm.sh"
 LOCK_WAIT_S="${H1472Q_LOCK_WAIT_S:-1800}"
+LOCK_POLL_S="${H1472Q_LOCK_POLL_S:-10}"
 TIMEOUT_S="${H1472Q_TIMEOUT_S:-900}"
 
 LENS=(64 96 128 160 192 224 256 320 384 512)
+LOW_LENS=(2 4 8 16 32 48)
+LOW_PAIR2_LENS=(2 4 8 16)
 ARM_SUFFIXES=(off_r1 on_r1 on_r2 off_r2)
 TRACE_ARMS=(trace128_off trace128_on)
 TEXT_ARMS=(text190_off text190_on)
@@ -82,6 +92,14 @@ for _n in "${LENS[@]}"; do
     done
 done
 ALL_ARMS+=("${TRACE_ARMS[@]}" "${TEXT_ARMS[@]}")
+LOW_ARMS=()
+for _n in "${LOW_LENS[@]}"; do
+    case " ${LOW_PAIR2_LENS[*]} " in
+        *" $_n "*) for _a in off_r1 on_r1 on_r2 off_r2; do LOW_ARMS+=("pp${_n}_${_a}"); done ;;
+        *)         for _a in off_r1 on_r1; do LOW_ARMS+=("pp${_n}_${_a}"); done ;;
+    esac
+done
+ONE_ARMS=("${ALL_ARMS[@]}" "${LOW_ARMS[@]}")
 
 FAULT_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|not completed in|completion STALLED|reset device|Going to reset|AXI HBW|RAZWI|PMMU page fault|Compute error|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|no usable device|alloc failed|allocation failed|host map failed|reading .* failed|upload failed|repack failed|ARC0 DCCM|SET_MODE failed|ctx_init failed|scal_init failed|DEVICE FAULT'
 ERR_RE='(^|[^A-Za-z])(FAIL|ERROR)([^A-Za-z]|$)|tpc_hbw_rresp_err|CS [0-9]+ not completed|not completed in|completion STALLED|reset device|Going to reset|AXI HBW|RAZWI|PMMU page fault|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|no usable device|alloc failed|allocation failed|host map failed|reading .* failed|upload failed|repack failed|ARC0 DCCM|SET_MODE failed|ctx_init failed|scal_init failed|DEVICE FAULT'
@@ -91,11 +109,13 @@ FORCE_ONE=0
 PLAN=()
 usage() {
     cat >&2 <<'EOF'
-usage: h1472_q8floor_launch.sh <list|all|l<L>|trace|text|one <arm>|summary>
+usage: h1472_q8floor_launch.sh <list|all|l<L>|trace|text|low|one <arm>|summary>
   L in 64 96 128 160 192 224 256 320 384 512
   per L: pp<L>_off_r1 pp<L>_on_r1 pp<L>_on_r2 pp<L>_off_r2
   all = the 10 lengths in that order (40 timed arms), then
         trace128_off trace128_on text190_off text190_on (44 arms total)
+  low = 2 4 8 16 with off_r1 on_r1 on_r2 off_r2, then 32 48 with off_r1 on_r1
+        (20 arms total; additive, the 44-arm plan is unchanged)
 EOF
     exit 2
 }
@@ -118,7 +138,14 @@ EOF
     trace128_off  (Q8_KXN=0)   trace128_on  (Q8_KXN=1)
   greedy-text runs (non-timed; llama-cli -c 512 -p <190-token prompt> -n 32 --temp 0 -ngl 99 -lm dio -st):
     text190_off   (Q8_KXN=0)   text190_on   (Q8_KXN=1)
-  stages: all (44 arms), l<L>, trace, text, one <arm>, summary, list
+  low stage (20 arms; lengths 2 4 8 16 two pairs off,on,on,off; 32 48 one pair off,on):
+    pp2_off_r1 pp2_on_r1 pp2_on_r2 pp2_off_r2
+    pp4_off_r1 pp4_on_r1 pp4_on_r2 pp4_off_r2
+    pp8_off_r1 pp8_on_r1 pp8_on_r2 pp8_off_r2
+    pp16_off_r1 pp16_on_r1 pp16_on_r2 pp16_off_r2
+    pp32_off_r1 pp32_on_r1
+    pp48_off_r1 pp48_on_r1
+  stages: all (44 arms), l<L>, trace, text, low (20 arms), one <arm>, summary, list
   host launch line per arm:
     bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 --sync-check --build-dir build_gaudi_h1472b -- bash /mnt/run_logs/h1472_q8floor_arm.sh <arm>
   logs: run_logs/gaudi/device/h1472_q8floor/{<arm>.6a96d952ca.log,record_<arm>.txt,console_<arm>.<rev>.log,summary.txt}
@@ -130,13 +157,14 @@ case "$STAGE" in
     all) PLAN=("${ALL_ARMS[@]}") ;;
     trace) PLAN=("${TRACE_ARMS[@]}") ;;
     text) PLAN=("${TEXT_ARMS[@]}") ;;
+    low) PLAN=("${LOW_ARMS[@]}") ;;
     l*)
         _L="${STAGE#l}"
         case " ${LENS[*]} " in *" $_L "*) ;; *) usage ;; esac
         for _a in "${ARM_SUFFIXES[@]}"; do PLAN+=("pp${_L}_${_a}"); done ;;
     one)
         [ -n "${2:-}" ] || usage
-        case " ${ALL_ARMS[*]} " in *" $2 "*) PLAN=("$2"); FORCE_ONE=1 ;; *) usage ;; esac ;;
+        case " ${ONE_ARMS[*]} " in *" $2 "*) PLAN=("$2"); FORCE_ONE=1 ;; *) usage ;; esac ;;
     summary) ;;
     *) usage ;;
 esac
@@ -219,8 +247,8 @@ lock_acquire() {
         case "$ans" in
             GOT) OUR_LOCK=1; return 0 ;;
             RACE) sleep 2; waited=$((waited + 2)) ;;
-            HELD) [ "$waited" -ge "$LOCK_WAIT_S" ] && { say "STOP: /tmp/gaudi_card.lock held ${LOCK_WAIT_S}s; not stealing the card"; return 1; }; sleep 10; waited=$((waited + 10)) ;;
-            *) [ "$waited" -ge "$LOCK_WAIT_S" ] && { say "STOP: ssh/lock probe failed after ${waited}s"; return 1; }; sleep 10; waited=$((waited + 10)) ;;
+            HELD) [ "$waited" -ge "$LOCK_WAIT_S" ] && { say "STOP: /tmp/gaudi_card.lock held ${LOCK_WAIT_S}s; not stealing the card"; return 1; }; say "WAIT: /tmp/gaudi_card.lock held; polling (waited ${waited}s, limit ${LOCK_WAIT_S}s)"; sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S)) ;;
+            *) [ "$waited" -ge "$LOCK_WAIT_S" ] && { say "STOP: ssh/lock probe failed after ${waited}s"; return 1; }; sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S)) ;;
         esac
     done
 }
@@ -601,8 +629,77 @@ EOF
     done
 
     emit_s ""
+    emit_s "Low lengths (stage low: 2 4 8 16 two pairs off_r1/on_r1/on_r2/off_r2; 32 48 one pair off_r1/on_r1):"
+    emit_s "length | off t/s (run 1, run 2) | forced t/s (run 1, run 2) | forced vs off % | off same-route spread (d t/s, %) | forced same-route spread (d t/s, %)"
+    for L in "${LOW_LENS[@]}"; do
+        case " ${LOW_PAIR2_LENS[*]} " in
+            *" $L "*)
+                missing=""
+                for a in "pp${L}_off_r1" "pp${L}_off_r2" "pp${L}_on_r1" "pp${L}_on_r2"; do
+                    [ -f "$OUT/record_${a}.txt" ] || missing="$missing $a"
+                done
+                if [ -n "$missing" ]; then
+                    emit_s "$L | - | - | NOT RUN: missing record(s):$missing | - | -"
+                    continue
+                fi
+                o1=$(rec_ts "pp${L}_off_r1"); o2=$(rec_ts "pp${L}_off_r2")
+                n1=$(rec_ts "pp${L}_on_r1");  n2=$(rec_ts "pp${L}_on_r2")
+                if ! is_num "$o1" && ! is_num "$o2"; then
+                    emit_s "$L | (${o1:-empty}, ${o2:-empty}) | (${n1:-empty}, ${n2:-empty}) | REFUSE: both off results empty | - | -"
+                    continue
+                fi
+                if ! is_num "$n1" && ! is_num "$n2"; then
+                    emit_s "$L | (${o1:-empty}, ${o2:-empty}) | (${n1:-empty}, ${n2:-empty}) | REFUSE: both forced results empty | - | -"
+                    continue
+                fi
+                if ! is_num "$o1" || ! is_num "$o2" || ! is_num "$n1" || ! is_num "$n2"; then
+                    emit_s "$L | (${o1:-empty}, ${o2:-empty}) | (${n1:-empty}, ${n2:-empty}) | NOT COMPARABLE: missing/empty result | - | -"
+                    continue
+                fi
+                if ! awk -v a="$o1" -v b="$o2" -v c="$n1" -v d="$n2" 'BEGIN{exit !(a>0 && b>0 && c>0 && d>0)}'; then
+                    emit_s "$L | ($o1, $o2) | ($n1, $n2) | REFUSE: non-positive result | - | -"
+                    continue
+                fi
+                diff=$(awk -v a="$o1" -v b="$o2" -v c="$n1" -v d="$n2" 'BEGIN{mo=(a+b)/2; mn=(c+d)/2; printf "%+.2f", (mn/mo-1)*100}')
+                read -r ospr od <<EOF
+$(awk -v a="$o1" -v b="$o2" 'BEGIN{mo=(a+b)/2; x=a-b; if(x<0)x=-x; printf "%.2f %.2f", x/mo*100, x}')
+EOF
+                read -r nspr nd <<EOF
+$(awk -v a="$n1" -v b="$n2" 'BEGIN{mn=(a+b)/2; x=a-b; if(x<0)x=-x; printf "%.2f %.2f", x/mn*100, x}')
+EOF
+                emit_s "$L | ($o1, $o2) | ($n1, $n2) | $diff | $ospr % ($od) | $nspr % ($nd)"
+                ;;
+            *)
+                missing=""
+                for a in "pp${L}_off_r1" "pp${L}_on_r1"; do
+                    [ -f "$OUT/record_${a}.txt" ] || missing="$missing $a"
+                done
+                if [ -n "$missing" ]; then
+                    emit_s "$L | - | - | NOT RUN: missing record(s):$missing | - | -"
+                    continue
+                fi
+                o1=$(rec_ts "pp${L}_off_r1"); n1=$(rec_ts "pp${L}_on_r1")
+                if ! is_num "$o1" && ! is_num "$n1"; then
+                    emit_s "$L | (${o1:-empty}) | (${n1:-empty}) | REFUSE: both results empty | - | -"
+                    continue
+                fi
+                if ! is_num "$o1" || ! is_num "$n1"; then
+                    emit_s "$L | (${o1:-empty}) | (${n1:-empty}) | NOT COMPARABLE: missing/empty result | - | -"
+                    continue
+                fi
+                if ! awk -v a="$o1" -v c="$n1" 'BEGIN{exit !(a>0 && c>0)}'; then
+                    emit_s "$L | ($o1) | ($n1) | REFUSE: non-positive result | - | -"
+                    continue
+                fi
+                diff=$(awk -v a="$o1" -v c="$n1" 'BEGIN{printf "%+.2f", (c/a-1)*100}')
+                emit_s "$L | ($o1) | ($n1) | $diff | single run (n/a) | single run (n/a)"
+                ;;
+        esac
+    done
+
+    emit_s ""
     emit_s "Per-run llama-bench +- (r=5):"
-    for a in "${ALL_ARMS[@]}"; do
+    for a in "${ONE_ARMS[@]}"; do
         parse_arm "$a"
         if [ "$A_KIND" = bench ] && [ -f "$OUT/record_${a}.txt" ]; then
             emit_s "  $a: ts=$(ts_disp "$a") +- $(rec_val "$a" result_spread) resets=$(rec_val "$a" resets_before)->$(rec_val "$a" resets_after) raw=$(rec_val "$a" raw_log)"
@@ -678,7 +775,7 @@ EOF
 
     emit_s ""
     local first_b="" last_a="" anomalies="" rb ra
-    for a in "${ALL_ARMS[@]}"; do
+    for a in "${ONE_ARMS[@]}"; do
         [ -f "$OUT/record_${a}.txt" ] || continue
         rb=$(rec_val "$a" resets_before); ra=$(rec_val "$a" resets_after)
         [ -n "$first_b" ] || first_b="$rb"

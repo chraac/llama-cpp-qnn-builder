@@ -4,8 +4,9 @@
 # rev 6a96d952ca). ONE arm = ONE process = ONE cell.
 #
 # Stage names:
-#   pp<L>_<off|on>_r<1|2>    timed llama-bench cell; L in
-#                            64 96 128 160 192 224 256 320 384 512
+#   pp<L>_<off|on>_r<1|2>    timed llama-bench cell; L in 64 96 128 160 192
+#                            224 256 320 384 512 (full sweep) and 2 4 8 16 32
+#                            48 (low-length extension)
 #   trace128_off|trace128_on non-timed claim-trace proof at p128 (-r 1)
 #   text190_off|text190_on   non-timed greedy-text run (prompt ~190 tokens,
 #                            -n 32 --temp 0)
@@ -37,7 +38,7 @@ case "$STAGE" in
         _r="${STAGE#pp}"
         LENGTH="${_r%%_*}"
         _suf="${_r#*_}"
-        case "$LENGTH" in 64|96|128|160|192|224|256|320|384|512) ;; *) echo "usage: $0 <stage>" >&2; exit 2 ;; esac
+        case "$LENGTH" in 2|4|8|16|32|48|64|96|128|160|192|224|256|320|384|512) ;; *) echo "usage: $0 <stage>" >&2; exit 2 ;; esac
         case "$_suf" in off_r1|on_r1|on_r2|off_r2) ;; *) echo "usage: $0 <stage>" >&2; exit 2 ;; esac
         KIND=bench
         KNOB_S="${_suf%%_*}"
