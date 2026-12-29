@@ -296,8 +296,8 @@ sync_compose() {
     done
 }
 
-remote_slot_md5() { # <path relative to slot>
-    sshq "md5sum $_remote_dir/build_gaudi/$1 2>/dev/null" 2>/dev/null | tr -d '\r' | awk '{print $1}' | tail -1
+remote_slot_md5() { # <path relative to slot>; ssh -n: never consume a caller loop's stdin
+    ssh -n -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "md5sum $_remote_dir/build_gaudi/$1 2>/dev/null" 2>/dev/null | tr -d '\r' | awk '{print $1}' | tail -1
 }
 
 sync_side() { # <old|new>
