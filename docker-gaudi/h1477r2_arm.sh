@@ -226,11 +226,20 @@ if [ "$KIND" = ppl512 ] || [ "$KIND" = ppl192 ]; then
     [ -n "$kn_timing_tok" ] || kn_timing_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
     kn_trace_tok=$(grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' "$TMP" 2>/dev/null | head -1)
     [ -n "$kn_trace_tok" ] || kn_trace_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
-    # Proof 2: the arm's own environment echo.
-    env_echo_q8=$(env | grep -c '^GGML_GAUDI_Q8_KXN=' || true)
-    env_echo_batch=$(env | grep -c '^GGML_GAUDI_BATCH=1$' || true)
-    env_echo_timing=$(env | grep -c '^GGML_GAUDI_LAUNCH_TIMING=1$' || true)
-    env_echo_trace=$(env | grep -c '^GGML_GAUDI_CLAIM_TRACE=1$' || true)
+    # Proof 2: the arm's own environment echo (the knobs reach the child via
+    # allenv, not the arm shell's exported environment).
+    env_echo_q8=0
+    env_echo_batch=0
+    env_echo_timing=0
+    env_echo_trace=0
+    for _e in "${allenv[@]}"; do
+        case "$_e" in
+            GGML_GAUDI_Q8_KXN=*) env_echo_q8=$((env_echo_q8 + 1)) ;;
+        esac
+        if [ "$_e" = "GGML_GAUDI_BATCH=1" ]; then env_echo_batch=1; fi
+        if [ "$_e" = "GGML_GAUDI_LAUNCH_TIMING=1" ]; then env_echo_timing=1; fi
+        if [ "$_e" = "GGML_GAUDI_CLAIM_TRACE=1" ]; then env_echo_trace=1; fi
+    done
     eng=$(grep -ac 'mme-mulmat seam: Q8 strip ENGAGED' "$TMP" 2>/dev/null || true); eng=${eng:-0}
     chunk_raw_lines=$(grep -aE '\[[0-9]+\][0-9]+\.[0-9]+,' "$TMP" 2>/dev/null | sed -E "$ANSI_RE" | tr -d '\r')
     chunk_line=""

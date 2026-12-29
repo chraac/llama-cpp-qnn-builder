@@ -487,6 +487,7 @@ bench_sel() { # <stage> -> llama-bench row label
         pp1b32_*)  echo pp32 ;;
         pp1b64_*)  echo pp64 ;;
         pp1b512_*) echo pp512 ;;
+        mixed_*)   echo pp512 ;;
         *)         echo "" ;;
     esac
 }

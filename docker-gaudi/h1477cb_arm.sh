@@ -1,12 +1,13 @@
 #!/bin/bash
-# h1477cb Q8 strip CB-residency A/B arms (run inside the device container from
+# h1477cb Q8 strip CB-residency gate arms (run inside the device container from
 # /mnt/build_gaudi, the card host's single build slot). One invocation = one
-# process = one arm. Both arms use the SAME product tree
-# (build_gaudi_h1477_cb, lane h1477-strip-cb-resident); only the knob differs:
+# process = one arm. All arms use the SAME product tree
+# (build_gaudi_h1477_cb2, lane h1477-strip-cb-resident rebased on dev tip
+# 3b1a84d80a); only the knob differs:
 #   off arms: GGML_GAUDI_MME_CB_RESIDENT=0 (legacy shared slot-3 path)
 #   on arms : GGML_GAUDI_MME_CB_RESIDENT unset (default ON)
 # The launcher syncs the product tree into the slot and passes
-#   H1477CB_SRC_TREE=build_gaudi_h1477_cb
+#   H1477CB_SRC_TREE=build_gaudi_h1477_cb2
 #   H1477CB_SRC_REV=<rev>
 # The slot's libggml-gaudi.so and kernels/dequant_q8_0_f16_gaudi2.o md5s are
 # gated against the lane's expected values before any run, so an unswapped or
@@ -17,30 +18,37 @@
 # unset (flagless proof: the product default).
 #
 # stages:
-#   pp512_off_r1|pp512_off_r2|pp512_on_r1|pp512_on_r2  27B Q8 pp512 bench
 #   pp32_off_r1|pp32_off_r2|pp32_on_r1|pp32_on_r2      27B Q8 pp32 bench
+#   pp64_off|pp64_on                                   27B Q8 pp64 bench
+#   pp512_off_r1|pp512_off_r2|pp512_on_r1|pp512_on_r2  27B Q8 pp512 bench
 #   text327_off|text327_on                             27B Q8 greedy text (~327-tok prompt)
 #   ops_on                                             test-backend-ops MUL_MAT battery (knob unset)
+#   ops_trace_on                                       same battery + GGML_GAUDI_CLAIM_TRACE=1
+#   rung_on                                            gaudi-bringup dequant_q8_0_f16 (DQ8B)
 set -u
 STAGE="${1:-}"
 KNOB=""
 KIND=""
 case "$STAGE" in
-    pp512_off_r1|pp512_off_r2) KNOB=off; KIND=pp512 ;;
-    pp512_on_r1|pp512_on_r2)   KNOB=on;  KIND=pp512 ;;
-    pp32_off_r1|pp32_off_r2)   KNOB=off; KIND=pp32 ;;
-    pp32_on_r1|pp32_on_r2)     KNOB=on;  KIND=pp32 ;;
-    text327_off)               KNOB=off; KIND=text ;;
-    text327_on)                KNOB=on;  KIND=text ;;
-    ops_on)                    KNOB=on;  KIND=ops ;;
+    pp32_off_r1|pp32_off_r2|pp32_on_r1|pp32_on_r2)     KIND=pp32 ;;
+    pp64_off|pp64_on)                                  KIND=pp64 ;;
+    pp512_off_r1|pp512_off_r2|pp512_on_r1|pp512_on_r2) KIND=pp512 ;;
+    text327_off|text327_on)                            KIND=text ;;
+    ops_on)                                            KIND=ops ;;
+    ops_trace_on)                                      KIND=ops_trace ;;
+    rung_on)                                           KIND=rung ;;
     *)
-        echo "usage: $0 <pp512_{off,on}_r{1,2}|pp32_{off,on}_r{1,2}|text327_{off,on}|ops_on>" >&2
+        echo "usage: $0 <pp32_{off,on}_r{1,2}|pp64_{off,on}|pp512_{off,on}_r{1,2}|text327_{off,on}|ops_on|ops_trace_on|rung_on>" >&2
         exit 2 ;;
+esac
+case "$STAGE" in
+    *_off|*_off_*) KNOB=off ;;
+    *)             KNOB=on ;;
 esac
 
 TREE="${H1477CB_TREE:-/mnt/build_gaudi}"
 cd "$TREE" || exit 1
-SRC_TREE="${H1477CB_SRC_TREE:-build_gaudi_h1477_cb}"
+SRC_TREE="${H1477CB_SRC_TREE:-build_gaudi_h1477_cb2}"
 DEF_REV="$(head -n 1 h1477cb_rev.txt 2>/dev/null | tr -d '\r\n')"
 REV="${H1477CB_SRC_REV:-$DEF_REV}"
 REV="$(printf '%s' "$REV" | sed 's/[^A-Za-z0-9._-]/_/g')"
@@ -50,7 +58,7 @@ mkdir -p "$OUT" || exit 1
 
 KP="$TREE/kernels"
 KOBJ="$KP/dequant_q8_0_f16_gaudi2.o"
-EXP_OBJ="1f629733e1fe41593e15009275700d77"
+EXP_OBJ="095440575458ea232ac6e99d281cc49c"
 EXP_LIB="3375f1c44a274cd346a64a438c04b6f3"
 
 for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\|GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
@@ -71,14 +79,21 @@ EXTRA_ENV=()
 if [ "$KNOB" = off ]; then
     EXTRA_ENV+=("GGML_GAUDI_MME_CB_RESIDENT=0")
 fi
+if [ "$KIND" = ops_trace ]; then
+    EXTRA_ENV+=("GGML_GAUDI_CLAIM_TRACE=1")
+fi
 allenv=("${BASE[@]}" ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"})
-MODEL="$TREE/models/Qwen3.8-27B-q8.gguf"
-if [ "$KIND" != ops ]; then
+MODEL=""
+case "$KIND" in
+    pp512|pp32|pp64|text) MODEL="$TREE/models/Qwen3.8-27B-q8.gguf" ;;
+esac
+if [ -n "$MODEL" ]; then
     [ -f "$MODEL" ] || { echo "model missing: $MODEL" >&2; exit 1; }
 fi
 
-# Long prompt (>300 tokens; 274 words). Identical in both text arms. Measured
-# with the model's own ggml BPE vocab: 327 tokens, leaving room for -n 64 in -c 512.
+# Long prompt (>300 tokens; 274 words). Identical in both text arms (verbatim
+# from h1476_kxn_arm.sh). Measured with the model's own ggml BPE vocab: 327
+# tokens, leaving room for -n 64 in -c 512.
 PROMPT="The history of computing stretches across centuries, from mechanical calculating machines and punched-card tabulators to vacuum-tube mainframes, integrated circuits, and modern data centers. Each transition changed not only how quickly numbers could be processed but also who could afford to organize information at scale. Early room-sized computers demanded careful scheduling, because a single operator error could waste hours of expensive machine time. Later, time-sharing systems let many users work interactively on the same processor, and microprocessors eventually placed a complete computer on a single desk. Networks then connected those desks, turning isolated programs into shared services and creating new questions about privacy, reliability, and energy use. Today, engineers designing new machines face familiar trade-offs: performance against cost, generality against specialization, and convenience against control. Explain what the next major shift in computing might look like and why it could matter. Consider hardware advances such as specialized accelerators, memory systems that move data less often, and packaging that brings chips closer together. Consider software trends as well, including open standards, reproducible builds, smaller models, and tools that help programmers understand complex systems. Finally, discuss how institutions should evaluate promises of dramatic improvement, so that careful measurements and transparent benchmarks remain central to engineering decisions. A useful answer should separate near-term improvements that can be tested on ordinary workloads from speculative ideas that require new manufacturing processes, new programming models, or new social arrangements. It should also name concrete examples and explain which trade-offs would be acceptable to users and which would not. Mention at least two recent examples, and keep the explanation concise enough for a general technical audience while still being specific about mechanisms."
 
 echo "=== h1477cb $STAGE knob=$KNOB kind=$KIND src_tree=$SRC_TREE rev=$REV @ $(date -u +%FT%TZ) host=$(hostname 2>/dev/null) tree=$TREE ==="
@@ -90,9 +105,10 @@ echo "kernel_path: $KP"
 echo "kernel_obj: $KOBJ"
 echo "kernel_obj_md5: $(md5sum "$KOBJ" 2>/dev/null | tr -d '\r')"
 echo "kernel_obj_md5_expected: $EXP_OBJ $KOBJ"
-echo "binary_md5: $(md5sum ./llama-bench ./llama-cli ./test-backend-ops ./libggml-gaudi.so ./libscal.so ./libhl_logger.so 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+echo "binary_md5: $(md5sum ./llama-bench ./llama-cli ./test-backend-ops ./gaudi-bringup ./libggml-gaudi.so ./libscal.so ./libhl_logger.so 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
 echo "luts_md5: $(md5sum "$KP/tpc_func_lut.bin" "$KP/tpc_func_lut32.bin" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
 echo "model: ${MODEL:-(none)}"
+echo "q8_kxn_env: $(env | grep -c '^GGML_GAUDI_Q8_KXN=' || true)"
 
 got_obj="$(md5sum "$KOBJ" 2>/dev/null | awk '{print $1}' | tr -d '\r')"
 got_lib="$(md5sum ./libggml-gaudi.so 2>/dev/null | awk '{print $1}' | tr -d '\r')"
@@ -141,7 +157,7 @@ PY
     exit $rc
 fi
 
-if [ "$KIND" = ops ]; then
+if [ "$KIND" = ops ] || [ "$KIND" = ops_trace ]; then
     echo "cmd: /tmp/test-backend-ops test -b GAUDI0 -o MUL_MAT"
     for _e in "${allenv[@]}"; do echo "  env $_e"; done
     echo "--- BEGIN $STAGE ---"
@@ -153,8 +169,19 @@ if [ "$KIND" = ops ]; then
     exit $rc
 fi
 
+if [ "$KIND" = rung ]; then
+    echo "cmd: ./gaudi-bringup dequant_q8_0_f16"
+    for _e in "${allenv[@]}"; do echo "  env $_e"; done
+    echo "--- BEGIN $STAGE ---"
+    timeout 1800 env "${allenv[@]}" ./gaudi-bringup dequant_q8_0_f16 </dev/null
+    rc=$?
+    echo "--- END $STAGE rc=$rc ---"
+    exit $rc
+fi
+
 case "$KIND" in
     pp512) ARGS=(-p 512 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v) ;;
+    pp64)  ARGS=(-p 64 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v) ;;
     pp32)  ARGS=(-p 32 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v) ;;
 esac
 echo "cmd: ./llama-bench -m $MODEL ${ARGS[*]}"

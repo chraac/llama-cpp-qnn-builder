@@ -26,7 +26,7 @@
 #   <stage>.stdout.txt <stage>.stderr.txt <stage>.txt
 # in the same directory.
 #
-# usage: h1472_q8floor_arm.sh <stage>
+# usage: h1472_q8floor_arm.sh <stage> [out_tag]
 set -u
 STAGE="${1:-}"
 KIND=""
@@ -60,9 +60,12 @@ esac
 TREE="${H1472Q_TREE:-/mnt/build_gaudi}"
 cd "$TREE" || exit 1
 REV="$(head -n 1 h1472b_rev.txt 2>/dev/null | tr -d '\r\n' | sed 's/[^A-Za-z0-9._-]/_/g')"
+[ -n "$REV" ] || REV="$(head -n 1 h1477r2_rev.txt 2>/dev/null | tr -d '\r\n' | sed 's/[^A-Za-z0-9._-]/_/g')"
 [ -n "$REV" ] || REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n' | sed 's/[^A-Za-z0-9._-]/_/g')"
 [ -n "$REV" ] || REV="h1472_unknown"
-OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/h1472_q8floor"
+OUT_TAG="$(printf '%s' "${2:-h1472_q8floor}" | sed 's/[^A-Za-z0-9._-]/_/g')"
+[ -n "$OUT_TAG" ] || OUT_TAG=h1472_q8floor
+OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/$OUT_TAG"
 mkdir -p "$OUT" || exit 1
 LOG="$OUT/${STAGE}.${REV}.log"
 
@@ -101,6 +104,7 @@ emit "=== h1472 q8floor $STAGE @ rev=$REV $(date -u +%FT%TZ) host=$(hostname 2>/
 emit "arm: $STAGE kind=$KIND length=$LENGTH knob=$KNOB_S($KNOB_VAL) rep=$REP"
 emit "binary_md5: $(md5sum ./llama-bench ./llama-cli ./test-backend-ops ./libggml-gaudi.so ./libscal.so ./libhl_logger.so 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
 emit "luts_md5: $(md5sum kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+emit "dq8_obj_md5: $(md5sum kernels/dequant_q8_0_f16_gaudi2.o 2>/dev/null | tr -d '\r')"
 emit "model: $MODEL"
 for _e in "${allenv[@]}"; do emit "  env $_e"; done
 if [ "$KIND" = text ]; then

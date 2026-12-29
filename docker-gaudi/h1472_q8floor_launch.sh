@@ -68,11 +68,15 @@
 # H1472Q_NO_SKIP (0), H1472Q_ALLOW_REV (0).
 set -u
 cd "$(dirname "$0")/.." || exit 1
+_script_dir="$(cd docker-gaudi && pwd)"
 
 HOST="${H1472Q_HOST:-chraac@192.168.1.115}"
 TREE_ARG="${H1472Q_TREE:-build_gaudi_h1472b}"
 WANT_REV="${H1472Q_WANT_REV:-6a96d952ca}"
-OUT=run_logs/gaudi/device/h1472_q8floor
+WANT_OBJ_MD5="${H1472Q_WANT_OBJ_MD5:-}"
+OUT_TAG="${H1472Q_OUT_TAG:-h1472_q8floor}"
+OUT_TAG="$(printf '%s' "$OUT_TAG" | sed 's/[^A-Za-z0-9._-]/_/g')"
+OUT="run_logs/gaudi/device/$OUT_TAG"
 LOG="$OUT/launch.log"
 ARM_LOCAL="docker-gaudi/h1472_q8floor_arm.sh"
 LOCK_WAIT_S="${H1472Q_LOCK_WAIT_S:-1800}"
@@ -99,6 +103,8 @@ for _n in "${LOW_LENS[@]}"; do
         *)         for _a in off_r1 on_r1; do LOW_ARMS+=("pp${_n}_${_a}"); done ;;
     esac
 done
+LOW816_ARMS=(pp8_off_r1 pp8_on_r1 pp8_on_r2 pp8_off_r2 pp16_off_r1 pp16_on_r1 pp16_on_r2 pp16_off_r2)
+LOW42_ARMS=(pp4_off_r1 pp4_on_r1 pp4_on_r2 pp4_off_r2 pp2_off_r1 pp2_on_r1 pp2_on_r2 pp2_off_r2)
 ONE_ARMS=("${ALL_ARMS[@]}" "${LOW_ARMS[@]}")
 
 FAULT_RE='tpc_hbw_rresp_err|CS [0-9]+ not completed|not completed in|completion STALLED|reset device|Going to reset|AXI HBW|RAZWI|PMMU page fault|Compute error|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|no usable device|alloc failed|allocation failed|host map failed|reading .* failed|upload failed|repack failed|ARC0 DCCM|SET_MODE failed|ctx_init failed|scal_init failed|DEVICE FAULT'
@@ -109,13 +115,15 @@ FORCE_ONE=0
 PLAN=()
 usage() {
     cat >&2 <<'EOF'
-usage: h1472_q8floor_launch.sh <list|all|l<L>|trace|text|low|one <arm>|summary>
+usage: h1472_q8floor_launch.sh <list|all|l<L>|trace|text|low|low816|low42|one <arm>|summary>
   L in 64 96 128 160 192 224 256 320 384 512
   per L: pp<L>_off_r1 pp<L>_on_r1 pp<L>_on_r2 pp<L>_off_r2
   all = the 10 lengths in that order (40 timed arms), then
         trace128_off trace128_on text190_off text190_on (44 arms total)
   low = 2 4 8 16 with off_r1 on_r1 on_r2 off_r2, then 32 48 with off_r1 on_r1
         (20 arms total; additive, the 44-arm plan is unchanged)
+  low816 = pp8_* (4 arms) then pp16_* (4 arms)
+  low42  = pp4_* (4 arms) then pp2_* (4 arms)
 EOF
     exit 2
 }
@@ -145,7 +153,7 @@ EOF
     pp16_off_r1 pp16_on_r1 pp16_on_r2 pp16_off_r2
     pp32_off_r1 pp32_on_r1
     pp48_off_r1 pp48_on_r1
-  stages: all (44 arms), l<L>, trace, text, low (20 arms), one <arm>, summary, list
+  stages: all (44 arms), l<L>, trace, text, low (20 arms), low816 (8 arms: 8,16), low42 (8 arms: 4,2), one <arm>, summary, list
   host launch line per arm:
     bash docker-gaudi/run_device.sh --host chraac@192.168.1.115 --sync-check --build-dir build_gaudi_h1472b -- bash /mnt/run_logs/h1472_q8floor_arm.sh <arm>
   logs: run_logs/gaudi/device/h1472_q8floor/{<arm>.6a96d952ca.log,record_<arm>.txt,console_<arm>.<rev>.log,summary.txt}
@@ -158,6 +166,8 @@ case "$STAGE" in
     trace) PLAN=("${TRACE_ARMS[@]}") ;;
     text) PLAN=("${TEXT_ARMS[@]}") ;;
     low) PLAN=("${LOW_ARMS[@]}") ;;
+    low816) PLAN=("${LOW816_ARMS[@]}") ;;
+    low42) PLAN=("${LOW42_ARMS[@]}") ;;
     l*)
         _L="${STAGE#l}"
         case " ${LENS[*]} " in *" $_L "*) ;; *) usage ;; esac
@@ -184,11 +194,26 @@ resolve_tree() {
     echo "${t%/}"
 }
 TREE="$(resolve_tree "$TREE_ARG")" || die "build tree missing: $TREE_ARG"
-for f in llama-bench llama-cli test-backend-ops libggml-gaudi.so libscal.so libhl_logger.so \
-         kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin h1472b_rev.txt; do
+TREE_RUNTIME="$(cd build_gaudi_h1472b 2>/dev/null && pwd)" || die "runtime tree missing: build_gaudi_h1472b"
+TREE_RUNTIME="${TREE_RUNTIME%/}"
+for f in llama-bench llama-cli test-backend-ops libggml-gaudi.so kernels/dequant_q8_0_f16_gaudi2.o; do
     [ -f "$TREE/$f" ] || die "build tree $TREE lacks $f"
 done
+while read -r rf rmd5; do
+    [ "$(md5sum "$TREE_RUNTIME/$rf" 2>/dev/null | awk '{print $1}')" = "$rmd5" ] \
+        || die "runtime source $rf missing or md5 != $rmd5 ($TREE_RUNTIME)"
+done <<'RTE'
+libscal.so c129c138ad9df07dd62014fc3d47c62b
+libhl_logger.so 0afab21ba68226c71d8489da66a609a4
+kernels/tpc_func_lut.bin f1af3039183cfc49dccd48fc14bea483
+kernels/tpc_func_lut32.bin b5de768aa9e215d7f063d477a32e02a8
+RTE
+if [ -n "$WANT_OBJ_MD5" ]; then
+    [ "$(md5sum "$TREE/kernels/dequant_q8_0_f16_gaudi2.o" 2>/dev/null | awk '{print $1}')" = "$WANT_OBJ_MD5" ] \
+        || die "$TREE dequant object md5 mismatch (want $WANT_OBJ_MD5)"
+fi
 REV_RAW="$(head -n 1 "$TREE/h1472b_rev.txt" 2>/dev/null | tr -d '\r\n')"
+[ -n "$REV_RAW" ] || REV_RAW="$(head -n 1 "$TREE/h1477r2_rev.txt" 2>/dev/null | tr -d '\r\n')"
 [ -n "$REV_RAW" ] || REV_RAW="$(head -n 1 "$TREE/build_rev.txt" 2>/dev/null | tr -d '\r\n')"
 if [ "${H1472Q_ALLOW_REV:-0}" != 1 ]; then
     case "$REV_RAW" in
@@ -208,6 +233,7 @@ say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG"; }
 
 # ------------------------------------------------------------ ssh / card probes
 sshq() { ssh -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "$@"; }
+sshqn() { ssh -n -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "$@"; }
 reset_count() {
     local n
     n=$(sshq "journalctl -k 2>/dev/null | tr -d '\r' | grep -F 'Successfully finished resetting' | wc -l" 2>/dev/null | tr -d ' \r\n')
@@ -274,28 +300,116 @@ upload_arm() {
     return 0
 }
 
-ensure_remote_tree_matches() {
-    # A stale remote .sync_hash can make run_device.sh --sync-check skip the
-    # sync while the slot holds another tree. Compare the remote slot's binary
-    # md5s against the local tree; on any mismatch drop the stamp so arm 1's
-    # run_device.sh re-streams the tree (the per-arm binary_md5 gate is the
-    # second line of defence).
-    local lm rm
-    lm="$(local_md5_list)"
-    rm="$(sshq "cd $_remote_dir/build_gaudi 2>/dev/null && md5sum llama-bench llama-cli test-backend-ops libggml-gaudi.so libscal.so libhl_logger.so 2>/dev/null | awk '{print \$1}' | tr '\n' ' ' | sed 's/ *\$//'" 2>/dev/null | tr -d '\r' | tail -1)"
-    if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then
-        say "REMOTE tree binaries match local ($lm)"
-        return 0
+_sync_to() { # <local-path> <remote-path> (cross-name swap; models/ carried)
+    local src="${1%/}" dst="${2%/}"
+    if command -v rsync >/dev/null 2>&1; then
+        if [ -d "$src" ]; then
+            if rsync -av -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" --rsync-path='cd / && rsync' \
+                    --exclude='.*.swp' --exclude='models' "$src/" "$HOST:$dst/"; then
+                return 0
+            fi
+        else
+            if rsync -av -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" --rsync-path='cd / && rsync' \
+                    "$src" "$HOST:$dst"; then
+                return 0
+            fi
+        fi
+        echo "rsync push to $HOST:$dst failed; retrying over the tar pipe" >&2
     fi
-    say "WARN remote tree binaries differ from local (remote='${rm:-missing}'); dropping $_remote_dir/.sync_hash so run_device.sh re-syncs on the first arm"
-    sshq "rm -f $_remote_dir/.sync_hash" >/dev/null 2>&1 || true
+    local dst_parent dst_name src_name
+    dst_parent="$(dirname "$dst")"
+    dst_name="$(basename "$dst")"
+    src_name="$(basename "$src")"
+    local _swap=''
+    if [ "$src_name" != "$dst_name" ]; then
+        local _d="$dst_parent/$dst_name" _o="$dst_parent/$dst_name.old" _s="$dst_parent/$src_name"
+        _swap=" && { if [ -e $_o ]; then if [ -d $_d ]; then rm -rf $_o; else mv $_o $_d || exit 1; fi; fi; }"
+        _swap="$_swap && if [ -d $_d ]; then mv $_d $_o || exit 1; fi"
+        _swap="$_swap && { mv $_s $_d || { [ -d $_o ] && mv $_o $_d; exit 1; }; }"
+        _swap="$_swap && if [ -d $_o/models ]; then [ -e $_d/models ] && rm -rf $_d/models; mv $_o/models $_d/models || exit 1; fi"
+        _swap="$_swap && rm -rf $_o"
+    fi
+    tar -C "$(dirname "$src")" --exclude="$src_name/models" -cf - "$src_name" \
+        | sshq "mkdir -p $dst_parent && tar -C $dst_parent -xf -$_swap && { chmod -R +x $dst_parent/$dst_name 2>/dev/null || true; }"
+}
+
+compute_tree_hash() {
+    { ( cd "$TREE" && find . -type f -printf '%P %s %T@\n' )
+      md5sum "$_script_dir/docker-compose-run.yml" \
+             "$_script_dir/docker-compose-profiling.yml" \
+             "$_script_dir/run_in_container.sh" \
+             "$_script_dir/p1_race.sh" 2>/dev/null
+    } 2>/dev/null | LC_ALL=C sort | md5sum 2>/dev/null | awk '{print $1}'
+}
+
+remote_slot_md5() { # <path relative to slot>
+    sshqn "md5sum $_remote_dir/build_gaudi/$1 2>/dev/null" 2>/dev/null | tr -d '\r' | awk '{print $1}' | tail -1
+}
+
+ensure_remote_runtime() {
+    local rel md5f rm
+    while read -r rel md5f; do
+        [ -n "$rel" ] || continue
+        rm=$(remote_slot_md5 "$rel")
+        if [ "$rm" != "$md5f" ]; then
+            say "RUNTIME upload $rel (slot=${rm:-missing} expected=$md5f)"
+            sshq "cat > $_remote_dir/build_gaudi/$rel" < "$TREE_RUNTIME/$rel" || return 1
+            rm=$(remote_slot_md5 "$rel")
+            [ "$rm" = "$md5f" ] || { say "STOP: runtime file $rel md5=${rm:-missing} expected=$md5f"; return 1; }
+        fi
+        say "RUNTIME ok $rel md5=$rm"
+    done <<'RTE'
+libscal.so c129c138ad9df07dd62014fc3d47c62b
+libhl_logger.so 0afab21ba68226c71d8489da66a609a4
+kernels/tpc_func_lut.bin f1af3039183cfc49dccd48fc14bea483
+kernels/tpc_func_lut32.bin b5de768aa9e215d7f063d477a32e02a8
+RTE
+    return 0
+}
+
+sync_slot_tree() {
+    # The card host has one build slot (~/gaudi-device/build_gaudi, mounted
+    # /mnt/build_gaudi). Sync the local tree into it when its binaries differ
+    # (cross-name swap carries models/), verify the md5s, re-carry the four
+    # runtime files the tree build does not contain from build_gaudi_h1472b,
+    # sync the compose files and write the run_device.sh .sync_hash so that
+    # run_device.sh --sync-check skips its own sync (which would drop the
+    # runtime files).
+    local f lmd rmd need=0 th
+    for f in llama-bench llama-cli test-backend-ops libggml-gaudi.so kernels/dequant_q8_0_f16_gaudi2.o; do
+        lmd=$(md5sum "$TREE/$f" 2>/dev/null | awk '{print $1}')
+        rmd=$(remote_slot_md5 "$f")
+        if [ -z "$rmd" ] || [ "$lmd" != "$rmd" ]; then need=1; fi
+    done
+    if [ "$need" = 0 ]; then
+        say "SLOT skip (slot binaries match local tree)"
+    else
+        say "SLOT push $TREE -> $_remote_dir/build_gaudi"
+        _sync_to "$TREE/" "$_remote_dir/build_gaudi/" || { say "STOP: slot sync failed"; return 1; }
+        for f in llama-bench llama-cli test-backend-ops libggml-gaudi.so kernels/dequant_q8_0_f16_gaudi2.o; do
+            lmd=$(md5sum "$TREE/$f" 2>/dev/null | awk '{print $1}')
+            rmd=$(remote_slot_md5 "$f")
+            [ "$lmd" = "$rmd" ] || { say "STOP: slot $f md5=${rmd:-missing} expected=$lmd"; return 1; }
+        done
+        say "SLOT verified binaries match local tree"
+    fi
+    ensure_remote_runtime || return 1
+    for f in docker-compose-run.yml docker-compose-profiling.yml run_in_container.sh; do
+        _sync_to "$_script_dir/$f" "$_remote_dir/docker-gaudi/$f" || { say "STOP: compose sync failed"; return 1; }
+    done
+    _sync_to "$_script_dir/p1_race.sh" "$_remote_dir/build_gaudi/p1_race.sh" || { say "STOP: p1_race sync failed"; return 1; }
+    th="$(compute_tree_hash)"
+    if [ -n "$th" ]; then
+        sshqn "printf %s $th > $_remote_dir/.sync_hash" >/dev/null 2>&1 || true
+    fi
+    say "SLOT ready tree_hash=${th:-?} obj_md5=${WANT_OBJ_MD5:-any}"
     return 0
 }
 
 preflight_container() { # <tag>
     local tag=$1 out
     out=$(timeout 180 ssh -o ConnectTimeout=30 -o BatchMode=yes "$HOST" \
-        "cd $_remote_dir/docker-gaudi && env TEST_BACKEND=GAUDI0 'TEST_OPS=ADD' GGML_GAUDI_LAUNCH=hlthunk docker compose -f docker-compose-run.yml --profile device run --rm -T gaudi-device bash -c 'ls -la /mnt/build_gaudi/models/Qwen3.8-27B-q8.gguf /mnt/run_logs/h1472_q8floor_arm.sh /mnt/build_gaudi/llama-bench /mnt/build_gaudi/llama-cli && echo CONTAINER_Q8FLOOR_OK'" 2>&1)
+        "cd $_remote_dir/docker-gaudi && env TEST_BACKEND=GAUDI0 'TEST_OPS=ADD' GGML_GAUDI_LAUNCH=hlthunk docker compose -f docker-compose-run.yml --profile device run --rm -T gaudi-device bash -c 'ls -la /mnt/build_gaudi/models/Qwen3.8-27B-q8.gguf /mnt/run_logs/h1472_q8floor_arm.sh /mnt/build_gaudi/llama-bench /mnt/build_gaudi/llama-cli /mnt/build_gaudi/libscal.so /mnt/build_gaudi/libhl_logger.so /mnt/build_gaudi/kernels/tpc_func_lut.bin /mnt/build_gaudi/kernels/tpc_func_lut32.bin /mnt/build_gaudi/kernels/dequant_q8_0_f16_gaudi2.o && echo CONTAINER_Q8FLOOR_OK'" 2>&1)
     printf '%s\n' "$out" > "$OUT/preflight_${tag}.log"
     case "$out" in
         *CONTAINER_Q8FLOOR_OK*) say "PREFLIGHT container model/arm/binaries OK ($OUT/preflight_${tag}.log)"; return 0 ;;
@@ -333,8 +447,17 @@ row_ts() { printf '%s' "$(row_field "$1")" | awk '{print $1}'; }
 row_spread() { printf '%s' "$(row_field "$1")" | awk '{print $3}'; }
 
 local_md5_list() {
-    ( cd "$TREE" && md5sum llama-bench llama-cli test-backend-ops libggml-gaudi.so libscal.so libhl_logger.so 2>/dev/null \
-        | awk '{print $1}' | tr '\n' ' ' | sed 's/ *$//' )
+    local a b
+    a="$( cd "$TREE" && md5sum llama-bench llama-cli test-backend-ops libggml-gaudi.so 2>/dev/null \
+        | awk '{print $1}' | tr '\n' ' ' )"
+    if [ -f "$TREE/libscal.so" ] && [ -f "$TREE/libhl_logger.so" ]; then
+        b="$( cd "$TREE" && md5sum libscal.so libhl_logger.so 2>/dev/null \
+            | awk '{print $1}' | tr '\n' ' ' )"
+    else
+        b="$( cd "$TREE_RUNTIME" && md5sum libscal.so libhl_logger.so 2>/dev/null \
+            | awk '{print $1}' | tr '\n' ' ' )"
+    fi
+    printf '%s%s' "$a" "$b" | sed 's/ *$//'
 }
 raw_md5_list() {
     grep -a '^binary_md5:' "$1" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -6 \
@@ -354,12 +477,13 @@ write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog>
     local arm=$1 rc=$2 r0=$3 r1=$4 elapsed=$5 raw=$6 clog=$7
     parse_arm "$arm"
     local rec="$OUT/record_${arm}.txt"
-    local kn_line="" kn_tok="" batch_tok="" timing_tok="" trace_tok=""
+    local kn_line="" kn_tok="" batch_tok="" timing_tok="" trace_tok="" dq8_md5=""
     local row="" ts="" spr="" empty=na
     local eng=na ref=na tot=na reasons=na
     local tf="" tsha=na tbytes=na tempty=na
     local err_n=0 err_sample="" fault_n=0 fault_sample="" f
     kn_line="$(grep -a '\[gaudi-knobs\]' "$raw" 2>/dev/null | head -1 | tr -d '\r')"
+    dq8_md5="$(grep -a '^dq8_obj_md5:' "$raw" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -1)"
     if [ -n "$kn_line" ]; then
         kn_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)"
         batch_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)"
@@ -426,6 +550,7 @@ write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog>
         echo "knobs_timing_token=$timing_tok"
         echo "knobs_trace_token=$trace_tok"
         echo "knobs_line=$kn_line"
+        echo "dq8_obj_md5=$dq8_md5"
         echo "result_row=$row"
         echo "result_ts=$ts"
         echo "result_spread=$spr"
@@ -491,6 +616,11 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     lm="$(local_md5_list)"
     rm="$(raw_md5_list "$raw")"
     if [ -z "$lm" ] || [ "$lm" != "$rm" ]; then echo "binary md5 mismatch (local '$lm' remote '$rm')"; return 1; fi
+    if [ -n "$WANT_OBJ_MD5" ]; then
+        local om
+        om=$(grep -a '^dq8_obj_md5:' "$raw" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -1)
+        [ "$om" = "$WANT_OBJ_MD5" ] || { echo "dequant object md5 '${om:-missing}' != expected $WANT_OBJ_MD5"; return 1; }
+    fi
     if grep -aqE "$FAULT_RE" "$raw" 2>/dev/null || grep -aqE "$FAULT_RE" "$clog" 2>/dev/null; then
         echo "hard fault line in raw/console log"; return 1
     fi
@@ -545,7 +675,7 @@ run_one() { # <arm>
     t0=$(date +%s)
     say "ARM_START $arm kind=$A_KIND length=$A_LEN knob=$A_KNOB rep=$A_REP resets_before=${r0:-?}"
     timeout "$TIMEOUT_S" bash docker-gaudi/run_device.sh --host "$HOST" --sync-check --build-dir "$TREE" -- \
-        bash /mnt/run_logs/h1472_q8floor_arm.sh "$arm" >"$clog" 2>&1 || rc=$?
+        bash /mnt/run_logs/h1472_q8floor_arm.sh "$arm" "$OUT_TAG" >"$clog" 2>&1 || rc=$?
     elapsed=$(( $(date +%s) - t0 ))
     r1=$(reset_count)
     # run_device.sh fetches remote run_logs/gaudi/ into run_logs/gaudi/device/
@@ -586,7 +716,7 @@ summarize() {
     : > "$sfile"
     emit_s() { printf '%s\n' "$*" >> "$sfile"; printf '%s\n' "$*"; }
 
-    emit_s "=== h1472 q8floor summary $(date -u +%FT%TZ) rev=$REV ==="
+    emit_s "=== h1472 q8floor summary $(date -u +%FT%TZ) rev=$REV tree_obj_md5=${WANT_OBJ_MD5:-any} ==="
     emit_s "length | off t/s (run 1, run 2) | forced t/s (run 1, run 2) | forced vs off % | off same-route spread (d t/s, %) | forced same-route spread (d t/s, %)"
     local L o1 o2 n1 n2 a missing
     for L in "${LENS[@]}"; do
@@ -802,7 +932,7 @@ why=$(card_busy)
 if [ -n "$why" ]; then say "STOP: card not idle ($why)"; lock_release; exit 3; fi
 resolve_remote || { lock_release; exit 1; }
 upload_arm || { lock_release; exit 1; }
-ensure_remote_tree_matches
+sync_slot_tree || { lock_release; exit 1; }
 preflight_container "$STAGE" || { lock_release; exit 1; }
 say "START plan=$STAGE tree=$TREE rev=$REV arms=${#PLAN[@]} resets_before=$(reset_count)"
 say "PLAN ${PLAN[*]}"
