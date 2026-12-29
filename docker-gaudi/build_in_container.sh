@@ -85,6 +85,16 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
                 "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
             BUILD_TARGETS="${BUILD_TARGETS} dequant_q8_0_f16-elf"
         fi
+        # h1476 Q8_0 dequant body ladder r1..r4: same tree-gated pattern as
+        # h1472 (a lane-only token breaks every build of a tree that lacks
+        # the kernel).
+        for _h1476_k in dequant_q8_0_f16_h1476_r1 dequant_q8_0_f16_h1476_r2 \
+                       dequant_q8_0_f16_h1476_r3 dequant_q8_0_f16_h1476_r4; do
+            if grep -qF "\"${_h1476_k}|" \
+                    "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+                BUILD_TARGETS="${BUILD_TARGETS} ${_h1476_k}-elf"
+            fi
+        done
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
