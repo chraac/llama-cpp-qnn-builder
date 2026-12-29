@@ -155,6 +155,9 @@ services:
       # n_tok >= 256; "0" = OFF; any other non-empty value = FORCE (all n_tok
       # > 1, the A/B override). Read once in ops_knobs.
       GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
+      # h1472: the Q8_0 KxN strip route. Unset, empty or "auto" = AUTO, which engages only
+      # when n_tok > 256; exactly "0" is off; any other value forces every n_tok > 1.
+      GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
@@ -1239,6 +1242,9 @@ services:
       # n_tok >= 256; "0" = OFF; any other non-empty value = FORCE (all n_tok
       # > 1, the A/B override). Read once in ops_knobs.
       GGML_GAUDI_Q4_KXN: ${GGML_GAUDI_Q4_KXN:-}
+      # h1472: the Q8_0 KxN strip route. Unset, empty or "auto" = AUTO, which engages only
+      # when n_tok > 256; exactly "0" is off; any other value forces every n_tok > 1.
+      GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
