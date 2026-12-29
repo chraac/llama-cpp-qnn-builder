@@ -163,6 +163,7 @@ ppl_pair() { # <label> <old-arm> <new-arm>
     emit "$label old final: ${ofl:-empty}"
     emit "$label new final: ${nfl:-empty}"
     emit "$label strip_engaged: old=$(rec_val "$oa" ops_engaged) new=$(rec_val "$na" ops_engaged)"
+    emit "$label arm_env_echo: old=$(rec_val "$oa" arm_env_echo) new=$(rec_val "$na" arm_env_echo)"
     if ! ts_num "$of" || ! ts_num "$nf"; then
         emit "$label | NOT COMPARABLE: missing final PPL (old=${of:-empty} new=${nf:-empty})"; return
     fi
@@ -507,7 +508,7 @@ raw_md5_6() {
 
 write_record() { # <stage> <side> <rc> <r0> <r1> <elapsed> <raw> <clog>
     local st=$1 side=$2 rc=$3 r0=$4 r1=$5 elapsed=$6 raw=$7 clog=$8
-    local kind row="" sel ts="" spr="" empty=na kn_line="" kn_tok="" batch_tok="" timing_tok=""
+    local kind row="" sel ts="" spr="" empty=na kn_line="" kn_tok="" batch_tok="" timing_tok="" arm_env=""
     local tf="" tbytes=na tsha=na tempty=na opp=na opt=na oeng=na oengn="" f fault_n=0 err_n=0
     local objmd5="" rpass=na rfail=na rnonzero=na rba=na rbb=na rbc=na rbaf=na
     local rrnan=na rgnan=na rrpinf=na rgpinf=na rrninf=na rgninf=na rperf=""
@@ -532,10 +533,14 @@ write_record() { # <stage> <side> <rc> <r0> <r1> <elapsed> <raw> <clog>
         *)             kind=unknown ;;
     esac
     kn_line="$(knob_line_of "$raw")"
+    arm_env="$(grep -a '^ARM_ENV_ECHO ' "$raw" 2>/dev/null | head -1 | tr -d '\r')"
     if [ -n "$kn_line" ]; then
         kn_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)"
+        [ -n "$kn_tok" ] || kn_tok="$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$raw" 2>/dev/null | head -1)"
         batch_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)"
+        [ -n "$batch_tok" ] || batch_tok="$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$raw" 2>/dev/null | head -1)"
         timing_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)"
+        [ -n "$timing_tok" ] || timing_tok="$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$raw" 2>/dev/null | head -1)"
     fi
     oeng=$(grep -ac 'Q8 strip ENGAGED' "$raw" 2>/dev/null || true); oeng=${oeng:-0}
     oengn=$(grep -a 'Q8 strip ENGAGED' "$raw" 2>/dev/null | sed -E "$ANSI_RE" | sed 's/.*Q8 strip ENGAGED //' | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ *$//')
@@ -622,6 +627,7 @@ write_record() { # <stage> <side> <rc> <r0> <r1> <elapsed> <raw> <clog>
         echo "knobs_batch_token=$batch_tok"
         echo "knobs_timing_token=$timing_tok"
         echo "knobs_line=$kn_line"
+        echo "arm_env_echo=$arm_env"
         echo "kernel_obj_md5=$objmd5"
         echo "result_row=$row"
         echo "result_ts=$ts"
@@ -726,16 +732,23 @@ arm_gate() { # <stage> <raw> <clog>; prints reason on fail
             [ "$rnan_bad" = 0 ] || { echo "NaN/Inf counts differ between reference and kernel ($rnan_bad shape lines)"; return 1; }
             grep -aq '^\[DQ8B PERF\] shape 17408x5120 (rows=17408):' "$raw" || { echo "no full-plane timing line"; return 1; } ;;
         *)
-            local kn_line kn_tok
+            local kn_line kn_tok kn_batch kn_tim kn_claim
             kn_line=$(knob_line_of "$raw")
             [ -n "$kn_line" ] || { echo "no [gaudi-knobs] line"; return 1; }
             kn_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)
+            [ -n "$kn_tok" ] || kn_tok=$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$raw" 2>/dev/null | head -1)
             [ "$kn_tok" = "GGML_GAUDI_Q8_KXN=(unset)" ] || { echo "knob token '$kn_tok' != GGML_GAUDI_Q8_KXN=(unset)"; return 1; }
-            case " $kn_line " in *" GGML_GAUDI_BATCH=1 "*) ;; *) echo "knobs line lacks GGML_GAUDI_BATCH=1"; return 1 ;; esac
-            case " $kn_line " in *" GGML_GAUDI_LAUNCH_TIMING=1 "*) ;; *) echo "knobs line lacks GGML_GAUDI_LAUNCH_TIMING=1"; return 1 ;; esac
+            kn_batch=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)
+            [ -n "$kn_batch" ] || kn_batch=$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$raw" 2>/dev/null | head -1)
+            [ "$kn_batch" = "GGML_GAUDI_BATCH=1" ] || { echo "knobs tokens lack GGML_GAUDI_BATCH=1 (got '$kn_batch')"; return 1; }
+            kn_tim=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
+            [ -n "$kn_tim" ] || kn_tim=$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$raw" 2>/dev/null | head -1)
+            [ "$kn_tim" = "GGML_GAUDI_LAUNCH_TIMING=1" ] || { echo "knobs tokens lack GGML_GAUDI_LAUNCH_TIMING=1 (got '$kn_tim')"; return 1; }
             case "$st" in
                 ppl*|ops_trace_*)
-                    case " $kn_line " in *" GGML_GAUDI_CLAIM_TRACE=1 "*) ;; *) echo "knobs line lacks GGML_GAUDI_CLAIM_TRACE=1"; return 1 ;; esac ;;
+                    kn_claim=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
+                    [ -n "$kn_claim" ] || kn_claim=$(grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' "$raw" 2>/dev/null | head -1)
+                    [ "$kn_claim" = "GGML_GAUDI_CLAIM_TRACE=1" ] || { echo "knobs tokens lack GGML_GAUDI_CLAIM_TRACE=1 (got '$kn_claim')"; return 1; } ;;
             esac ;;
     esac
     case "$st" in
@@ -766,7 +779,15 @@ arm_gate() { # <stage> <raw> <clog>; prints reason on fail
                 || seqok=no
             [ "$seqok" = yes ] || { echo "per-chunk sequence bad"; return 1; }
             eng_seam=$(printf '%s\n' "$pbody" | grep -ac 'mme-mulmat seam: Q8 strip ENGAGED' 2>/dev/null || true); eng_seam=${eng_seam:-0}
-            [ "$eng_seam" -gt 0 ] || { echo "Q8 strip not engaged (engaged=$eng_seam)"; return 1; } ;;
+            [ "$eng_seam" -gt 0 ] || { echo "Q8 strip not engaged (engaged=$eng_seam)"; return 1; }
+            local aenv
+            aenv=$(grep -a '^ARM_ENV_ECHO ' "$raw" 2>/dev/null | head -1 | tr -d '\r')
+            if [ -n "$aenv" ]; then
+                case "$aenv" in
+                    *"q8_kxn_vars=0 batch=1 timing=1 trace=1"*) ;;
+                    *) echo "ARM_ENV_ECHO mismatch: $aenv"; return 1 ;;
+                esac
+            fi ;;
         ops_*|ops_trace_*)
             local passed total
             passed=$(grep -aoE '[0-9]+/[0-9]+ tests passed' "$raw" 2>/dev/null | tail -1 | cut -d' ' -f1 | cut -d/ -f1)
@@ -812,6 +833,21 @@ run_cell() { # <stage>
     rlog="${st}.${rev}.log"
     dst="$OUT/${st}.${rev}.log"
     launchf="$OUT/${st}.run_device.log"
+    # Resume: skip an arm whose existing record re-gates clean against the
+    # current gate code (a recorded PASS from a prior run is re-proven here).
+    if [ -f "$OUT/record_${st}.txt" ] && [ -s "$dst" ]; then
+        local _prc _pr0 _pr1 _pwhy
+        _prc=$(sed -n 's/^rc=//p' "$OUT/record_${st}.txt" | head -1 | tr -d '\r')
+        _pr0=$(sed -n 's/^resets_before=//p' "$OUT/record_${st}.txt" | head -1 | tr -d '\r')
+        _pr1=$(sed -n 's/^resets_after=//p' "$OUT/record_${st}.txt" | head -1 | tr -d '\r')
+        if [ "$_prc" = 0 ] && [ -n "$_pr0" ] && [ "$_pr0" = "$_pr1" ]; then
+            if _pwhy=$(arm_gate "$st" "$dst" "$launchf"); then
+                say "SKIP $st side=$side (existing PASS record re-gated clean; raw=$dst resets=$_pr0)"
+                return 0
+            fi
+            say "RERUN $st (existing record did not re-gate: $_pwhy)"
+        fi
+    fi
     ensure_slot_side "$side" || { say "STOP: slot sync/preflight failed for $st side=$side"; return 1; }
     drop_page_cache
     r0=$(reset_count)

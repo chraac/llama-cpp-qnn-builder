@@ -216,10 +216,21 @@ if [ "$KIND" = ppl512 ] || [ "$KIND" = ppl192 ]; then
     ANSI_RE='s/\x1b\[[0-9;]*m//g'
     kn_line=$(awk '!f && /\[gaudi-knobs\]/ { f=1; print; next } f { if ($0 ~ /^[ ]*(GGML_GAUDI_|GAUDI_)[A-Za-z0-9_]+=/) { print; next } exit }' "$TMP" 2>/dev/null | sed -E "$ANSI_RE" | tr -d '\r' | tr '\n' ' ' | sed 's/ *$//')
     [ -n "$kn_line" ] && kn_present=yes || kn_present=no
-    kn_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)
-    kn_batch_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)
-    kn_timing_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
-    kn_trace_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
+    # Proof 1: whole-log token search (the [gaudi-knobs] print can be torn by
+    # concurrent logger output; the tokens themselves survive on either piece).
+    kn_tok=$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_tok" ] || kn_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)
+    kn_batch_tok=$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_batch_tok" ] || kn_batch_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)
+    kn_timing_tok=$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_timing_tok" ] || kn_timing_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
+    kn_trace_tok=$(grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_trace_tok" ] || kn_trace_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
+    # Proof 2: the arm's own environment echo.
+    env_echo_q8=$(env | grep -c '^GGML_GAUDI_Q8_KXN=' || true)
+    env_echo_batch=$(env | grep -c '^GGML_GAUDI_BATCH=1$' || true)
+    env_echo_timing=$(env | grep -c '^GGML_GAUDI_LAUNCH_TIMING=1$' || true)
+    env_echo_trace=$(env | grep -c '^GGML_GAUDI_CLAIM_TRACE=1$' || true)
     eng=$(grep -ac 'mme-mulmat seam: Q8 strip ENGAGED' "$TMP" 2>/dev/null || true); eng=${eng:-0}
     chunk_raw_lines=$(grep -aE '\[[0-9]+\][0-9]+\.[0-9]+,' "$TMP" 2>/dev/null | sed -E "$ANSI_RE" | tr -d '\r')
     chunk_line=""
@@ -248,11 +259,14 @@ if [ "$KIND" = ppl512 ] || [ "$KIND" = ppl192 ]; then
     gate_fail=""
     [ "$rc" = 0 ] || gate_fail="$gate_fail rc=$rc"
     [ "$kn_present" = yes ] || gate_fail="$gate_fail knobs_line_missing"
-    if [ "$kn_present" = yes ]; then
-        [ "$kn_tok" = "GGML_GAUDI_Q8_KXN=(unset)" ] || gate_fail="$gate_fail knob_token=${kn_tok:-missing}"
-        [ "$kn_batch_tok" = "GGML_GAUDI_BATCH=1" ] || gate_fail="$gate_fail batch_token=${kn_batch_tok:-missing}"
-        [ "$kn_timing_tok" = "GGML_GAUDI_LAUNCH_TIMING=1" ] || gate_fail="$gate_fail timing_token=${kn_timing_tok:-missing}"
-        [ "$kn_trace_tok" = "GGML_GAUDI_CLAIM_TRACE=1" ] || gate_fail="$gate_fail trace_token=${kn_trace_tok:-missing}"
+    [ "$kn_tok" = "GGML_GAUDI_Q8_KXN=(unset)" ] || gate_fail="$gate_fail knob_token=${kn_tok:-missing}"
+    [ "$kn_batch_tok" = "GGML_GAUDI_BATCH=1" ] || gate_fail="$gate_fail batch_token=${kn_batch_tok:-missing}"
+    [ "$kn_timing_tok" = "GGML_GAUDI_LAUNCH_TIMING=1" ] || gate_fail="$gate_fail timing_token=${kn_timing_tok:-missing}"
+    [ "$kn_trace_tok" = "GGML_GAUDI_CLAIM_TRACE=1" ] || gate_fail="$gate_fail trace_token=${kn_trace_tok:-missing}"
+    if [ "$env_echo_q8" = 0 ] && [ "$env_echo_batch" = 1 ] && [ "$env_echo_timing" = 1 ] && [ "$env_echo_trace" = 1 ]; then
+        :
+    else
+        gate_fail="$gate_fail env_echo_mismatch(q8=$env_echo_q8,batch=$env_echo_batch,timing=$env_echo_timing,trace=$env_echo_trace)"
     fi
     [ "$eng" -gt 0 ] || gate_fail="$gate_fail strip_not_engaged(engaged=$eng)"
     [ "$final_ok" = yes ] || gate_fail="$gate_fail final_ppl_missing"
@@ -263,6 +277,11 @@ if [ "$KIND" = ppl512 ] || [ "$KIND" = ppl192 ]; then
     echo "SUMMARY arm=$STAGE ctx=$CTX rc=$rc"
     echo "GATE_FAIL:${gate_fail:- none}"
     echo "KNOBS_LINE=$kn_line"
+    echo "KNOB_TOKEN=$kn_tok"
+    echo "KNOB_BATCH_TOKEN=$kn_batch_tok"
+    echo "KNOB_TIMING_TOKEN=$kn_timing_tok"
+    echo "KNOB_TRACE_TOKEN=$kn_trace_tok"
+    echo "ARM_ENV_ECHO q8_kxn_vars=$env_echo_q8 batch=$env_echo_batch timing=$env_echo_timing trace=$env_echo_trace"
     echo "Q8_STRIP_ENGAGED=$eng"
     echo "PPL_CHUNKS=$chunk_count"
     echo "PPL_CHUNKS_SEQ_OK=$chunk_seq_ok"
