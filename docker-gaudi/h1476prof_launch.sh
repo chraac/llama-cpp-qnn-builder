@@ -252,6 +252,14 @@ raw_luts_md5() {
     grep -a '^luts_md5:' "$1" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -2 \
         | tr '\n' ' ' | sed 's/ *$//'
 }
+# The probe appends a summary table and gate lines after "--- SUMMARY <arm> ---";
+# every rung output line (and the per-arm counts) is read from the section before it.
+prof_grep() { # <raw> <egrep-pattern>
+    awk '/^--- SUMMARY /{exit} {print}' "$1" 2>/dev/null | grep -aE "$2" 2>/dev/null || true
+}
+prof_count() { # <raw> <literal-prefix>
+    awk -v pat="$2" '/^--- SUMMARY /{exit} substr($0,1,length(pat))==pat {n++} END{print n+0}' "$1" 2>/dev/null
+}
 ensure_remote_tree_matches() {
     local lm rm
     lm="$(local_md5_list)"
@@ -312,12 +320,12 @@ arm_gate() { # <arm> <raw> <clog>; prints reason on fail; 0 pass / 1 fail
     rl="$(raw_luts_md5 "$raw")"
     [ -n "$ll" ] && [ "$ll" = "$rl" ] || { echo "luts md5 mismatch (local '$ll' remote '$rl')"; return 1; }
     local ntime nsum nref nsw nverpass nverfail
-    ntime=$(grep -ac '^\[PROF TIME\]' "$raw" 2>/dev/null || true); ntime=${ntime:-0}
-    nsum=$(grep -ac '^\[PROF SUM\]' "$raw" 2>/dev/null || true); nsum=${nsum:-0}
-    nref=$(grep -ac '^\[PROF REFUSE\]' "$raw" 2>/dev/null || true); nref=${nref:-0}
-    nsw=$(grep -ac '^\[PROF SWEEP\]' "$raw" 2>/dev/null || true); nsw=${nsw:-0}
-    nverpass=$(grep -ac '^\[PROF VERIFY\].*result=PASS' "$raw" 2>/dev/null || true); nverpass=${nverpass:-0}
-    nverfail=$(grep -ac '^\[PROF VERIFY\].*result=FAIL' "$raw" 2>/dev/null || true); nverfail=${nverfail:-0}
+    ntime=$(prof_count "$raw" '[PROF TIME]')
+    nsum=$(prof_count "$raw" '[PROF SUM]')
+    nref=$(prof_count "$raw" '[PROF REFUSE]')
+    nsw=$(prof_count "$raw" '[PROF SWEEP]')
+    nverpass=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=PASS' | wc -l | tr -d ' ')
+    nverfail=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=FAIL' | wc -l | tr -d ' ')
     if [ "$kind" = grid ]; then
         [ "$ntime" -gt 0 ] || { echo "empty result: no [PROF TIME] lines"; return 1; }
         [ "$nsum" -gt 0 ] || { echo "empty result: no [PROF SUM] lines"; return 1; }
@@ -341,15 +349,15 @@ write_record() { # <arm> <rc> <r0> <r1> <elapsed> <raw> <clog> <gate_rc>
     local rec="$OUT/record_${arm}.txt"
     local kind shape ntime nsum nref nsw nverpass nverfail lm rm kn="" fl=0 fs=""
     kind=$(arm_kind "$arm"); shape=$(arm_shape "$arm")
-    ntime=$(grep -ac '^\[PROF TIME\]' "$raw" 2>/dev/null || true); ntime=${ntime:-0}
-    nsum=$(grep -ac '^\[PROF SUM\]' "$raw" 2>/dev/null || true); nsum=${nsum:-0}
-    nref=$(grep -ac '^\[PROF REFUSE\]' "$raw" 2>/dev/null || true); nref=${nref:-0}
-    nsw=$(grep -ac '^\[PROF SWEEP\]' "$raw" 2>/dev/null || true); nsw=${nsw:-0}
-    nverpass=$(grep -ac '^\[PROF VERIFY\].*result=PASS' "$raw" 2>/dev/null || true); nverpass=${nverpass:-0}
-    nverfail=$(grep -ac '^\[PROF VERIFY\].*result=FAIL' "$raw" 2>/dev/null || true); nverfail=${nverfail:-0}
+    ntime=$(prof_count "$raw" '[PROF TIME]')
+    nsum=$(prof_count "$raw" '[PROF SUM]')
+    nref=$(prof_count "$raw" '[PROF REFUSE]')
+    nsw=$(prof_count "$raw" '[PROF SWEEP]')
+    nverpass=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=PASS' | wc -l | tr -d ' ')
+    nverfail=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=FAIL' | wc -l | tr -d ' ')
     lm="$(local_md5_list)"
     rm="$(raw_md5_list "$raw")"
-    kn=$(grep -am1 '^\[PROF REGIME\]' "$raw" 2>/dev/null | tr -d '\r')
+    kn=$(prof_grep "$raw" '^\[PROF REGIME\]' | head -1 | tr -d '\r')
     if [ -f "$raw" ]; then
         fl=$(grep -acE "$FAULT_RE" "$raw" 2>/dev/null || true); fl=${fl:-0}
         fs=$(grep -aE "$FAULT_RE" "$raw" 2>/dev/null | head -2 | cut -c1-240 | tr '\n' '|')
@@ -465,7 +473,7 @@ summarize() {
     for a in "${ALL_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
         if [ -s "$raw" ]; then
-            emit_s "  $a: $(grep -am1 '^\[PROF REGIME\]' "$raw" | tr -d '\r')"
+            emit_s "  $a: $(prof_grep "$raw" '^\[PROF REGIME\]' | head -1 | tr -d '\r')"
         else
             emit_s "  $a: NOT RUN (no raw log $raw)"
         fi
@@ -475,11 +483,11 @@ summarize() {
     emit_s "Correctness verify lines (grid_5120x1024 n_tok=2 and 128):"
     raw="$OUT/grid_5120x1024.${REV}.log"
     if [ -s "$raw" ]; then
-        grep -a '^\[PROF VERIFY\]' "$raw" | tr -d '\r' | sed 's/^/  /' >> "$sfile"
-        grep -a '^\[PROF VERIFY\]' "$raw" | tr -d '\r' | sed 's/^/  /'
+        prof_grep "$raw" '^\[PROF VERIFY\]' | tr -d '\r' | sed 's/^/  /' >> "$sfile"
+        prof_grep "$raw" '^\[PROF VERIFY\]' | tr -d '\r' | sed 's/^/  /'
         local vf vp
-        vf=$(grep -ac '^\[PROF VERIFY\].*result=FAIL' "$raw" 2>/dev/null || true); vf=${vf:-0}
-        vp=$(grep -ac '^\[PROF VERIFY\].*result=PASS' "$raw" 2>/dev/null || true); vp=${vp:-0}
+        vf=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=FAIL' | wc -l | tr -d ' ')
+        vp=$(prof_grep "$raw" '^\[PROF VERIFY\].*result=PASS' | wc -l | tr -d ' ')
         emit_s "  VERIFY_SUMMARY pass=$vp fail=$vf"
     else
         emit_s "  NOT RUN (missing $raw)"
@@ -490,7 +498,9 @@ summarize() {
     local guard_lines=""
     for a in "${GRID_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
-        [ -s "$raw" ] && guard_lines="$guard_lines$(grep -a '^\[PROF GUARD\]' "$raw" | tr -d '\r'; echo)"
+        if [ -s "$raw" ]; then
+            guard_lines="$guard_lines$(prof_grep "$raw" '^\[PROF GUARD\]' | tr -d '\r')"$'\n'
+        fi
     done
     printf '%s\n' "$guard_lines" | grep -v '^$' | sed 's/^/  /' >> "$sfile"
     printf '%s\n' "$guard_lines" | grep -v '^$' | sed 's/^/  /'
@@ -501,7 +511,7 @@ summarize() {
     for a in "${GRID_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
         if [ -s "$raw" ]; then
-            grid_sum_lines="$grid_sum_lines$(grep -a '^\[PROF SUM\]' "$raw" | tr -d '\r')\n"
+            grid_sum_lines="$grid_sum_lines$(prof_grep "$raw" '^\[PROF SUM\]' | tr -d '\r')\n"
         else
             grid_sum_lines="$grid_sum_lines[PROF MISSING] $a (no raw log)\n"
         fi
@@ -535,9 +545,9 @@ summarize() {
     local have_ref=0
     for a in "${GRID_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
-        if [ -s "$raw" ] && grep -aq '^\[PROF REFUSE\]' "$raw"; then
-            grep -a '^\[PROF REFUSE\]' "$raw" | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
-            grep -a '^\[PROF REFUSE\]' "$raw" | tr -d '\r' | sed 's/^/  /'
+        if [ -s "$raw" ] && prof_grep "$raw" '^\[PROF REFUSE\]' | grep -aq .; then
+            prof_grep "$raw" '^\[PROF REFUSE\]' | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
+            prof_grep "$raw" '^\[PROF REFUSE\]' | tr -d '\r' | sed 's/^/  /'
             have_ref=1
         fi
     done
@@ -548,8 +558,8 @@ summarize() {
     for a in "${GRID_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
         if [ -s "$raw" ]; then
-            grep -a '^\[PROF FIT\] shape=' "$raw" | tr -d '\r' | sed 's/^/  /' >> "$sfile"
-            grep -a '^\[PROF FIT\] shape=' "$raw" | tr -d '\r' | sed 's/^/  /'
+            prof_grep "$raw" '^\[PROF FIT\] shape=' | tr -d '\r' | sed 's/^/  /' >> "$sfile"
+            prof_grep "$raw" '^\[PROF FIT\] shape=' | tr -d '\r' | sed 's/^/  /'
         fi
     done
     emit_s ""
@@ -557,8 +567,8 @@ summarize() {
     for a in "${GRID_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
         if [ -s "$raw" ]; then
-            grep -a '^\[PROF MME\]' "$raw" | tr -d '\r' | sed 's/^/  /' >> "$sfile"
-            grep -a '^\[PROF MME\]' "$raw" | tr -d '\r' | sed 's/^/  /'
+            prof_grep "$raw" '^\[PROF MME\]' | tr -d '\r' | sed 's/^/  /' >> "$sfile"
+            prof_grep "$raw" '^\[PROF MME\]' | tr -d '\r' | sed 's/^/  /'
         fi
     done
 
@@ -568,6 +578,7 @@ summarize() {
     if [ -s "$raw" ]; then
         emit_s "sweep | N | K | n_tok | median_us | min_us | max_us | bytes | flops | GB/s | TFLOPS"
         awk '
+            /^--- SUMMARY /{exit}
             /^\[PROF SWEEP\]/ {
                 delete v
                 for (i = 1; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
@@ -575,6 +586,7 @@ summarize() {
                     v["sweep"], v["N"], v["K"], v["n_tok"], v["median"], v["min"], v["max"], v["bytes"], v["flops"], v["gbs"], v["tflops"]
             }' "$raw" | tee -a "$sfile" >/dev/null
         awk '
+            /^--- SUMMARY /{exit}
             /^\[PROF SWEEP\]/ {
                 delete v
                 for (i = 1; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
@@ -582,14 +594,14 @@ summarize() {
                     v["sweep"], v["N"], v["K"], v["n_tok"], v["median"], v["min"], v["max"], v["bytes"], v["flops"], v["gbs"], v["tflops"]
             }' "$raw"
         emit_s "Sweep fits:"
-        grep -a '^\[PROF FIT\] sweep=' "$raw" | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
-        grep -a '^\[PROF FIT\] sweep=' "$raw" | tr -d '\r' | sed 's/^/  /'
+        prof_grep "$raw" '^\[PROF FIT\] sweep=' | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
+        prof_grep "$raw" '^\[PROF FIT\] sweep=' | tr -d '\r' | sed 's/^/  /'
         emit_s "Dominant terms at 17408x5120:"
-        grep -a '^\[PROF DOMINANT\]' "$raw" | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
-        grep -a '^\[PROF DOMINANT\]' "$raw" | tr -d '\r' | sed 's/^/  /'
+        prof_grep "$raw" '^\[PROF DOMINANT\]' | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
+        prof_grep "$raw" '^\[PROF DOMINANT\]' | tr -d '\r' | sed 's/^/  /'
         emit_s "Sweep refusals:"
-        grep -a '^\[PROF REFUSE\]' "$raw" | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
-        grep -a '^\[PROF REFUSE\]' "$raw" | tr -d '\r' | sed 's/^/  /' || true
+        prof_grep "$raw" '^\[PROF REFUSE\]' | tr -d '\r' | sed 's/^/  /' | tee -a "$sfile" >/dev/null
+        prof_grep "$raw" '^\[PROF REFUSE\]' | tr -d '\r' | sed 's/^/  /' || true
     else
         emit_s "  NOT RUN (missing $raw)"
     fi
@@ -599,8 +611,8 @@ summarize() {
     for a in "${ALL_ARMS[@]}"; do
         raw="$OUT/${a}.${REV}.log"
         if [ -s "$raw" ]; then
-            grep -a '^\[PROF DESC\]' "$raw" | tr -d '\r' | sed 's/^/  /' >> "$sfile"
-            grep -a '^\[PROF DESC\]' "$raw" | tr -d '\r' | sed 's/^/  /'
+            prof_grep "$raw" '^\[PROF DESC\]' | tr -d '\r' | sed 's/^/  /' >> "$sfile"
+            prof_grep "$raw" '^\[PROF DESC\]' | tr -d '\r' | sed 's/^/  /'
         fi
     done
 

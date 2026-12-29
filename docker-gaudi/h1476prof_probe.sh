@@ -211,7 +211,6 @@ trap 'rm -f "$TMP"' EXIT
             }' "$LOG"
         echo "points_sweep=$nsw points_refused=$nref"
     fi
-    grep -aE '^\[PROF (REGIME|VERIFY|GUARD|REFUSE|DESC|FIT|DOMINANT|SWEEP)\]' "$LOG" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
     if [ "$fault" = 1 ]; then echo "  !! DEVICE FAULT -- stop"; else echo "  faults: none in log"; fi
     [ "$mock" = 1 ] && echo "  !! MOCK launcher -- nothing ran on the card"
     [ "$fail" = 1 ] && echo "  !! [PROF FAIL] lines present"
@@ -222,4 +221,8 @@ trap 'rm -f "$TMP"' EXIT
 } >"$TMP"
 cat "$TMP" >>"$LOG"
 cat "$TMP"
+# The rung output (verbatim) is already in the log before the summary block;
+# echo the key non-timing lines to stdout for the console copy only.
+awk '/^--- SUMMARY /{exit} {print}' "$LOG" 2>/dev/null | \
+    grep -aE '^\[PROF (REGIME|VERIFY|GUARD|REFUSE|DESC|FIT|DOMINANT|SWEEP|MME)\]' 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' || true
 [ "$pass" = 1 ] || exit 1
