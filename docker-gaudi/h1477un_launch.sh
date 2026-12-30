@@ -127,8 +127,9 @@ build_plan() {
             PLAN+=("check_${b}_${n}x${K}:${b}:${n}:${K}:check:0")
         done
     done
-    for rep in 1 2; do
-        for n in "${TIMED_NS[@]}"; do
+    # shape-major interleaved pairs: 4096, 17408, 2048; two passes per shape
+    for n in 4096 17408 2048; do
+        for rep in 1 2; do
             for b in "${BODIES[@]}"; do
                 PLAN+=("timed_${b}_${n}x${K}_p${rep}:${b}:${n}:${K}:timed:${rep}")
             done
@@ -844,12 +845,25 @@ fi
 say "START plan=$STAGE tree=$TREE rev=$REV remote_dir=$_remote_dir arms=$([ "$STAGE" = one ] && echo 1 || echo "${#PLAN[@]}") resets_before=$(reset_count)"
 say "PLAN ${PLAN[*]}"
 
+HARD_END_EPOCH=""
+if [ -n "${H1477UN_HARD_END:-}" ]; then
+    HARD_END_EPOCH=$(date -u -d "$(date -u +%Y-%m-%d) ${H1477UN_HARD_END}:00" +%s 2>/dev/null) || HARD_END_EPOCH=""
+fi
+ARM_EST_S="${H1477UN_ARM_EST_S:-120}"
 FAIL_CODE=0
 if [ "$STAGE" = one ]; then
     run_one "$ONE_ARM" || FAIL_CODE=$?
 else
-    for pe in "${PLAN[@]}"; do
+    for ((_idx = 0; _idx < ${#PLAN[@]}; _idx++)); do
+        pe="${PLAN[$_idx]}"
         IFS=':' read -r a b n k m rep <<<"$pe"
+        if [ -n "$HARD_END_EPOCH" ] && [ $((_idx % 3)) -eq 0 ]; then
+            _now=$(date -u +%s)
+            if [ $((_now + 3 * ARM_EST_S)) -gt "$HARD_END_EPOCH" ]; then
+                say "DEADLINE_SKIP: not starting group at $a (now=$(date -u +%FT%TZ) est=$((3 * ARM_EST_S))s hard_end=${H1477UN_HARD_END}Z); remaining: ${PLAN[*]:$_idx}"
+                break
+            fi
+        fi
         run_one "$a" || { FAIL_CODE=$?; break; }
     done
 fi
