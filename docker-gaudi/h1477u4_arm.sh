@@ -61,13 +61,13 @@ cd "$TREE" || exit 1
 if [ "$SIDE" = old ]; then
     SRC_TREE="${H1477U4_SRC_TREE:-build_gaudi_u2ctrl}"
     DEF_REV="$(head -n 1 h1477u4_rev.txt 2>/dev/null | tr -d '\r\n')"
-    EXP_OBJ="@@OLD_OBJ@@"
-    EXP_LIB="@@OLD_LIB@@"
+    EXP_OBJ="095440575458ea232ac6e99d281cc49c"
+    EXP_LIB="3375f1c44a274cd346a64a438c04b6f3"
 else
     SRC_TREE="${H1477U4_SRC_TREE:-build_gaudi_h1477u4prod}"
     DEF_REV="$(head -n 1 h1477u4_rev.txt 2>/dev/null | tr -d '\r\n')"
-    EXP_OBJ="@@NEW_OBJ@@"
-    EXP_LIB="@@NEW_LIB@@"
+    EXP_OBJ="1979e0662e4d86fdc3762a563d2028b6"
+    EXP_LIB="3375f1c44a274cd346a64a438c04b6f3"
 fi
 REV="${H1477U4_SRC_REV:-$DEF_REV}"
 REV="$(printf '%s' "$REV" | sed 's/[^A-Za-z0-9._-]/_/g')"
