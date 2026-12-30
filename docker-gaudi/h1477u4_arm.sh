@@ -206,14 +206,14 @@ if [ "$KIND" = trace ]; then
     ANSI_RE='s/\x1b\[[0-9;]*m//g'
     kn_line=$(awk '!f && /\[gaudi-knobs\]/ { f=1; print; next } f { if ($0 ~ /^[ ]*(GGML_GAUDI_|GAUDI_)[A-Za-z0-9_]+=/) { print; next } exit }' "$TMP" 2>/dev/null | sed -E "$ANSI_RE" | tr -d '\r' | tr '\n' ' ' | sed 's/ *$//')
     [ -n "$kn_line" ] && kn_present=yes || kn_present=no
-    kn_tok=$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$TMP" 2>/dev/null | head -1)
-    [ -n "$kn_tok" ] || kn_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)
-    kn_batch_tok=$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$TMP" 2>/dev/null | head -1)
-    [ -n "$kn_batch_tok" ] || kn_batch_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)
-    kn_timing_tok=$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$TMP" 2>/dev/null | head -1)
-    [ -n "$kn_timing_tok" ] || kn_timing_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
-    kn_trace_tok=$(grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' "$TMP" 2>/dev/null | head -1)
-    [ -n "$kn_trace_tok" ] || kn_trace_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
+    kn_tok=$(grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_tok" ] || kn_tok=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' | head -1)
+    kn_batch_tok=$(grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_batch_tok" ] || kn_batch_tok=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
+    kn_timing_tok=$(grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_timing_tok" ] || kn_timing_tok=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
+    kn_trace_tok=$(grep -aoE 'GGML_GAUDI_CLAIM_TRACE=([0-9]+|[A-Za-z_]+|\(unset\))' "$TMP" 2>/dev/null | head -1)
+    [ -n "$kn_trace_tok" ] || kn_trace_tok=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_CLAIM_TRACE=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
     env_echo_q8=0
     env_echo_batch=0
     env_echo_timing=0

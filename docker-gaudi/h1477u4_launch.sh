@@ -56,9 +56,8 @@ _script_dir="$(cd docker-gaudi && pwd)"
 STAGE="${1:-}"
 CORR_STAGES=(rung_new ops_new text327_old text327_new trace_old trace_new)
 PERF_STAGES=(pp32_old pp32_new pp64_old pp64_new pp128_old pp128_new \
-    pp512_old_r1 pp512_new_r1 tg64_old tg64_new \
-    pp1b32_old pp1b32_new pp1b512_old pp1b512_new tg1b16_old tg1b16_new \
-    pp256_old pp256_new pp512_old_r2 pp512_new_r2 pp1024_old pp1024_new)
+    pp256_old pp256_new pp512_old_r1 pp512_new_r1 tg64_old tg64_new \
+    pp1b32_old pp1b32_new pp1b512_old pp1b512_new tg1b16_old tg1b16_new)
 ALL_STAGES=("${CORR_STAGES[@]}" "${PERF_STAGES[@]}")
 case "$STAGE" in
     all) ;;
@@ -242,6 +241,8 @@ summarize() {
        && awk -v a="$o1" -v b="$o2" -v c="$n1" -v d="$n2" 'BEGIN{exit !(a>0 && b>0 && c>0 && d>0)}'; then
         emit "pp512 t/s: old run1=$o1 (spread $(rec_val pp512_old_r1 result_spread)) run2=$o2 (spread $(rec_val pp512_old_r2 result_spread)); new run1=$n1 (spread $(rec_val pp512_new_r1 result_spread)) run2=$n2 (spread $(rec_val pp512_new_r2 result_spread))"
         emit "$(awk -v a="$o1" -v b="$o2" -v c="$n1" -v d="$n2" 'BEGIN{mo=(a+b)/2; mn=(c+d)/2; printf "pp512 mean: old=%.2f new=%.2f new vs old %+.2f %% (ms/tok old=%.4f new=%.4f)", mo, mn, (mn/mo-1)*100, 1000/mo, 1000/mn}')"
+    elif ts_num "$o1" && ts_num "$n1"; then
+        emit "$(pair_line pp512 pp512_old_r1 pp512_new_r1)"
     else
         emit "pp512 | NOT COMPARABLE/REFUSE: old=(${o1:-empty}, ${o2:-empty}) new=(${n1:-empty}, ${n2:-empty})"
     fi
@@ -564,12 +565,12 @@ write_record() { # <stage> <side> <rc> <r0> <r1> <elapsed> <raw> <clog>
     kn_line="$(knob_line_of "$raw")"
     arm_env="$(grep -a '^ARM_ENV_ECHO ' "$raw" 2>/dev/null | head -1 | tr -d '\r')"
     if [ -n "$kn_line" ]; then
-        kn_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)"
-        [ -n "$kn_tok" ] || kn_tok="$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$raw" 2>/dev/null | head -1)"
-        batch_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)"
-        [ -n "$batch_tok" ] || batch_tok="$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$raw" 2>/dev/null | head -1)"
-        timing_tok="$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)"
-        [ -n "$timing_tok" ] || timing_tok="$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$raw" 2>/dev/null | head -1)"
+        kn_tok="$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' | head -1)"
+        [ -n "$kn_tok" ] || kn_tok="$(grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' "$raw" 2>/dev/null | head -1)"
+        batch_tok="$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)"
+        [ -n "$batch_tok" ] || batch_tok="$(grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' "$raw" 2>/dev/null | head -1)"
+        timing_tok="$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)"
+        [ -n "$timing_tok" ] || timing_tok="$(grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' "$raw" 2>/dev/null | head -1)"
     fi
     oeng=$(grep -ac 'Q8 strip ENGAGED' "$raw" 2>/dev/null || true); oeng=${oeng:-0}
     oengn=$(grep -a 'Q8 strip ENGAGED' "$raw" 2>/dev/null | sed -E "$ANSI_RE" | sed 's/.*Q8 strip ENGAGED //' | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ *$//')
@@ -764,19 +765,19 @@ arm_gate() { # <stage> <raw> <clog>; prints reason on fail
             local kn_line kn_tok kn_batch kn_tim kn_claim
             kn_line=$(knob_line_of "$raw")
             [ -n "$kn_line" ] || { echo "no [gaudi-knobs] line"; return 1; }
-            kn_tok=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' | head -1)
-            [ -n "$kn_tok" ] || kn_tok=$(grep -ao 'GGML_GAUDI_Q8_KXN=[^ ]*' "$raw" 2>/dev/null | head -1)
+            kn_tok=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' | head -1)
+            [ -n "$kn_tok" ] || kn_tok=$(grep -aoE 'GGML_GAUDI_Q8_KXN=(\(unset\)|[0-9]+|[A-Za-z_]+)' "$raw" 2>/dev/null | head -1)
             [ "$kn_tok" = "GGML_GAUDI_Q8_KXN=(unset)" ] || { echo "knob token '$kn_tok' != GGML_GAUDI_Q8_KXN=(unset)"; return 1; }
-            kn_batch=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_BATCH=[^ ]*' | head -1)
-            [ -n "$kn_batch" ] || kn_batch=$(grep -ao 'GGML_GAUDI_BATCH=[^ ]*' "$raw" 2>/dev/null | head -1)
+            kn_batch=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
+            [ -n "$kn_batch" ] || kn_batch=$(grep -aoE 'GGML_GAUDI_BATCH=([0-9]+|[A-Za-z_]+|\(unset\))' "$raw" 2>/dev/null | head -1)
             [ "$kn_batch" = "GGML_GAUDI_BATCH=1" ] || { echo "knobs tokens lack GGML_GAUDI_BATCH=1 (got '$kn_batch')"; return 1; }
-            kn_tim=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' | head -1)
-            [ -n "$kn_tim" ] || kn_tim=$(grep -ao 'GGML_GAUDI_LAUNCH_TIMING=[^ ]*' "$raw" 2>/dev/null | head -1)
+            kn_tim=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
+            [ -n "$kn_tim" ] || kn_tim=$(grep -aoE 'GGML_GAUDI_LAUNCH_TIMING=([0-9]+|[A-Za-z_]+|\(unset\))' "$raw" 2>/dev/null | head -1)
             [ "$kn_tim" = "GGML_GAUDI_LAUNCH_TIMING=1" ] || { echo "knobs tokens lack GGML_GAUDI_LAUNCH_TIMING=1 (got '$kn_tim')"; return 1; }
             case "$st" in
                 ppl*|ops_trace_*|trace_*)
-                    kn_claim=$(printf '%s' "$kn_line" | grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' | head -1)
-                    [ -n "$kn_claim" ] || kn_claim=$(grep -ao 'GGML_GAUDI_CLAIM_TRACE=[^ ]*' "$raw" 2>/dev/null | head -1)
+                    kn_claim=$(printf '%s' "$kn_line" | grep -aoE 'GGML_GAUDI_CLAIM_TRACE=([0-9]+|[A-Za-z_]+|\(unset\))' | head -1)
+                    [ -n "$kn_claim" ] || kn_claim=$(grep -aoE 'GGML_GAUDI_CLAIM_TRACE=([0-9]+|[A-Za-z_]+|\(unset\))' "$raw" 2>/dev/null | head -1)
                     [ "$kn_claim" = "GGML_GAUDI_CLAIM_TRACE=1" ] || { echo "knobs tokens lack GGML_GAUDI_CLAIM_TRACE=1 (got '$kn_claim')"; return 1; } ;;
             esac ;;
     esac

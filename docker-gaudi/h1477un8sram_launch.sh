@@ -38,12 +38,14 @@
 #
 # Lock: /tmp/gaudi_card.lock on the card host (the shared lock), taken with
 # mkdir before the first run and released with rmdir in a trap on every exit
-# path; never removes a lock it did not create. Polls every 60 s up to 7200 s
-# (2 h); the card must be idle (no containers, no peer model/test processes)
-# before the lock is taken and right after it is acquired. All ssh calls
-# inside loops use ssh -n. The reset count is measured fresh under the lock
-# (baseline currently 1) and every arm fails-stop on any change vs baseline or
-# within the arm.
+# path; never removes a lock it did not create. Polls every 30 s up to 3600 s
+# (60 min); the lock must be absent AND the card idle (no containers, no peer
+# model/test processes) for 10 consecutive seconds before mkdir, and the card
+# is re-checked right after it is acquired (if busy, we rmdir OUR lock and
+# resume waiting). Nothing is synced or uploaded before the lock is ours. All
+# ssh calls inside loops use ssh -n. The reset count is measured fresh under
+# the lock (baseline currently 1) and every arm fails-stop on any change vs
+# baseline or within the arm.
 #
 # Remote dir: ~/gaudi-device-un8sram (isolated; never ~/gaudi-device).
 # Compose project: gaudi-un8sram, passed to run_device.sh as
@@ -68,7 +70,7 @@
 # (build_gaudi_h1477_un8sram), H1477UN8SRAM_OUT
 # (run_logs/gaudi/device/h1477un8sram), H1477UN8SRAM_REMOTE_DIR
 # (~/gaudi-device-un8sram), H1477UN8SRAM_COMPOSE_PROJECT (gaudi-un8sram),
-# H1477UN8SRAM_LOCK_WAIT_S (7200), H1477UN8SRAM_LOCK_POLL_S (60),
+# H1477UN8SRAM_LOCK_WAIT_S (3600), H1477UN8SRAM_LOCK_POLL_S (30),
 # H1477UN8SRAM_TIMEOUT_S (1800), H1477UN8SRAM_NO_SKIP (0),
 # H1477UN8SRAM_RUNS_N2048 (30), H1477UN8SRAM_RUNS_N4096 (50),
 # H1477UN8SRAM_WARMUP (5).
@@ -84,8 +86,8 @@ REMOTE_DIR="${H1477UN8SRAM_REMOTE_DIR:-~/gaudi-device-un8sram}"
 COMPOSE_PROJECT="${H1477UN8SRAM_COMPOSE_PROJECT:-gaudi-un8sram}"
 LOG="$OUT/launch.log"
 PROBE_LOCAL="docker-gaudi/h1477un8sram_probe.sh"
-LOCK_WAIT_S="${H1477UN8SRAM_LOCK_WAIT_S:-7200}"
-LOCK_POLL_S="${H1477UN8SRAM_LOCK_POLL_S:-60}"
+LOCK_WAIT_S="${H1477UN8SRAM_LOCK_WAIT_S:-3600}"
+LOCK_POLL_S="${H1477UN8SRAM_LOCK_POLL_S:-30}"
 TIMEOUT_S="${H1477UN8SRAM_TIMEOUT_S:-1800}"
 RUNS_N2048="${H1477UN8SRAM_RUNS_N2048:-30}"
 RUNS_N4096="${H1477UN8SRAM_RUNS_N4096:-50}"
@@ -273,15 +275,34 @@ lock_release() {
     fi
 }
 lock_acquire() {
-    local waited=0 ans why
+    # Coordinator rule: only take the card once /tmp/gaudi_card.lock is absent
+    # AND docker ps -q == 0 AND no card processes for 10 consecutive seconds;
+    # poll every 30 s, bounded to LOCK_WAIT_S (default 3600 s). Nothing is
+    # synced or uploaded before the lock is ours.
+    local waited=0 ans why why2
     while :; do
+        if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
+            say "STOP: lock/card not free after ${LOCK_WAIT_S}s; not taking the card"
+            return 1
+        fi
         why=$(card_busy)
         if [ -n "$why" ]; then
-            if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
-                say "STOP: card still busy after ${LOCK_WAIT_S}s ($why); not taking the card"
-                return 1
-            fi
             say "WAIT: card busy before lock ($why); polling (waited ${waited}s, limit ${LOCK_WAIT_S}s, poll ${LOCK_POLL_S}s)"
+            sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S))
+            continue
+        fi
+        ans=$(sshqn "if [ ! -e $LOCK_PATH ]; then echo FREE; else echo HELD; fi" 2>/dev/null | tr -d '\r' | tail -1)
+        if [ "$ans" != FREE ]; then
+            say "WAIT: lock probe says '${ans:-unknown}'; polling (waited ${waited}s, limit ${LOCK_WAIT_S}s, poll ${LOCK_POLL_S}s)"
+            sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S))
+            continue
+        fi
+        say "IDLE: lock absent and card idle; confirming 10 s stability before mkdir (waited ${waited}s)"
+        sleep 10; waited=$((waited + 10))
+        why2=$(card_busy)
+        ans=$(sshqn "if [ ! -e $LOCK_PATH ]; then echo FREE; else echo HELD; fi" 2>/dev/null | tr -d '\r' | tail -1)
+        if [ -n "$why2" ] || [ "$ans" != FREE ]; then
+            say "WAIT: idle check broke after 10 s (busy='${why2:-none}' lock=${ans:-unknown}); re-polling"
             sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S))
             continue
         fi
@@ -291,29 +312,14 @@ lock_acquire() {
                 OUR_LOCK=1
                 why=$(card_busy)
                 if [ -n "$why" ]; then
-                    say "WAIT: card busy right after acquiring lock ($why); releasing and waiting"
+                    say "WAIT: card busy right after acquiring lock ($why); releasing own lock and waiting"
                     lock_release
-                    if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
-                        say "STOP: card still busy after ${LOCK_WAIT_S}s ($why)"
-                        return 1
-                    fi
                     sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S))
                     continue
                 fi
                 return 0 ;;
-            RACE) sleep 2; waited=$((waited + 2)) ;;
-            HELD)
-                if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
-                    say "STOP: $LOCK_PATH held ${LOCK_WAIT_S}s; not stealing the card"
-                    return 1
-                fi
-                say "WAIT: $LOCK_PATH held; polling (waited ${waited}s, limit ${LOCK_WAIT_S}s, poll ${LOCK_POLL_S}s)"
-                sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S)) ;;
-            *)
-                if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
-                    say "STOP: ssh/lock probe failed after ${waited}s"
-                    return 1
-                fi
+            RACE|HELD|*)
+                say "WAIT: lock attempt result '${ans:-unknown}'; polling (waited ${waited}s)"
                 sleep "$LOCK_POLL_S"; waited=$((waited + LOCK_POLL_S)) ;;
         esac
     done
