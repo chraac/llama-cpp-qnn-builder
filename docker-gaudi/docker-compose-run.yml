@@ -260,6 +260,8 @@ services:
       GGML_GAUDI_MOE_SLOT_QUANT: ${GGML_GAUDI_MOE_SLOT_QUANT:-}
       # h1458: device-routed slot kernel for Q8_0 MoE experts (same 256-row item geometry); default ON, exactly "0" off
       GGML_GAUDI_MOE_SLOT_QUANT_Q8: ${GGML_GAUDI_MOE_SLOT_QUANT_Q8:-}
+      # h1479 L1: MoE slot GEMV on the packed activation plane (producer quantize_q8_1_pack_xp + _xp slot ELFs); default OFF, strict opt-in
+      GGML_GAUDI_MOE_SLOT_XP: ${GGML_GAUDI_MOE_SLOT_XP:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -434,6 +436,11 @@ services:
       # shared). Forwarded so --env reaches the container; a runtime-read knob,
       # not in the card-only registry.
       GGML_GAUDI_KERNEL_POOL: ${GGML_GAUDI_KERNEL_POOL:-}
+      # h1479 L2: TPC kernel text in scal's on-chip SRAM code pool (top 2 MiB
+      # below scal's 2 KiB nop slot; same 4 GiB HI window as the nop kernel).
+      # Unset/empty/"0" = OFF (today's hbm_shared/global_hbm placement); any
+      # other non-empty value = ON.
+      GGML_GAUDI_TPC_CODE_SRAM: ${GGML_GAUDI_TPC_CODE_SRAM:-}
       # h1317 item 16: the launch-time tpc_cmd value (0x1F default; exactly
       # 0x0F/0x0f/15 = Synapse's per-launch exec form; any other value refuses
       # the launch by name). Forwarded in both run services; a runtime-read knob.
@@ -1347,6 +1354,8 @@ services:
       GGML_GAUDI_MOE_SLOT_QUANT: ${GGML_GAUDI_MOE_SLOT_QUANT:-}
       # h1458: device-routed slot kernel for Q8_0 MoE experts (same 256-row item geometry); default ON, exactly "0" off
       GGML_GAUDI_MOE_SLOT_QUANT_Q8: ${GGML_GAUDI_MOE_SLOT_QUANT_Q8:-}
+      # h1479 L1: MoE slot GEMV on the packed activation plane (producer quantize_q8_1_pack_xp + _xp slot ELFs); default OFF, strict opt-in
+      GGML_GAUDI_MOE_SLOT_XP: ${GGML_GAUDI_MOE_SLOT_XP:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -1722,6 +1731,11 @@ services:
       # shared). Forwarded so --env reaches the container; a runtime-read knob,
       # not in the card-only registry.
       GGML_GAUDI_KERNEL_POOL: ${GGML_GAUDI_KERNEL_POOL:-}
+      # h1479 L2: TPC kernel text in scal's on-chip SRAM code pool (top 2 MiB
+      # below scal's 2 KiB nop slot; same 4 GiB HI window as the nop kernel).
+      # Unset/empty/"0" = OFF (today's hbm_shared/global_hbm placement); any
+      # other non-empty value = ON.
+      GGML_GAUDI_TPC_CODE_SRAM: ${GGML_GAUDI_TPC_CODE_SRAM:-}
       # h1317 item 16: the launch-time tpc_cmd value (0x1F default; exactly
       # 0x0F/0x0f/15 = Synapse's per-launch exec form; any other value refuses
       # the launch by name). Forwarded in both run services; a runtime-read knob.

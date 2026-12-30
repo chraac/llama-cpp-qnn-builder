@@ -101,6 +101,19 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
                 "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
             BUILD_TARGETS="${BUILD_TARGETS} sim-dequant_q8_0_f16"
         fi
+        # h1479 L1: _xp packed-activation-plane MoE slot GEMVs (tree-gated)
+        for _h1479_k in moe_q4_0_slot_gemv_kc_xp moe_q8_0_slot_gemv_kc_xp; do
+            if grep -qF "\"${_h1479_k}|" \
+                    "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+                BUILD_TARGETS="${BUILD_TARGETS} ${_h1479_k}-elf"
+            fi
+        done
+        # h1479 L3: the decode conv-update body (own ELF + sim twin + host
+        # twin + card cell; tree-gated like h1458/h1477).
+        if grep -qF '"ssm_conv_update_f32|' \
+                "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+            BUILD_TARGETS="${BUILD_TARGETS} ssm_conv_update_f32-elf sim-ssm_conv_update_f32 test-gaudi-ssm-conv-update-twin test-gaudi-conv-update"
+        fi
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
     fi
@@ -584,6 +597,18 @@ fi
 if [ -f ./bin/test-gaudi-moe-q8-slot-card ]; then
     rsync -avc ./bin/test-gaudi-moe-q8-slot-card "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/test-gaudi-moe-q8-slot-card" 2>/dev/null || true
+fi
+# h1479 L1: MoE slot xp model-free card cell. Built only when in --targets;
+# copied only if present.
+if [ -f ./bin/test-gaudi-moe-slot-xp-card ]; then
+    rsync -avc ./bin/test-gaudi-moe-slot-xp-card "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-moe-slot-xp-card" 2>/dev/null || true
+fi
+# h1479 L3: decode conv-update card cell. Built only when the tree-gated
+# h1479 L3 token adds it; copied only if present.
+if [ -f ./bin/test-gaudi-conv-update ]; then
+    rsync -avc ./bin/test-gaudi-conv-update "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-conv-update" 2>/dev/null || true
 fi
 # h1462 Q8_0 xp lane: model-free card cell. Built only when in --targets;
 # copied only if present.

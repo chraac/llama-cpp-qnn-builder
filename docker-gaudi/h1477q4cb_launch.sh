@@ -64,6 +64,10 @@ LOCK_POLL_S="${H1477Q4CB_LOCK_POLL_S:-60}"
 TIMEOUT_S="${H1477Q4CB_TIMEOUT_S:-1800}"
 
 ALL_STAGES=(pp512_off_r1 pp512_off_r2 pp512_on_r1 pp512_on_r2 pp256_off pp256_on pp128_off pp128_on tg256_off tg256_on text327_off text327_on ops_on ops_trace_on)
+# h1477q4cb order-balanced wall recheck: first one discarded pp512_off warm-up arm (cold card after the peer's
+# reset), then off, on, on, off per length (8 runs), same tree/binary/env.
+RECHECK_WARM=(rc_pp512_off_warm)
+RECHECK_STAGES=(rc_pp512_off_a rc_pp512_on_a rc_pp512_on_b rc_pp512_off_b rc_pp256_off_a rc_pp256_on_a rc_pp256_on_b rc_pp256_off_b)
 BIN_FILES="llama-bench llama-cli test-backend-ops gaudi-bringup libggml-gaudi.so libscal.so libhl_logger.so"
 LUT_FILES="kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin"
 MODEL_REL="models/Qwen3.8-27B-q4.gguf"
@@ -76,17 +80,18 @@ ANSI_RE='s/\x1b\[[0-9;]*m//g'
 STAGE="${1:-}"
 FORCE_ONE=0
 case "$STAGE" in
-    all|summary) ;;
+    all|summary|recheck) ;;
     list) ;;
     "")
-        echo "usage: $0 list|all|<stage>|summary" >&2
+        echo "usage: $0 list|all|recheck|<stage>|summary" >&2
         echo "stages: ${ALL_STAGES[*]}" >&2
+        echo "recheck: ${RECHECK_STAGES[*]}" >&2
         exit 2 ;;
     *)
         _ok=0
         for _s in "${ALL_STAGES[@]}"; do [ "$_s" = "$STAGE" ] && _ok=1; done
         if [ "$_ok" != 1 ]; then
-            echo "usage: $0 list|all|<stage>|summary" >&2
+            echo "usage: $0 list|all|recheck|<stage>|summary" >&2
             echo "stages: ${ALL_STAGES[*]}" >&2
             exit 2
         fi
@@ -254,7 +259,7 @@ knob_body_tok() { # <raw> <stage> <name>
     printf '%s' "$v"
 }
 stage_knob() { case "$1" in *_off|*_off_*) echo off ;; *) echo on ;; esac; }
-bench_sel() { case "$1" in pp512_*) echo pp512 ;; pp256_*) echo pp256 ;; pp128_*) echo pp128 ;; tg256_*) echo tg256 ;; *) echo "" ;; esac; }
+bench_sel() { case "$1" in pp512_*|rc_pp512_*) echo pp512 ;; pp256_*|rc_pp256_*) echo pp256 ;; pp128_*) echo pp128 ;; tg256_*) echo tg256 ;; *) echo "" ;; esac; }
 bench_row() { grep -aE "\|[[:space:]]*$2[[:space:]]*\|" "$1" 2>/dev/null | tail -1 | tr -d '\r'; }
 row_field() { printf '%s' "$1" | awk -F'|' '{print $(NF-1)}'; }
 row_ts() { printf '%s' "$(row_field "$1")" | awk '{print $1}'; }
@@ -264,15 +269,24 @@ rec_val() { local rec="$OUT/record_$1.txt"; [ -f "$rec" ] && sed -n "s/^$2=//p" 
 strip_stat() { # <line> <field>
     printf '%s' "$1" | grep -aoE "$2=[0-9]+" | head -1 | cut -d= -f2
 }
+strip_calls_count() { # <teardown line>: the prose "<N> calls," count
+    printf '%s' "$1" | sed -n 's/^[A-Za-z0-9 ]*mme prepare: \([0-9][0-9]*\) calls,.*/\1/p'
+}
+strip_total_us() {
+    printf '%s' "$1" | sed -n 's/^[A-Za-z0-9 ]*mme prepare: [0-9][0-9]* calls, \([0-9.]*\) us total,.*/\1/p'
+}
+strip_mean_us() {
+    printf '%s' "$1" | sed -n 's/^[A-Za-z0-9 ]*mme prepare: [0-9][0-9]* calls, [0-9.]* us total, \([0-9.]*\) us\/call mean,.*/\1/p'
+}
 
 write_record() { # <stage> <rc> <r0> <r1> <elapsed> <raw> <clog>
     local st=$1 rc=$2 r0=$3 r1=$4 elapsed=$5 raw=$6 clog=$7
     local knob kind kn_line="" kn_q8="" kn_q4="" kn_res="" kn_batch="" kn_tim="" kn_claim=""
-    local strip_line="" q4c="" q4h="" q4i="" q4s="" q4f="" q4bf="" q8line="" q8c=""
+    local strip_line="" q4c="" q4tot="" q4mean="" q4h="" q4i="" q4s="" q4f="" q4bf="" q8line="" q8c="" l10line=""
     local sel="" row="" ts="" spr="" tf="" tbytes=na tsha=na opp=na opt=na eng4=0 eng8=0 objmd5="" fault_n=0
     knob="$(stage_knob "$st")"
     case "$st" in
-        pp512_*) kind=pp512 ;; pp256_*) kind=pp256 ;; pp128_*) kind=pp128 ;; tg256_*) kind=tg256 ;;
+        pp512_*|rc_pp512_*) kind=pp512 ;; pp256_*|rc_pp256_*) kind=pp256 ;; pp128_*) kind=pp128 ;; tg256_*) kind=tg256 ;;
         text327_*) kind=text ;; ops_trace_*) kind=ops_trace ;; ops_*) kind=ops ;; *) kind=unknown ;;
     esac
     kn_line="$(knob_line_of "$raw")"
@@ -285,11 +299,13 @@ write_record() { # <stage> <rc> <r0> <r1> <elapsed> <raw> <clog>
     objmd5=$(grep -a '^kernel_obj_md5:' "$raw" 2>/dev/null | head -1 | grep -aoE '[0-9a-f]{32}' | head -1)
     strip_line="$(grep -a '^q4 strip mme prepare: ' "$raw" 2>/dev/null | tail -1 | tr -d '\r')"
     if [ -n "$strip_line" ]; then
-        q4c=$(strip_stat "$strip_line" calls); q4h=$(strip_stat "$strip_line" hits); q4i=$(strip_stat "$strip_line" inserted)
+        q4c=$(strip_calls_count "$strip_line"); q4tot=$(strip_total_us "$strip_line"); q4mean=$(strip_mean_us "$strip_line")
+        q4h=$(strip_stat "$strip_line" hits); q4i=$(strip_stat "$strip_line" inserted)
         q4s=$(strip_stat "$strip_line" skipped); q4f=$(strip_stat "$strip_line" fallbacks); q4bf=$(strip_stat "$strip_line" build_failed)
     fi
     q8line="$(grep -a '^strip mme prepare: ' "$raw" 2>/dev/null | tail -1 | tr -d '\r')"
-    if [ -n "$q8line" ]; then q8c=$(strip_stat "$q8line" calls); fi
+    if [ -n "$q8line" ]; then q8c=$(strip_calls_count "$q8line"); fi
+    l10line="$(grep -a '\[gaudi-timing\] --- L10 pass cache: ' "$raw" 2>/dev/null | tail -1 | tr -d '\r')"
     eng4=$(grep -acE 'mme-mulmat seam: strip ENGAGED' "$raw" 2>/dev/null || true); eng4=${eng4:-0}
     eng8=$(grep -ac 'Q8 strip ENGAGED' "$raw" 2>/dev/null || true); eng8=${eng8:-0}
     case "$kind" in
@@ -330,6 +346,8 @@ write_record() { # <stage> <rc> <r0> <r1> <elapsed> <raw> <clog>
         echo "kernel_obj_md5=$objmd5"
         echo "q4_strip_line=$strip_line"
         echo "q4_calls=$q4c"
+        echo "q4_total_us=$q4tot"
+        echo "q4_mean_us=$q4mean"
         echo "q4_hits=$q4h"
         echo "q4_inserted=$q4i"
         echo "q4_skipped=$q4s"
@@ -337,6 +355,7 @@ write_record() { # <stage> <rc> <r0> <r1> <elapsed> <raw> <clog>
         echo "q4_build_failed=$q4bf"
         echo "q8_strip_line=$q8line"
         echo "q8_calls=$q8c"
+        echo "l10_pass_cache_line=$l10line"
         echo "q4_strip_engaged=$eng4"
         echo "q8_strip_engaged=$eng8"
         echo "result_row=$row"
@@ -396,7 +415,7 @@ arm_gate() { # <stage> <raw> <clog>
     local sline q4c q4h q4i q4s q4f q4bf
     sline=$(grep -a '^q4 strip mme prepare: ' "$raw" 2>/dev/null | tail -1 | tr -d '\r')
     [ -n "$sline" ] || { echo "no 'q4 strip mme prepare:' teardown line"; return 1; }
-    q4c=$(strip_stat "$sline" calls); q4h=$(strip_stat "$sline" hits); q4i=$(strip_stat "$sline" inserted)
+    q4c=$(strip_calls_count "$sline"); q4h=$(strip_stat "$sline" hits); q4i=$(strip_stat "$sline" inserted)
     q4s=$(strip_stat "$sline" skipped); q4f=$(strip_stat "$sline" fallbacks); q4bf=$(strip_stat "$sline" build_failed)
     for _v in "$q4c" "$q4h" "$q4i" "$q4s" "$q4f"; do
         case "$_v" in ''|*[!0-9]*) echo "bad q4 strip prepare counters: $sline"; return 1 ;; esac
@@ -408,7 +427,7 @@ arm_gate() { # <stage> <raw> <clog>
         [ $((q4h + q4i)) -eq "$q4c" ] || { echo "on arm hits+inserted != calls: $sline"; return 1; }
     fi
     case "$st" in
-        pp512_*|pp256_*|pp128_*|text327_*)
+        pp512_*|pp256_*|pp128_*|text327_*|rc_pp512_*|rc_pp256_*)
             [ "$q4c" -gt 0 ] || { echo "Q4 strip prepare did not run (calls=0)"; return 1; }
             if [ "$knob" = on ]; then
                 [ "$q4i" -ge 1 ] || { echo "on arm inserted=0 (no resident page created)"; return 1; }
@@ -453,9 +472,7 @@ run_one() {
     r0=$(reset_count); t0=$(date +%s)
     say "ARM_START $st knob=$(stage_knob "$st") tree=$TREE rev=$REV obj=$EXP_OBJ resets_before=${r0:-?}"
     timeout "$TIMEOUT_S" bash docker-gaudi/run_device.sh --host "$HOST" --sync-check --build-dir "$TREE" -- \
-        env H1477Q4CB_SRC_TREE=build_gaudi_h1477_q4cb H1477Q4CB_SRC_REV="$REV" \
-            H1477Q4CB_EXP_OBJ="$EXP_OBJ" H1477Q4CB_EXP_LIB="$EXP_LIB" \
-            bash /mnt/run_logs/h1477q4cb_arm.sh "$st" >"$clog" 2>&1 || rc=$?
+        bash /mnt/run_logs/h1477q4cb_arm.sh "$st" >"$clog" 2>&1 || rc=$?
     elapsed=$(( $(date +%s) - t0 ))
     r1=$(reset_count)
     grep -aqE "$FAULT_RE" "$clog" 2>/dev/null && fault=1
@@ -529,11 +546,12 @@ summarize() {
     emit "ops_on: passed=$(rec_val ops_on ops_passed) total=$(rec_val ops_on ops_total) q4_strip_engaged=$(rec_val ops_on q4_strip_engaged) q8_strip_engaged=$(rec_val ops_on q8_strip_engaged) rc=$(rec_val ops_on rc)"
     emit "ops_trace_on: passed=$(rec_val ops_trace_on ops_passed) total=$(rec_val ops_trace_on ops_total) q4_strip_engaged=$(rec_val ops_trace_on q4_strip_engaged) q8_strip_engaged=$(rec_val ops_trace_on q8_strip_engaged) rc=$(rec_val ops_trace_on rc)"
     emit ""
-    emit "Per-arm Q4 strip prepare (q4 strip mme prepare: calls/hits/inserted/skipped/fallbacks) and knobs:"
+    emit "Per-arm Q4 strip prepare (q4 strip mme prepare: calls, total/mean host us, hits/inserted/skipped/fallbacks), L10 pass cache and knobs:"
     local a
     for a in "${ALL_STAGES[@]}"; do
         if [ -f "$OUT/record_${a}.txt" ]; then
-            emit "  $a: knob=$(rec_val "$a" knob) calls=$(rec_val "$a" q4_calls) hits=$(rec_val "$a" q4_hits) ins=$(rec_val "$a" q4_inserted) skip=$(rec_val "$a" q4_skipped) fb=$(rec_val "$a" q4_fallbacks) q4kxn=$(rec_val "$a" knobs_q4_token) q8kxn=$(rec_val "$a" knobs_q8_token) res=$(rec_val "$a" knobs_resident_token) batch=$(rec_val "$a" knobs_batch_token) tim=$(rec_val "$a" knobs_timing_token) trace=$(rec_val "$a" knobs_claim_trace_token) resets=$(rec_val "$a" resets_before)->$(rec_val "$a" resets_after) rc=$(rec_val "$a" rc)"
+            emit "  $a: knob=$(rec_val "$a" knob) calls=$(rec_val "$a" q4_calls) total_us=$(rec_val "$a" q4_total_us) mean_us=$(rec_val "$a" q4_mean_us) hits=$(rec_val "$a" q4_hits) ins=$(rec_val "$a" q4_inserted) skip=$(rec_val "$a" q4_skipped) fb=$(rec_val "$a" q4_fallbacks) q4kxn=$(rec_val "$a" knobs_q4_token) q8kxn=$(rec_val "$a" knobs_q8_token) res=$(rec_val "$a" knobs_resident_token) batch=$(rec_val "$a" knobs_batch_token) tim=$(rec_val "$a" knobs_timing_token) trace=$(rec_val "$a" knobs_claim_trace_token) resets=$(rec_val "$a" resets_before)->$(rec_val "$a" resets_after) rc=$(rec_val "$a" rc)"
+            emit "    l10: $(rec_val "$a" l10_pass_cache_line)"
         else
             emit "  $a: NOT RUN"
         fi
@@ -542,6 +560,44 @@ summarize() {
     emit "Kernel object md5: $EXP_OBJ (libggml-gaudi.so $EXP_LIB)"
     emit "summary written: $sfile"
     [ "$text_ok" = 1 ] || return 1
+    return 0
+}
+
+recheck_summary() {
+    local sfile="$OUT/recheck_summary.txt"
+    : > "$sfile"
+    emit() { printf '%s\n' "$*" | tee -a "$sfile"; }
+    emit "=== h1477q4cb order-balanced recheck $(date -u +%FT%TZ) tree=build_gaudi_h1477_q4cb@$REV ==="
+    emit "order per length: off, on, on, off; same tree/binary/env"
+    emit "pre-registered rule: land only if on >= off at both lengths AND on-off > widest same-route spread at that length"
+    local w=rc_pp512_off_warm
+    emit "warm-up (cold card after peer reset; discarded): $w knob=$(rec_val "$w" knob) ts=$(rec_val "$w" result_ts) spread=+-$(rec_val "$w" result_spread) q4: calls=$(rec_val "$w" q4_calls) total_us=$(rec_val "$w" q4_total_us) mean_us=$(rec_val "$w" q4_mean_us) hits=$(rec_val "$w" q4_hits) ins=$(rec_val "$w" q4_inserted) skip=$(rec_val "$w" q4_skipped) fb=$(rec_val "$w" q4_fallbacks) resets=$(rec_val "$w" resets_before)->$(rec_val "$w" resets_after) rc=$(rec_val "$w" rc)"
+    local L st
+    for L in pp512 pp256; do
+        emit ""
+        emit "-- $L --"
+        local offa="rc_${L}_off_a" offb="rc_${L}_off_b" ona="rc_${L}_on_a" onb="rc_${L}_on_b"
+        for st in "$offa" "$ona" "$onb" "$offb"; do
+            emit "  $st: knob=$(rec_val "$st" knob) ts=$(rec_val "$st" result_ts) spread=+-$(rec_val "$st" result_spread) q4: calls=$(rec_val "$st" q4_calls) total_us=$(rec_val "$st" q4_total_us) mean_us=$(rec_val "$st" q4_mean_us) hits=$(rec_val "$st" q4_hits) ins=$(rec_val "$st" q4_inserted) skip=$(rec_val "$st" q4_skipped) fb=$(rec_val "$st" q4_fallbacks) resets=$(rec_val "$st" resets_before)->$(rec_val "$st" resets_after) rc=$(rec_val "$st" rc)"
+        done
+        awk -v L="$L" \
+            -v oa="$(rec_val "$offa" result_ts)" -v ob="$(rec_val "$offb" result_ts)" \
+            -v osa="$(rec_val "$offa" result_spread)" -v osb="$(rec_val "$offb" result_spread)" \
+            -v na="$(rec_val "$ona" result_ts)" -v nb="$(rec_val "$onb" result_ts)" \
+            -v nsa="$(rec_val "$ona" result_spread)" -v nsb="$(rec_val "$onb" result_spread)" '
+            BEGIN {
+                oa+=0; ob+=0; na+=0; nb+=0; osa+=0; osb+=0; nsa+=0; nsb+=0;
+                om = (oa+ob)/2; nm = (na+nb)/2;
+                pct = om>0 ? (nm/om-1)*100 : 0;
+                widest = osa; if (osb>widest) widest=osb; if (nsa>widest) widest=nsa; if (nsb>widest) widest=nsb;
+                diff = nm - om;
+                verdict = (diff > widest) ? "PASS(rule)" : "FAIL(rule)";
+                printf "  %s summary: off mean=%.2f [%.2f +-%s, %.2f +-%s] on mean=%.2f [%.2f +-%s, %.2f +-%s] on vs off %+.2f%% (%+.2f t/s); widest same-route spread=+-%.2f t/s; rule: %s\n",
+                    L, om, oa, osa, ob, osb, nm, na, nsa, nb, nsb, pct, diff, widest, verdict;
+            }' | tee -a "$sfile"
+    done
+    emit ""
+    emit "written: $sfile"
     return 0
 }
 
@@ -560,23 +616,33 @@ if [ -n "$why" ]; then say "STOP: card not idle ($why)"; lock_release; exit 3; f
 resolve_remote || { lock_release; exit 1; }
 upload_arm || { lock_release; exit 1; }
 preflight_sync || { lock_release; exit 1; }
-say "START plan=$STAGE tree=$TREE rev=$REV arms=$([ "$STAGE" = all ] && echo "${#ALL_STAGES[@]}" || echo 1) resets_before=$(reset_count)"
+say "START plan=$STAGE tree=$TREE rev=$REV arms=$([ "$STAGE" = all ] && echo "${#ALL_STAGES[@]}" || { [ "$STAGE" = recheck ] && echo "${#RECHECK_STAGES[@]}+1warm" || echo 1; }) resets_before=$(reset_count)"
 
 FAIL_CODE=0
+SUMFILE="$OUT/summary.txt"
 if [ "$STAGE" = all ]; then
     for st in "${ALL_STAGES[@]}"; do
+        run_one "$st" || { FAIL_CODE=$?; break; }
+    done
+elif [ "$STAGE" = recheck ]; then
+    SUMFILE="$OUT/recheck_summary.txt"
+    for st in "${RECHECK_WARM[@]}" "${RECHECK_STAGES[@]}"; do
         run_one "$st" || { FAIL_CODE=$?; break; }
     done
 else
     run_one "$STAGE" || FAIL_CODE=$?
 fi
-summarize || { [ "$FAIL_CODE" = 0 ] && FAIL_CODE=8; }
+if [ "$STAGE" = recheck ]; then
+    recheck_summary || true
+else
+    summarize || { [ "$FAIL_CODE" = 0 ] && FAIL_CODE=8; }
+fi
 if [ "$FAIL_CODE" != 0 ]; then
-    say "PLAN_STOP plan=$STAGE code=$FAIL_CODE resets_after=$(reset_count) summary=$OUT/summary.txt"
+    say "PLAN_STOP plan=$STAGE code=$FAIL_CODE resets_after=$(reset_count) summary=$SUMFILE"
     lock_release
     exit "$FAIL_CODE"
 fi
-say "PLAN_DONE plan=$STAGE resets_after=$(reset_count) summary=$OUT/summary.txt"
+say "PLAN_DONE plan=$STAGE resets_after=$(reset_count) summary=$SUMFILE"
 lock_release
 lock_state=$(sshqn 'if [ -e /tmp/gaudi_card.lock ]; then echo held; else echo free; fi' 2>/dev/null | tr -d '\r' | tail -1)
 say "LOCK_STATE ${lock_state:-unknown}"

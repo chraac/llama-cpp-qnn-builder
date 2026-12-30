@@ -36,8 +36,11 @@ else
         text327_off|text327_on)                            KIND=text ;;
         ops_on)                                            KIND=ops ;;
         ops_trace_on)                                      KIND=ops_trace ;;
+        rc_pp512_off_warm)                                 KIND=pp512 ;;
+        rc_pp512_off_a|rc_pp512_off_b|rc_pp512_on_a|rc_pp512_on_b) KIND=pp512 ;;
+        rc_pp256_off_a|rc_pp256_off_b|rc_pp256_on_a|rc_pp256_on_b) KIND=pp256 ;;
         *)
-            echo "usage: $0 preflight|<pp512_{off,on}_r{1,2}|pp256_{off,on}|pp128_{off,on}|tg256_{off,on}|text327_{off,on}|ops_on|ops_trace_on>" >&2
+            echo "usage: $0 preflight|<pp512_{off,on}_r{1,2}|pp256_{off,on}|pp128_{off,on}|tg256_{off,on}|text327_{off,on}|ops_on|ops_trace_on|rc_pp{512,256}_{off,on}_{a,b}>" >&2
             exit 2 ;;
     esac
     case "$STAGE" in
