@@ -39,6 +39,8 @@ else
         rc_pp512_off_warm)                                 KIND=pp512 ;;
         rc_pp512_off_a|rc_pp512_off_b|rc_pp512_on_a|rc_pp512_on_b) KIND=pp512 ;;
         rc_pp256_off_a|rc_pp256_off_b|rc_pp256_on_a|rc_pp256_on_b) KIND=pp256 ;;
+        rc2_pp512_off_a|rc2_pp512_off_b|rc2_pp512_on_a|rc2_pp512_on_b) KIND=pp512 ;;
+        rc2_pp256_off_a|rc2_pp256_off_b|rc2_pp256_on_a|rc2_pp256_on_b) KIND=pp256 ;;
         *)
             echo "usage: $0 preflight|<pp512_{off,on}_r{1,2}|pp256_{off,on}|pp128_{off,on}|tg256_{off,on}|text327_{off,on}|ops_on|ops_trace_on|rc_pp{512,256}_{off,on}_{a,b}>" >&2
             exit 2 ;;

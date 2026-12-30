@@ -128,7 +128,7 @@ rc=$?
 printf '%s\n' "$out" >>"$LOG"
 unset out
 
-ATT=$(grep -ac "$ATTR_RE" "$LOG" 2>/dev/null || true); ATT=${ATT:-0}
+ATT=$(grep -acE "$ATTR_RE" "$LOG" 2>/dev/null || true); ATT=${ATT:-0}
 MOCK=$(grep -ac 'MOCK launcher' "$LOG" 2>/dev/null || true); MOCK=${MOCK:-0}
 FAULT=$(grep -acE "$FAULT_RE" "$LOG" 2>/dev/null || true); FAULT=${FAULT:-0}
 STOP=$(grep -acE "$STOP_RE" "$LOG" 2>/dev/null || true); STOP=${STOP:-0}

@@ -68,6 +68,8 @@ ALL_STAGES=(pp512_off_r1 pp512_off_r2 pp512_on_r1 pp512_on_r2 pp256_off pp256_on
 # reset), then off, on, on, off per length (8 runs), same tree/binary/env.
 RECHECK_WARM=(rc_pp512_off_warm)
 RECHECK_STAGES=(rc_pp512_off_a rc_pp512_on_a rc_pp512_on_b rc_pp512_off_b rc_pp256_off_a rc_pp256_on_a rc_pp256_on_b rc_pp256_off_b)
+# Repeat sequence (no warm-up; the first run's off arms differed more than the on arms and pp256 failed the rule).
+RECHECK2_STAGES=(rc2_pp512_off_a rc2_pp512_on_a rc2_pp512_on_b rc2_pp512_off_b rc2_pp256_off_a rc2_pp256_on_a rc2_pp256_on_b rc2_pp256_off_b)
 BIN_FILES="llama-bench llama-cli test-backend-ops gaudi-bringup libggml-gaudi.so libscal.so libhl_logger.so"
 LUT_FILES="kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin"
 MODEL_REL="models/Qwen3.8-27B-q4.gguf"
@@ -80,18 +82,19 @@ ANSI_RE='s/\x1b\[[0-9;]*m//g'
 STAGE="${1:-}"
 FORCE_ONE=0
 case "$STAGE" in
-    all|summary|recheck) ;;
+    all|summary|recheck|recheck2) ;;
     list) ;;
     "")
-        echo "usage: $0 list|all|recheck|<stage>|summary" >&2
+        echo "usage: $0 list|all|recheck|recheck2|<stage>|summary" >&2
         echo "stages: ${ALL_STAGES[*]}" >&2
         echo "recheck: ${RECHECK_STAGES[*]}" >&2
+        echo "recheck2: ${RECHECK2_STAGES[*]}" >&2
         exit 2 ;;
     *)
         _ok=0
         for _s in "${ALL_STAGES[@]}"; do [ "$_s" = "$STAGE" ] && _ok=1; done
         if [ "$_ok" != 1 ]; then
-            echo "usage: $0 list|all|recheck|<stage>|summary" >&2
+            echo "usage: $0 list|all|recheck|recheck2|<stage>|summary" >&2
             echo "stages: ${ALL_STAGES[*]}" >&2
             exit 2
         fi
@@ -259,7 +262,7 @@ knob_body_tok() { # <raw> <stage> <name>
     printf '%s' "$v"
 }
 stage_knob() { case "$1" in *_off|*_off_*) echo off ;; *) echo on ;; esac; }
-bench_sel() { case "$1" in pp512_*|rc_pp512_*) echo pp512 ;; pp256_*|rc_pp256_*) echo pp256 ;; pp128_*) echo pp128 ;; tg256_*) echo tg256 ;; *) echo "" ;; esac; }
+bench_sel() { case "$1" in *pp512_*) echo pp512 ;; *pp256_*) echo pp256 ;; *pp128_*) echo pp128 ;; *tg256_*) echo tg256 ;; *) echo "" ;; esac; }
 bench_row() { grep -aE "\|[[:space:]]*$2[[:space:]]*\|" "$1" 2>/dev/null | tail -1 | tr -d '\r'; }
 row_field() { printf '%s' "$1" | awk -F'|' '{print $(NF-1)}'; }
 row_ts() { printf '%s' "$(row_field "$1")" | awk '{print $1}'; }
@@ -286,7 +289,7 @@ write_record() { # <stage> <rc> <r0> <r1> <elapsed> <raw> <clog>
     local sel="" row="" ts="" spr="" tf="" tbytes=na tsha=na opp=na opt=na eng4=0 eng8=0 objmd5="" fault_n=0
     knob="$(stage_knob "$st")"
     case "$st" in
-        pp512_*|rc_pp512_*) kind=pp512 ;; pp256_*|rc_pp256_*) kind=pp256 ;; pp128_*) kind=pp128 ;; tg256_*) kind=tg256 ;;
+        pp512_*|rc_pp512_*|rc2_pp512_*) kind=pp512 ;; pp256_*|rc_pp256_*|rc2_pp256_*) kind=pp256 ;; pp128_*) kind=pp128 ;; tg256_*) kind=tg256 ;;
         text327_*) kind=text ;; ops_trace_*) kind=ops_trace ;; ops_*) kind=ops ;; *) kind=unknown ;;
     esac
     kn_line="$(knob_line_of "$raw")"
@@ -427,7 +430,7 @@ arm_gate() { # <stage> <raw> <clog>
         [ $((q4h + q4i)) -eq "$q4c" ] || { echo "on arm hits+inserted != calls: $sline"; return 1; }
     fi
     case "$st" in
-        pp512_*|pp256_*|pp128_*|text327_*|rc_pp512_*|rc_pp256_*)
+        pp512_*|pp256_*|pp128_*|text327_*|rc_pp512_*|rc_pp256_*|rc2_pp512_*|rc2_pp256_*)
             [ "$q4c" -gt 0 ] || { echo "Q4 strip prepare did not run (calls=0)"; return 1; }
             if [ "$knob" = on ]; then
                 [ "$q4i" -ge 1 ] || { echo "on arm inserted=0 (no resident page created)"; return 1; }
@@ -564,19 +567,24 @@ summarize() {
 }
 
 recheck_summary() {
+    local pre="${1:-rc}"
+    case "$pre" in recheck) pre=rc ;; recheck2) pre=rc2 ;; esac
     local sfile="$OUT/recheck_summary.txt"
+    [ "$pre" = rc2 ] && sfile="$OUT/recheck2_summary.txt"
     : > "$sfile"
     emit() { printf '%s\n' "$*" | tee -a "$sfile"; }
-    emit "=== h1477q4cb order-balanced recheck $(date -u +%FT%TZ) tree=build_gaudi_h1477_q4cb@$REV ==="
+    emit "=== h1477q4cb order-balanced recheck ($pre) $(date -u +%FT%TZ) tree=build_gaudi_h1477_q4cb@$REV ==="
     emit "order per length: off, on, on, off; same tree/binary/env"
     emit "pre-registered rule: land only if on >= off at both lengths AND on-off > widest same-route spread at that length"
-    local w=rc_pp512_off_warm
-    emit "warm-up (cold card after peer reset; discarded): $w knob=$(rec_val "$w" knob) ts=$(rec_val "$w" result_ts) spread=+-$(rec_val "$w" result_spread) q4: calls=$(rec_val "$w" q4_calls) total_us=$(rec_val "$w" q4_total_us) mean_us=$(rec_val "$w" q4_mean_us) hits=$(rec_val "$w" q4_hits) ins=$(rec_val "$w" q4_inserted) skip=$(rec_val "$w" q4_skipped) fb=$(rec_val "$w" q4_fallbacks) resets=$(rec_val "$w" resets_before)->$(rec_val "$w" resets_after) rc=$(rec_val "$w" rc)"
+    if [ "$pre" = rc ]; then
+        local w=rc_pp512_off_warm
+        emit "warm-up (cold card after peer reset; discarded): $w knob=$(rec_val "$w" knob) ts=$(rec_val "$w" result_ts) spread=+-$(rec_val "$w" result_spread) q4: calls=$(rec_val "$w" q4_calls) total_us=$(rec_val "$w" q4_total_us) mean_us=$(rec_val "$w" q4_mean_us) hits=$(rec_val "$w" q4_hits) ins=$(rec_val "$w" q4_inserted) skip=$(rec_val "$w" q4_skipped) fb=$(rec_val "$w" q4_fallbacks) resets=$(rec_val "$w" resets_before)->$(rec_val "$w" resets_after) rc=$(rec_val "$w" rc)"
+    fi
     local L st
     for L in pp512 pp256; do
         emit ""
         emit "-- $L --"
-        local offa="rc_${L}_off_a" offb="rc_${L}_off_b" ona="rc_${L}_on_a" onb="rc_${L}_on_b"
+        local offa="${pre}_${L}_off_a" offb="${pre}_${L}_off_b" ona="${pre}_${L}_on_a" onb="${pre}_${L}_on_b"
         for st in "$offa" "$ona" "$onb" "$offb"; do
             emit "  $st: knob=$(rec_val "$st" knob) ts=$(rec_val "$st" result_ts) spread=+-$(rec_val "$st" result_spread) q4: calls=$(rec_val "$st" q4_calls) total_us=$(rec_val "$st" q4_total_us) mean_us=$(rec_val "$st" q4_mean_us) hits=$(rec_val "$st" q4_hits) ins=$(rec_val "$st" q4_inserted) skip=$(rec_val "$st" q4_skipped) fb=$(rec_val "$st" q4_fallbacks) resets=$(rec_val "$st" resets_before)->$(rec_val "$st" resets_after) rc=$(rec_val "$st" rc)"
         done
@@ -590,10 +598,11 @@ recheck_summary() {
                 om = (oa+ob)/2; nm = (na+nb)/2;
                 pct = om>0 ? (nm/om-1)*100 : 0;
                 widest = osa; if (osb>widest) widest=osb; if (nsa>widest) widest=nsa; if (nsb>widest) widest=nsb;
+                odiff = (oa>ob?oa-ob:ob-oa); ndiff = (na>nb?na-nb:nb-na);
                 diff = nm - om;
                 verdict = (diff > widest) ? "PASS(rule)" : "FAIL(rule)";
-                printf "  %s summary: off mean=%.2f [%.2f +-%s, %.2f +-%s] on mean=%.2f [%.2f +-%s, %.2f +-%s] on vs off %+.2f%% (%+.2f t/s); widest same-route spread=+-%.2f t/s; rule: %s\n",
-                    L, om, oa, osa, ob, osb, nm, na, nsa, nb, nsb, pct, diff, widest, verdict;
+                printf "  %s summary: off mean=%.2f [%.2f +-%s, %.2f +-%s] on mean=%.2f [%.2f +-%s, %.2f +-%s] on vs off %+.2f%% (%+.2f t/s); widest same-route spread=+-%.2f t/s; off-arm diff=%.2f on-arm diff=%.2f; rule: %s\n",
+                    L, om, oa, osa, ob, osb, nm, na, nsa, nb, nsb, pct, diff, widest, odiff, ndiff, verdict;
             }' | tee -a "$sfile"
     done
     emit ""
@@ -603,6 +612,8 @@ recheck_summary() {
 
 if [ "$STAGE" = summary ]; then
     summarize
+    recheck_summary rc
+    recheck_summary rc2
     exit $?
 fi
 
@@ -616,7 +627,7 @@ if [ -n "$why" ]; then say "STOP: card not idle ($why)"; lock_release; exit 3; f
 resolve_remote || { lock_release; exit 1; }
 upload_arm || { lock_release; exit 1; }
 preflight_sync || { lock_release; exit 1; }
-say "START plan=$STAGE tree=$TREE rev=$REV arms=$([ "$STAGE" = all ] && echo "${#ALL_STAGES[@]}" || { [ "$STAGE" = recheck ] && echo "${#RECHECK_STAGES[@]}+1warm" || echo 1; }) resets_before=$(reset_count)"
+say "START plan=$STAGE tree=$TREE rev=$REV arms=$([ "$STAGE" = all ] && echo "${#ALL_STAGES[@]}" || { [ "$STAGE" = recheck ] && echo "${#RECHECK_STAGES[@]}+1warm" || { [ "$STAGE" = recheck2 ] && echo "${#RECHECK2_STAGES[@]}" || echo 1; }; }) resets_before=$(reset_count)"
 
 FAIL_CODE=0
 SUMFILE="$OUT/summary.txt"
@@ -629,11 +640,16 @@ elif [ "$STAGE" = recheck ]; then
     for st in "${RECHECK_WARM[@]}" "${RECHECK_STAGES[@]}"; do
         run_one "$st" || { FAIL_CODE=$?; break; }
     done
+elif [ "$STAGE" = recheck2 ]; then
+    SUMFILE="$OUT/recheck2_summary.txt"
+    for st in "${RECHECK2_STAGES[@]}"; do
+        run_one "$st" || { FAIL_CODE=$?; break; }
+    done
 else
     run_one "$STAGE" || FAIL_CODE=$?
 fi
-if [ "$STAGE" = recheck ]; then
-    recheck_summary || true
+if [ "$STAGE" = recheck ] || [ "$STAGE" = recheck2 ]; then
+    recheck_summary "$STAGE" || true
 else
     summarize || { [ "$FAIL_CODE" = 0 ] && FAIL_CODE=8; }
 fi
