@@ -5,7 +5,7 @@
 set -u
 TAG="${H1492_FLAG_TAG:?need tag}"
 KIND="${H1492_FLAG_KIND:?need kind}"
-OUT="/mnt/run_logs/gaudi/h1492flag/${H1492_FLAG_RUN_ID:-default}"
+OUT="/mnt/run_logs/gaudi/h1492flag_${H1492_FLAG_RUN_ID:-default}"
 mkdir -p "$OUT"
 LOG="$OUT/$TAG.log"
 SUM="$OUT/$TAG.summary.txt"

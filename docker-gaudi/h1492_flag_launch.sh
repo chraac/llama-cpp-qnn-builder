@@ -41,7 +41,7 @@ stage_assets() { # role -> sets ABS_R
     local rdir; if [ "$1" = ctrl ]; then rdir="~/gaudi-device-p3sp1flag"; else rdir="~/gaudi-device-p3sp8flag"; fi
     ABS_R=$(sshqn "mkdir -p $rdir && cd $rdir && pwd" 2>/dev/null | tr -d '\r' | tail -1)
     [ -n "$ABS_R" ] || { say "STOP cannot resolve remote dir for $1"; exit 1; }
-    sshqn "mkdir -p '$ABS_R/build_gaudi/models' '$ABS_R/run_logs/gaudi/h1492flag/$RUN_ID'" >/dev/null 2>&1 || exit 1
+    sshqn "mkdir -p '$ABS_R/build_gaudi/models' '$ABS_R/run_logs/gaudi'" >/dev/null 2>&1 || exit 1
     local m="Qwen3.8-27B-q8.gguf" src="/home/chraac/gaudi-device/build_gaudi/models/Qwen3.8-27B-q8.gguf"
     if ! sshqn "test -e '$ABS_R/build_gaudi/models/$m'" 2>/dev/null; then
         sshqn "ln '$src' '$ABS_R/build_gaudi/models/$m' 2>/dev/null || cp --reflink=auto '$src' '$ABS_R/build_gaudi/models/$m'" || { say "STOP model stage failed $1"; exit 1; }
@@ -77,7 +77,7 @@ run_arm() { # role tag kind
         --remote-dir "$rdir" --env COMPOSE_PROJECT_NAME=$proj --sync-check -- \
         env H1492_FLAG_RUN_ID="$RUN_ID" H1492_FLAG_TAG="$tag" H1492_FLAG_KIND="$kind" bash ./h1492_flag_arm.sh
     local rrc=$?
-    local sum="$ROOT/run_logs/gaudi/device/h1492flag/$RUN_ID/${tag}.summary.txt"
+    local sum="$ROOT/run_logs/gaudi/device/h1492flag_$RUN_ID/${tag}.summary.txt"
     if [ ! -s "$sum" ]; then say "MISSING_SUM tag=$tag rrc=$rrc"; return 1; fi
     local kv rc sp q8 ba fl mock hl sha nb
     kv=$(tr -d '\r' < "$sum")
@@ -120,7 +120,7 @@ run_arm ctrl text_ctrl text || exit 1
 run_arm cand text_cand text || exit 1
 
 py="$(command -v python || command -v python3)"
-"$py" - "$ROOT/run_logs/gaudi/device/h1492flag/$RUN_ID" <<'PY'
+"$py" - "$ROOT/run_logs/gaudi/device/h1492flag_$RUN_ID" <<'PY'
 import os, re, sys
 out = sys.argv[1]
 cells = {'pp128': ([], []), 'pp256': ([], []), 'pp512': ([], []), 'tg64': ([], [])}
