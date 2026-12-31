@@ -264,6 +264,7 @@ services:
       # h1479 L1: MoE slot GEMV on the packed activation plane (producer quantize_q8_1_pack_xp + _xp slot ELFs); default OFF, strict opt-in
       GGML_GAUDI_MOE_SLOT_XP: ${GGML_GAUDI_MOE_SLOT_XP:-}
       GGML_GAUDI_CONV_UPDATE: ${GGML_GAUDI_CONV_UPDATE:-}
+      GGML_GAUDI_CONV_SILU: ${GGML_GAUDI_CONV_SILU:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"
@@ -1360,6 +1361,7 @@ services:
       # h1479 L1: MoE slot GEMV on the packed activation plane (producer quantize_q8_1_pack_xp + _xp slot ELFs); default OFF, strict opt-in
       GGML_GAUDI_MOE_SLOT_XP: ${GGML_GAUDI_MOE_SLOT_XP:-}
       GGML_GAUDI_CONV_UPDATE: ${GGML_GAUDI_CONV_UPDATE:-}
+      GGML_GAUDI_CONV_SILU: ${GGML_GAUDI_CONV_SILU:-}
       # h1406: the MoE MUL_MAT_ID / ADD_ID claim seam (ggml_mul_mat_id_ext
       # incl. F8_E4M3 expert scales; F8 MoE needs GGML_GAUDI_FP8 on too, both
       # default ON since h1411: unset/empty/"1" = ON, exactly "0"

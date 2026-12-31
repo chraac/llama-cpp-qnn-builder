@@ -113,6 +113,10 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         if grep -qF '"ssm_conv_update_f32|' \
                 "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
             BUILD_TARGETS="${BUILD_TARGETS} ssm_conv_update_f32-elf sim-ssm_conv_update_f32 test-gaudi-ssm-conv-update-twin test-gaudi-conv-update"
+        # h1485: exact device SiLU of conv output (tree-gated; orchestrator applied)
+        if grep -qF '"silu_exact_f32|' "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+            BUILD_TARGETS="${BUILD_TARGETS} silu_exact_f32-elf sim-silu_exact_f32 test-gaudi-silu-exact-twin test-gaudi-silu-exact"
+        fi
         fi
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
@@ -610,6 +614,10 @@ if [ -f ./bin/test-gaudi-conv-update ]; then
     rsync -avc ./bin/test-gaudi-conv-update "$OUTPUT_DIR"
     chmod +x "$OUTPUT_DIR/test-gaudi-conv-update" 2>/dev/null || true
 fi
+if [ -f ./bin/test-gaudi-silu-exact ]; then
+    rsync -avc ./bin/test-gaudi-silu-exact "$OUTPUT_DIR"
+    chmod +x "$OUTPUT_DIR/test-gaudi-silu-exact" 2>/dev/null || true
+fi
 # h1462 Q8_0 xp lane: model-free card cell. Built only when in --targets;
 # copied only if present.
 if [ -f ./bin/test-gaudi-q8-xp-card ]; then
@@ -770,6 +778,18 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ] && [ "${GAUDI_KERNELS:-1}" -eq 1 ] && [ -d ./ggm
             echo "plant OK (SIM_PLANT_REF=1 fails sim-dequant_q8_0_f16)"
         fi
     fi
+    for _h1485_t in sim-silu_exact_f32 test-gaudi-silu-exact-twin; do
+        if [ -f "./bin/$_h1485_t" ]; then
+            echo "=== gtest: $_h1485_t ==="
+            if "./bin/$_h1485_t" > "$OUTPUT_DIR/logs/$_h1485_t.log" 2>&1; then
+                tail -n 3 "$OUTPUT_DIR/logs/$_h1485_t.log"
+            else
+                cat "$OUTPUT_DIR/logs/$_h1485_t.log"
+                echo "gtest $_h1485_t FAILED"
+                _gtest_failed=1
+            fi
+        fi
+    done
     if [ "$_gtest_failed" -ne 0 ]; then
         echo "gaudi gtests failed — see $OUTPUT_DIR/logs/"
         exit 1
