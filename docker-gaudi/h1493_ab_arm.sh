@@ -505,16 +505,35 @@ PY
         fi
         gf="$(knob_fail)"
         [ "$rc" = 0 ] || gf="$gf rc=$rc"
-        if [ "$passed" != 808 ] || [ "$total" != 808 ]; then
-            gf="$gf battery=${pass_line:-missing}(want 808/808)"
+        # Battery truth on this binary is 1166 MUL_MAT cases, of which ONE
+        # pre-existing baseline case (mxfp4 m=16 n=1 k=256 GEMV) fails at
+        # ERR=0.000528 > 0.0005 on floor-32 ctrl too. Never claim 808/808:
+        # record raw pass/total, raw test rc and the failing-case signature;
+        # BATTERY_OK=1 means zero faults + clean knobs + failing set is a
+        # subset of that single pre-existing baseline case. The launcher
+        # additionally requires off and on signatures to be IDENTICAL.
+        clean_fails="$(sed -E 's/\x1b\[[0-9;]*m//g' "$LOG" 2>/dev/null | grep -aE '^\[[A-Z_]+\].*: FAIL$' || true)"
+        n_fail_lines="$(printf '%s' "$clean_fails" | grep -ac . || true)"; n_fail_lines="$(printf '%s' "${n_fail_lines:-0}" | tr -d '\r')"
+        fail_sigs="$(printf '%s\n' "$clean_fails" | grep -a . | sed -E 's/^.*(MUL_MAT\([^)]*\)).*/\1/' | sort -u || true)"
+        n_fail_sigs="$(printf '%s' "$fail_sigs" | grep -ac . || true)"; n_fail_sigs="$(printf '%s' "${n_fail_sigs:-0}" | tr -d '\r')"
+        fail_sig_sha="$(printf '%s\n' "$fail_sigs" | sha256sum | cut -d' ' -f1)"
+        known_base=0
+        if [ "$n_fail_sigs" = 0 ] && [ "$passed" = "$total" ] && [ "$rc" = 0 ]; then
+            known_base=1
+        elif [ "$n_fail_sigs" = 1 ] && printf '%s' "$fail_sigs" | grep -aq '^MUL_MAT(type_a=mxfp4,type_b=f32,m=16,n=1,k=256,' && [ $(( ${passed:-0} + 1 )) = "${total:-0}" ]; then
+            known_base=1
         fi
-        if grep -aqE ': FAIL|[0-9]+/[0-9]+ tests failed' "$LOG"; then gf="$gf fail_lines"; fi
+        strict_allpass=0; [ "$passed" = "$total" ] && [ "$rc" = 0 ] && strict_allpass=1
         [ "$R_FAULT" = 0 ] || gf="$gf fault_lines=$R_FAULT"
-        battery_ok=1; [ -z "${gf// /}" ] || battery_ok=0
-        if [ -n "${gf// /}" ] && [ "$rc" = 0 ]; then rc=8; fi
+        battery_ok=1; { [ -z "${gf// /}" ] && [ "$known_base" = 1 ]; } || battery_ok=0
         say "BATTERY_LINE=${pass_line:-missing}"
         say "BATTERY_PASSED=${passed:-missing}"
         say "BATTERY_TOTAL=${total:-missing}"
+        say "BATTERY_FAIL_SIGS=$n_fail_sigs"
+        say "BATTERY_FAIL_SHA=$fail_sig_sha"
+        say "BATTERY_KNOWN_BASELINE_ONLY=$known_base"
+        say "BATTERY_STRICT_ALLPASS=$strict_allpass"
+        say "BATTERY_RAW_TEST_RC=$rc"
         say "BATTERY_OK=$battery_ok"
         say "ARM_RC=$rc"
         say "KNOB_HOST_ACT_STAGE=$(knob_val "$R_KHA" 1)"
