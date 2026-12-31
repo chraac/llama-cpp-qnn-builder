@@ -20,6 +20,8 @@ BENCH_ARGS=()
 if [ "$KIND" = pp ]; then
     BENCH_ARGS=(-p 128,256,512 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v)
     CMD=(./llama-bench -m models/Qwen3.8-27B-q8.gguf "${BENCH_ARGS[@]}")
+elif [ "$KIND" = pp512 ]; then
+    CMD=(./llama-bench -m models/Qwen3.8-27B-q8.gguf -p 512 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v)
 elif [ "$KIND" = tg64 ]; then
     CMD=(./llama-bench -m models/Qwen3.8-27B-q8.gguf -p 0 -n 64 -r 5 -ngl 99 -nkvo 0 -lm dio -v)
 else
