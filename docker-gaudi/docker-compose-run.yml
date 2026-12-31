@@ -158,6 +158,8 @@ services:
       # h1472: the Q8_0 KxN strip route. Unset, empty or "auto" = AUTO, which engages only
       # when n_tok > 256; exactly "0" is off; any other value forces every n_tok > 1.
       GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
+      # h1492 opt-in (default 1 = shipped single-part strip widen store; 1..24; fanout fence when >1)
+      GGML_GAUDI_Q8_STRIP_STORE_PARTS: ${GGML_GAUDI_Q8_STRIP_STORE_PARTS:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
@@ -1255,6 +1257,8 @@ services:
       # h1472: the Q8_0 KxN strip route. Unset, empty or "auto" = AUTO, which engages only
       # when n_tok > 256; exactly "0" is off; any other value forces every n_tok > 1.
       GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
+      # h1492 opt-in (default 1 = shipped single-part strip widen store; 1..24; fanout fence when >1)
+      GGML_GAUDI_Q8_STRIP_STORE_PARTS: ${GGML_GAUDI_Q8_STRIP_STORE_PARTS:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
