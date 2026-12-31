@@ -160,6 +160,8 @@ services:
       GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
       # h1492 opt-in (default 1 = shipped single-part strip widen store; 1..24; fanout fence when >1)
       GGML_GAUDI_Q8_STRIP_STORE_PARTS: ${GGML_GAUDI_Q8_STRIP_STORE_PARTS:-}
+      # h1493 opt-in host-buffer f32 activation staging to HBM (exact "1" enables; default OFF)
+      GGML_GAUDI_HOST_ACT_STAGE: ${GGML_GAUDI_HOST_ACT_STAGE:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
@@ -1259,6 +1261,8 @@ services:
       GGML_GAUDI_Q8_KXN: ${GGML_GAUDI_Q8_KXN:-}
       # h1492 opt-in (default 1 = shipped single-part strip widen store; 1..24; fanout fence when >1)
       GGML_GAUDI_Q8_STRIP_STORE_PARTS: ${GGML_GAUDI_Q8_STRIP_STORE_PARTS:-}
+      # h1493 opt-in host-buffer f32 activation staging to HBM (exact "1" enables; default OFF)
+      GGML_GAUDI_HOST_ACT_STAGE: ${GGML_GAUDI_HOST_ACT_STAGE:-}
       # h1397: the strip width for the Q4_0 KxN strip route. unset / empty /
       # "auto" / "full" / "0" = one full-M strip (default); a positive decimal
       # multiple of 512 = that strip width (4096 restores the legacy split);
