@@ -60,12 +60,20 @@ def rel_pct(new, old):
 
 def text_identical(repo_root: Path, a: Path, b: Path) -> bool:
     tool = repo_root / "docker-gaudi" / "tools" / "cli_text_diff.py"
-    r = subprocess.run([sys.executable, "-I", str(tool), str(a), str(b),
-                        "--prompt", "The capital of France is"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    def run(x, y):
+        return subprocess.run([sys.executable, "-I", str(tool), str(x), str(y),
+                               "--prompt", "The capital of France is"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = run(a, b)
     out = (r.stdout or "") + (r.stderr or "")
-    print("TEXT_DIFF", a.name, b.name, "rc=", r.returncode, "same=" + str("IDENTICAL" in r.stdout.upper()))
-    return r.returncode == 0 and "IDENTICAL" in r.stdout.upper()
+    if "not found" in out:
+        la, lb = a.with_suffix(".log"), b.with_suffix(".log")
+        if la.is_file() and lb.is_file():
+            r = run(la, lb)
+            out = (r.stdout or "") + (r.stderr or "")
+    last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else out.strip()[:120]
+    print("TEXT_DIFF", a.name, b.name, "rc=", r.returncode, "verdict=", last)
+    return r.returncode == 0 and last == "IDENTICAL"
 
 
 def main() -> int:
