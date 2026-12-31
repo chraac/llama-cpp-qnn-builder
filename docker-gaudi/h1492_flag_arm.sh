@@ -5,7 +5,7 @@
 set -u
 TAG="${H1492_FLAG_TAG:?need tag}"
 KIND="${H1492_FLAG_KIND:?need kind}"
-OUT=/mnt/run_logs/gaudi/h1492flag
+OUT="/mnt/run_logs/gaudi/h1492flag/${H1492_FLAG_RUN_ID:-default}"
 mkdir -p "$OUT"
 LOG="$OUT/$TAG.log"
 SUM="$OUT/$TAG.summary.txt"
@@ -53,6 +53,7 @@ MOCK=$(grep -ac 'MOCK launcher' "$LOG" || true)
     echo "TAG=$TAG"
     echo "KIND=$KIND"
     echo "ARM_RC=$rc"
+    echo "LIB_SO_MD5=$(md5sum ./libggml-gaudi.so | awk '{print $1}')"
     echo "KNOB_SP=${SP_VAL:-missing}"
     echo "KNOB_Q8KXN=${Q8_VAL:-missing}"
     echo "KNOB_BATCH=${BATCH_VAL:-missing}"

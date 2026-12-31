@@ -8,6 +8,7 @@ LOCK=/tmp/gaudi_card.lock
 HOST=chraac@192.168.1.115
 ROOT=/h/code/cpp/ml/llama-cpp-qnn-builder
 TOKEN="h1492flag_$$_$(date +%s)"
+RUN_ID="r$(date +%s)"
 our=0
 rel() { if [ "$our" = 1 ]; then ssh -o BatchMode=yes "$HOST" "if [ -f $LOCK/owner ] && [ \"\$(cat $LOCK/owner)\" = '$TOKEN' ]; then rm -rf $LOCK; fi" >/dev/null 2>&1; fi }
 trap rel EXIT INT TERM
@@ -37,10 +38,10 @@ R0=$(sshqn 'journalctl -k -b --no-pager | grep -c "Successfully finished resetti
 say "RESETS R0=$R0"
 
 stage_assets() { # role -> sets ABS_R
-    local rdir="~/gaudi-device-p3sp${1}flag"
+    local rdir; if [ "$1" = ctrl ]; then rdir="~/gaudi-device-p3sp1flag"; else rdir="~/gaudi-device-p3sp8flag"; fi
     ABS_R=$(sshqn "mkdir -p $rdir && cd $rdir && pwd" 2>/dev/null | tr -d '\r' | tail -1)
     [ -n "$ABS_R" ] || { say "STOP cannot resolve remote dir for $1"; exit 1; }
-    sshqn "mkdir -p '$ABS_R/build_gaudi/models' '$ABS_R/run_logs/gaudi/h1492flag'" >/dev/null 2>&1 || exit 1
+    sshqn "mkdir -p '$ABS_R/build_gaudi/models' '$ABS_R/run_logs/gaudi/h1492flag/$RUN_ID'" >/dev/null 2>&1 || exit 1
     local m="Qwen3.8-27B-q8.gguf" src="/home/chraac/gaudi-device/build_gaudi/models/Qwen3.8-27B-q8.gguf"
     if ! sshqn "test -e '$ABS_R/build_gaudi/models/$m'" 2>/dev/null; then
         sshqn "ln '$src' '$ABS_R/build_gaudi/models/$m' 2>/dev/null || cp --reflink=auto '$src' '$ABS_R/build_gaudi/models/$m'" || { say "STOP model stage failed $1"; exit 1; }
@@ -74,9 +75,9 @@ run_arm() { # role tag kind
     say "RUN tag=$tag role=$role kind=$kind tree=$tree"
     ./docker-gaudi/run_device.sh --host "$HOST" --build-dir "$tree" \
         --remote-dir "$rdir" --env COMPOSE_PROJECT_NAME=$proj --sync-check -- \
-        env H1492_FLAG_TAG="$tag" H1492_FLAG_KIND="$kind" bash ./h1492_flag_arm.sh
+        env H1492_FLAG_RUN_ID="$RUN_ID" H1492_FLAG_TAG="$tag" H1492_FLAG_KIND="$kind" bash ./h1492_flag_arm.sh
     local rrc=$?
-    local sum="$ROOT/run_logs/gaudi/device/h1492flag/${tag}.summary.txt"
+    local sum="$ROOT/run_logs/gaudi/device/h1492flag/$RUN_ID/${tag}.summary.txt"
     if [ ! -s "$sum" ]; then say "MISSING_SUM tag=$tag rrc=$rrc"; return 1; fi
     local kv rc sp q8 ba fl mock hl sha nb
     kv=$(tr -d '\r' < "$sum")
@@ -119,44 +120,58 @@ run_arm ctrl text_ctrl text || exit 1
 run_arm cand text_cand text || exit 1
 
 py="$(command -v python || command -v python3)"
-"$py" - "$ROOT/run_logs/gaudi/device/h1492flag" <<'PY'
+"$py" - "$ROOT/run_logs/gaudi/device/h1492flag/$RUN_ID" <<'PY'
 import os, re, sys
 out = sys.argv[1]
 cells = {'pp128': ([], []), 'pp256': ([], []), 'pp512': ([], []), 'tg64': ([], [])}
-bad_knob = 0
-for fn in sorted(os.listdir(out)):
+bad = 0
+expected_libs = {'ctrl': 'e0e49d703e6c1741b22f47c53013783e', 'cand': '50f9cc154388bf669123b78ffecd1942'}
+seen = 0
+for fn in sorted(os.listdir(out)) if os.path.isdir(out) else []:
     if not fn.endswith('.summary.txt'):
         continue
-    p = os.path.join(out, fn)
-    txt = open(p, encoding='utf-8', errors='replace').read()
-    if 'KNOB_SP=(unset)' not in txt:
-        bad_knob += 1
-    tag = dict(l.split('=', 1) for l in txt.splitlines() if '=' in l).get('TAG', '')
-    role = 'ctrl' if '_ctrl' in tag or tag.startswith('text_ctrl') else 'cand'
+    txt = open(os.path.join(out, fn), encoding='utf-8', errors='replace').read()
+    kv = dict(l.split('=', 1) for l in txt.splitlines() if '=' in l)
+    tag = kv.get('TAG', '')
+    role = 'ctrl' if ('_ctrl' in tag or tag == 'text_ctrl') else 'cand'
+    if not (kv.get('KNOB_SP') == '(unset)' and kv.get('KNOB_Q8KXN') == '(unset)' and kv.get('KNOB_BATCH') == '1'
+            and kv.get('ARM_RC') == '0' and kv.get('FAULT_LINES') == '0' and kv.get('MOCK_LINES') == '0'
+            and int(kv.get('HL225_LINES', '0')) > 0 and kv.get('LIB_SO_MD5') == expected_libs[role]):
+        bad += 1
+    if tag.startswith('pp_') or tag.startswith('tg64_'):
+        seen += 1
     for m in re.finditer(r'\|\s*(pp128|pp256|pp512|tg64)\s*\|\s*([\d.]+)\s*±\s*([\d.]+)\s*\|', txt):
         cells[m.group(1)][0 if role == 'ctrl' else 1].append(float(m.group(2)))
-# de-dup if dir has older files from prior runs: tags here are unique per launch
-widest = 0.0
+widest_pp = 0.0
+missing = 0
 for k in ('pp128', 'pp256', 'pp512', 'tg64'):
     c, a = cells[k]
-    if not c or not a:
-        print('CELL %s MISSING ctrl=%s cand=%s' % (k, c, a)); continue
+    if len(c) != (2 if k == 'tg64' else 3) or len(a) != (2 if k == 'tg64' else 3):
+        print('CELL %s BAD_COUNT ctrl=%s cand=%s' % (k, c, a)); missing += 1; continue
     cm, am = sum(c)/len(c), sum(a)/len(a)
     cs = 100.0*(max(c)-min(c))/cm if len(c) > 1 else 0.0
     as_ = 100.0*(max(a)-min(a))/am if len(a) > 1 else 0.0
-    w = max(cs, as_)
-    widest = max(widest, w)
+    sp = max(cs, as_)
+    if k != 'tg64':
+        widest_pp = max(widest_pp, sp)
     print('CELL %s ctrl_runs=%s cand_runs=%s ctrl_mean=%.3f cand_mean=%.3f delta_pct=%+.2f ctrl_sp=%.2f%% cand_sp=%.2f%%' % (k, c, a, cm, am, (am/cm-1)*100, cs, as_))
-sc = open(os.path.join(out, 'text_ctrl.summary.txt')).read() if os.path.exists(os.path.join(out, 'text_ctrl.summary.txt')) else ''
-sa = open(os.path.join(out, 'text_cand.summary.txt')).read() if os.path.exists(os.path.join(out, 'text_cand.summary.txt')) else ''
-def field(t, k):
-    m = re.search(r'^%s=(.*)$' % k, t, re.M)
+def fval(p, k):
+    if not os.path.exists(p): return 'missing'
+    m = re.search(r'^%s=(.*)$' % k, open(p, encoding='utf-8', errors='replace').read(), re.M)
     return m.group(1).strip() if m else 'missing'
-scsha, sash = field(sc, 'TEXT_SHA'), field(sa, 'TEXT_SHA')
-scnb, sanb = field(sc, 'TEXT_BYTES'), field(sa, 'TEXT_BYTES')
-text_ok = (scsha == sash and scnb == sanb and int(scnb) > 0 and scsha == 'bba18d9daf393ddd34d725575b9d8965e06e11b831a8b8c0aa9a1bb07d75985d')
+scsha, sash = fval(os.path.join(out, 'text_ctrl.summary.txt'), 'TEXT_SHA'), fval(os.path.join(out, 'text_cand.summary.txt'), 'TEXT_SHA')
+scnb, sanb = fval(os.path.join(out, 'text_ctrl.summary.txt'), 'TEXT_BYTES'), fval(os.path.join(out, 'text_cand.summary.txt'), 'TEXT_BYTES')
+text_ok = (scsha == sash and scnb == sanb and scnb.isdigit() and int(scnb) > 0 and scsha == 'bba18d9daf393ddd34d725575b9d8965e06e11b831a8b8c0aa9a1bb07d75985d')
+c512, a512 = cells['pp512'], cells['pp512']
+g512 = (sum(a512[1])/len(a512[1])/(sum(c512[0])/len(c512[0]))-1)*100 if len(c512[0]) == 3 and len(a512[1]) == 3 else -999
+ctg = cells['tg64'][0]; atg = cells['tg64'][1]
+gtg = (sum(atg)/len(atg)/(sum(ctg)/len(ctg))-1)*100 if ctg and atg else -999
+tgsp = (max(ctg)-min(ctg))/(sum(ctg)/len(ctg))*100 if len(ctg) == 2 else 999
+perf_ok = (missing == 0 and g512 > widest_pp and gtg >= -tgsp)
 print('TEXT ctrl_sha=%s(%sB) cand_sha=%s(%sB) match=%d' % (scsha, scnb, sash, sanb, 1 if text_ok else 0))
-print('KNOB_UNSET_ALL_ARMS=%d bad_files=%d' % (1 if bad_knob == 0 else 0, bad_knob))
+print('BARS missing=%d bad_arms=%d widest_pp_spread=%.2f%% pp512_gain=%.2f%% tg64_delta=%+.2f%% tg64_spread=%.2f%%' % (missing, bad, widest_pp, g512, gtg, tgsp))
+verdict = (bad == 0 and missing == 0 and seen == 10 and text_ok and perf_ok)
+print('[FLAG VERDICT] %s' % ('PASS' if verdict else 'FAIL'))
 PY
 
 REND=$(sshqn 'journalctl -k -b --no-pager | grep -c "Successfully finished resetting"' | tr -d '\r')
