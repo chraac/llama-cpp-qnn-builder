@@ -77,6 +77,14 @@ case "$STAGE" in
         exit 2 ;;
 esac
 
+# Python 3 (python3 on the card host; the offline dev box may only have python).
+PYBIN=""
+for _c in python3 python; do
+    if "$_c" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+        PYBIN="$_c"; break
+    fi
+done
+
 TREE="${H1493_AB_TREE:-/mnt/build_gaudi}"
 cd "$TREE" || exit 1
 OUT="${H1493_AB_OUT:-/mnt/run_logs/gaudi/h1493ab}"
@@ -150,7 +158,7 @@ fi
 # ---------------------------------------------------------------- helpers
 ANSI_RE='s/\x1b\[[0-9;]*m//g'
 # Fault tokens (phase3 list; 0 hits verified across historical clean logs).
-FAULT_RE='tpc_hbw_rresp_err|PMMU|completion STALLED|not completed|Compute error|Segmentation fault|device fault|exceeds LUT cache|MOCK launcher'
+FAULT_RE='tpc_hbw_rresp_err|PMMU|completion STALLED|not completed|Compute error|Segmentation fault|device fault|exceeds LUT cache|MOCK launcher|alloc failed'
 
 fault_lines() { # <log>
     local n
@@ -170,9 +178,10 @@ knob_line_of() { # <raw-log>
 tok_of() { # <raw-log> <knob-line> <VAR>
     local raw=$1 line=$2 var=$3 tok=""
     if [ -n "$line" ]; then
-        tok="$(printf '%s' "$line" | grep -aoE "$var=(\(unset\)|[0-9]+|[A-Za-z_]+)" | head -1)"
+        tok="$(printf '%s' "$line" | grep -aoE "$var=(\(unset\)|\(empty\)|[0-9]+|[A-Za-z_]+)" | head -1)"
     fi
-    [ -n "$tok" ] || tok="$(grep -aoE "$var=(\(unset\)|[0-9]+|[A-Za-z_]+)" "$raw" 2>/dev/null | head -1)"
+    # Fallback only inside the [gaudi-knobs] block, never the header echoes.
+    [ -n "$tok" ] || tok="$(awk '/\[gaudi-knobs\]/ { f=1 } f' "$raw" 2>/dev/null | grep -aoE "$var=(\(unset\)|\(empty\)|[0-9]+|[A-Za-z_]+)" | head -1)"
     printf '%s' "$tok"
 }
 
@@ -403,7 +412,7 @@ case "$STAGE" in
             echo "--- END $TAG/$sub rc=$rc elapsed_s=$elapsed ---" >> "$log"
             # h1477u4_arm.sh:153-165 extraction (text between "\n> " and
             # "\n\n[ Prompt:", ANSI stripped, [gaudi lines dropped).
-            python3 -I - "$out" "$txt" <<'PY'
+            "$PYBIN" -I - "$out" "$txt" <<'PY'
 import re, sys
 try:
     o = open(sys.argv[1], encoding="utf-8", errors="replace").read()

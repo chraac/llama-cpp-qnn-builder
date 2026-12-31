@@ -219,7 +219,8 @@ tok_of() { # <raw-log> <knob-line> <VAR>
     if [ -n "$line" ]; then
         tok="$(printf '%s' "$line" | grep -aoE "$var=(\(unset\)|\(empty\)|[0-9]+|[A-Za-z_]+)" | head -1)"
     fi
-    [ -n "$tok" ] || tok="$(grep -aoE "$var=(\(unset\)|\(empty\)|[0-9]+|[A-Za-z_]+)" "$raw" 2>/dev/null | head -1)"
+    # Fallback only inside the [gaudi-knobs] block, never the header echoes.
+    [ -n "$tok" ] || tok="$(awk '/\[gaudi-knobs\]/ { f=1 } f' "$raw" 2>/dev/null | grep -aoE "$var=(\(unset\)|\(empty\)|[0-9]+|[A-Za-z_]+)" | head -1)"
     printf '%s' "$tok"
 }
 
@@ -625,7 +626,7 @@ case "$STAGE" in
         sub=p327; prompt="$PROMPT327"
         log="$OUT/${TAG}.${sub}.log"; out="$OUT/${TAG}.${sub}.stdout"; err="$OUT/${TAG}.${sub}.stderr"
         txt="$OUT/${TAG}_${sub}.txt"
-        rc=0; t0; elapsed=0; bytes=0; sha=missing; gf=""
+        rc=0; elapsed=0; bytes=0; sha=missing; gf=""
         rm -f "$log" "$out" "$err" "$txt"
         {
             echo "=== h1492 ab text role=$ROLE tag=$TAG sub=$sub @ $(date -u +%FT%TZ) ==="

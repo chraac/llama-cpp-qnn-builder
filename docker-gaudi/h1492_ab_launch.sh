@@ -362,11 +362,28 @@ for key in keys:
             print("SP8U4_VS_%s model=%s test=%s gain_pct=%+.2f delta_ts=%+.3f pair_spread_ts=%.2f margin_ts=%+.3f a_mean=%.2f b_mean=%.2f" % (
                 a.upper(), model, test, c["pct"], c["delta"], c["spread"], c["margin"], c["ma"], c["mb"]))
 
-# --- pre-registered OPT-IN bar (sp8 vs off)
+# --- pre-registered OPT-IN bar (sp8 vs off; 1B guards off vs the pp512 winner)
 print("BAR_OPTIN label=OPT-IN-candidate knob=GGML_GAUDI_Q8_STRIP_STORE_PARTS=8 note=not_a_flagless_default_flip")
 bar_results = []
-def bar_item(name, model, test, kind, need):
-    c = cmp.get((model, test, "off", "sp8"))
+def cell_mean(model, test, role):
+    rs = cells.get((model, test), {}).get(role, [])
+    return mean(vals(rs)) if rs else None
+def winner_of_rows():
+    # Same rule as winner_role(): highest pp512 mean among sp8/sp8u4 vs off,
+    # tie prefers sp8. run_full measures the 1B guards on off and this winner.
+    off_m = cell_mean("27bq8", "pp512", "off")
+    cands = []
+    for role in ("sp8", "sp8u4"):
+        m = cell_mean("27bq8", "pp512", role)
+        if m is not None:
+            cands.append((role, m - (off_m if off_m is not None else 0.0)))
+    if not cands:
+        return "sp8"
+    cands.sort(key=lambda t: (-t[1], 0 if t[0] == "sp8" else 1))
+    return cands[0][0]
+guard_role = winner_of_rows()
+def bar_item(name, model, test, kind, need, b="sp8"):
+    c = cmp.get((model, test, "off", b))
     if c is None:
         print("BAR_OPTIN item=%s model=%s test=%s result=MISSING" % (name, model, test))
         bar_results.append("MISSING")
@@ -383,8 +400,8 @@ def bar_item(name, model, test, kind, need):
 bar_item("27bq8_pp512", "27bq8", "pp512", "gain_ge", 5.0)
 bar_item("27bq8_pp256", "27bq8", "pp256", "gain_ge", 3.0)
 bar_item("27bq8_tg64", "27bq8", "tg64", "within_spread", 0.0)
-bar_item("1bq8_pp32", "1bq8", "pp32", "within_spread", 0.0)
-bar_item("1bq8_tg16", "1bq8", "tg16", "within_spread", 0.0)
+bar_item("1bq8_pp32", "1bq8", "pp32", "within_spread", 0.0, guard_role)
+bar_item("1bq8_tg16", "1bq8", "tg16", "within_spread", 0.0, guard_role)
 if "FAIL" in bar_results:
     overall = "FAIL"
 elif "MISSING" in bar_results:

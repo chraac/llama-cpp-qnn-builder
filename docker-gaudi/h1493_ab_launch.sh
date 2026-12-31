@@ -110,7 +110,7 @@ CORPUS_NAME="h1363_ppl_corpus.txt"
 CTRL_REV_PREFIX="e2f8eb0d36"
 CTRL_LIB_MD5="482169ebc874a847eccbb628a27046a2"
 CTRL_TESTOPS_MD5="28d021be9fad8e80cd7439b3dc9bad3a"
-FAULT_RE='tpc_hbw_rresp_err|PMMU|completion STALLED|not completed|Compute error|Segmentation fault|device fault|exceeds LUT cache|MOCK launcher'
+FAULT_RE='tpc_hbw_rresp_err|PMMU|completion STALLED|not completed|Compute error|Segmentation fault|device fault|exceeds LUT cache|MOCK launcher|alloc failed'
 DIFF_FLAG='[H1493 TEXT DIFF — SUSPECT STALE L10 REPLAY / RACE]'
 
 if [ "$MODE" = list ]; then

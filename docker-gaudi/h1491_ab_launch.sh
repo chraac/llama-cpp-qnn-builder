@@ -89,8 +89,8 @@ _script_dir="$ROOT/docker-gaudi"
 
 MODE="${1:-quick}"
 case "$MODE" in
-    quick|rest|full|ppl|clean|list|summary) ;;
-    *) echo "usage: $0 [quick|rest|full|ppl|clean|list|summary]" >&2; exit 2 ;;
+    quick|rest|full|ppl|battery|clean|list|summary) ;;
+    *) echo "usage: $0 [quick|rest|full|ppl|battery|clean|list|summary]" >&2; exit 2 ;;
 esac
 
 HOST="${H1491_AB_HOST:-chraac@192.168.1.115}"
@@ -658,6 +658,8 @@ case "$MODE" in
         summarize ;;
     ppl)
         run_ppl ;;
+    battery)
+        run_stage cand battery battery_cand ;;
 esac
 
 REND="$(reset_count)"
