@@ -21,7 +21,7 @@ while :; do
     sleep 15
 done
 cd h:/code/cpp/ml/llama-cpp-qnn-builder || exit 1
-./docker-gaudi/run_device.sh --host "$HOST" --build-dir build_gaudi_p3_ctrl \
+./docker-gaudi/run_device.sh --host "$HOST" --build-dir h:/code/cpp/ml/llama-cpp-qnn-builder/build_gaudi_p3_ctrl \
     --remote-dir '~/gaudi-device-p3fctrl' --env COMPOSE_PROJECT_NAME=gaudi-p3fctrl --sync-check -- \
     env H1491_BAT_TAG=battery_ctrl_once bash ./h1491_ctrl_bat_arm.sh
 echo "RUN_DEVICE_RC=$?"

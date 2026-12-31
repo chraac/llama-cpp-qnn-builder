@@ -23,7 +23,7 @@ while :; do
     sleep 15
 done
 cd h:/code/cpp/ml/llama-cpp-qnn-builder || exit 1
-./docker-gaudi/run_device.sh --host "$HOST" --build-dir build_gaudi_h1486ps \
+./docker-gaudi/run_device.sh --host "$HOST" --build-dir h:/code/cpp/ml/llama-cpp-qnn-builder/build_gaudi_h1486ps \
     --remote-dir '~/gaudi-device-p3merge' --env COMPOSE_PROJECT_NAME=gaudi-p3merge --sync-check -- \
     bash ./h1494_all.sh
 echo "RUN_DEVICE_RC=$?"
