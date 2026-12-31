@@ -86,6 +86,7 @@ PPL_CHUNKS_SHA=$(printf '%s\n' "$CL" | grep -aoE '\[[0-9]+\][0-9]+\.[0-9]+,' | s
     echo "ARM_RC=$rc"
     echo "LIB_SO_MD5=$(md5sum ./libggml-gaudi.so | awk '{print $1}')"
     echo "DEQ_OBJ_MD5=$(md5sum ./kernels/dequant_q8_0_f16_gaudi2.o | awk '{print $1}')"
+    echo "DEQ4_OBJ_MD5=$(md5sum ./kernels/dequant_q4_0_f16_blk128_gaudi2.o | awk '{print $1}')"
     echo "TBO_MD5=$(md5sum ./test-backend-ops | awk '{print $1}')"
     echo "KNOB_SP=${SP_VAL:-missing}"
     echo "KNOB_Q8KXN=${Q8_VAL:-missing}"

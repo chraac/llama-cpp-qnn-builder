@@ -4,8 +4,10 @@
 #   cand = build_gaudi_q4sp8 (lane f6aaac44, GGML_GAUDI_Q4_STRIP_STORE_PARTS default 8 on serial loop)
 # All knobs UNSET via env -u on BOTH arms. Pre-registered bars fixed BEFORE run.
 set -u
+PROFILE="${Q4_LANE:-sp8}"
+case "$PROFILE" in sp8|un4) ;; *) echo "unknown Q4_LANE=$PROFILE (sp8|un4)" >&2; exit 2 ;; esac
 MODE="${1:-ab}"
-[ "$MODE" = ab ] || { echo "usage: $0 ab" >&2; exit 2; }
+[ "$MODE" = ab ] || { echo "usage: Q4_LANE=<sp8|un4> $0 ab" >&2; exit 2; }
 LOCK=/tmp/gaudi_card.lock
 HOST=chraac@192.168.1.115
 ROOT=/h/code/cpp/ml/llama-cpp-qnn-builder
@@ -17,8 +19,9 @@ trap rel EXIT INT TERM
 say() { echo "[$(date -u +%FT%TZ)] $*"; }
 sshqn() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 
+if [ "$PROFILE" = sp8 ]; then CTREE_LOCAL="$ROOT/build_gaudi_q4sp8"; else CTREE_LOCAL="$ROOT/build_gaudi_q4un4"; fi
 cp "$ROOT/docker-gaudi/h1497_q4flag_arm.sh" "$ROOT/build_gaudi_p3_sp8flag/h1497_q4flag_arm.sh" || exit 1
-cp "$ROOT/docker-gaudi/h1497_q4flag_arm.sh" "$ROOT/build_gaudi_q4sp8/h1497_q4flag_arm.sh" || exit 1
+cp "$ROOT/docker-gaudi/h1497_q4flag_arm.sh" "$CTREE_LOCAL/h1497_q4flag_arm.sh" || exit 1
 
 t0=$(date +%s)
 while :; do
@@ -40,7 +43,7 @@ say "RESETS R0=$R0 (gate is r == R0 per arm)"
 
 stage_assets() {
     local role=$1 rdir
-    if [ "$role" = ctrl ]; then rdir='~/gaudi-device-p3sp8flag'; else rdir='~/gaudi-device-p3q4sp8'; fi
+    if [ "$role" = ctrl ]; then rdir='~/gaudi-device-p3sp8flag'; elif [ "$PROFILE" = sp8 ]; then rdir='~/gaudi-device-p3q4sp8'; else rdir='~/gaudi-device-p3q4un4'; fi
     local abs_r
     abs_r=$(sshqn "mkdir -p $rdir && cd $rdir && pwd" 2>/dev/null | tr -d '\r' | tail -1)
     [ -n "$abs_r" ] || { say "STOP cannot resolve remote dir for $role"; exit 1; }
@@ -74,8 +77,10 @@ run_arm() { # role tag kind
     local role=$1 tag=$2 kind=$3 tree rdir proj
     if [ "$role" = ctrl ]; then
         tree="$ROOT/build_gaudi_p3_sp8flag"; rdir='~/gaudi-device-p3sp8flag'; proj=gaudi-p3sp8flag
-    else
+    elif [ "$PROFILE" = sp8 ]; then
         tree="$ROOT/build_gaudi_q4sp8"; rdir='~/gaudi-device-p3q4sp8'; proj=gaudi-p3q4sp8
+    else
+        tree="$ROOT/build_gaudi_q4un4"; rdir='~/gaudi-device-p3q4un4'; proj=gaudi-p3q4un4
     fi
     local abs_remote
     abs_remote=$(sshqn "mkdir -p $rdir && cd $rdir && pwd" 2>/dev/null | tr -d '\r' | tail -1)
@@ -99,7 +104,7 @@ run_arm() { # role tag kind
     mock=$(printf '%s\n' "$kv" | grep '^MOCK_LINES=' | cut -d= -f2)
     hl=$(printf '%s\n' "$kv" | grep '^HL225_LINES=' | cut -d= -f2)
     lmd5=$(printf '%s\n' "$kv" | grep '^LIB_SO_MD5=' | cut -d= -f2)
-    say "ARM_DONE tag=$tag rrc=$rrc rc=$rc sp=$sp q4sp=$qsp q4kxn=$q4k q8kxn=$q8k batch=$ba fault=$fl mock=$mock hl225=$hl lib=$lmd5"
+    say "LANE=$PROFILE ARM_DONE tag=$tag rrc=$rrc rc=$rc sp=$sp q4sp=$qsp q4kxn=$q4k q8kxn=$q8k batch=$ba fault=$fl mock=$mock hl225=$hl lib=$lmd5"
     local R
     R=$(sshqn 'journalctl -k -b --no-pager | grep -c "Successfully finished resetting"' | tr -d '\r')
     if [ "$R" != "$R0" ]; then say "STOP reset changed $R0 -> $R"; exit 4; fi
@@ -136,10 +141,19 @@ run_arm ctrl bat_ctrl battery || exit 1
 run_arm cand bat_cand battery || exit 1
 
 py="$(command -v python || command -v python3)"
-"$py" - "$ROOT/run_logs/gaudi/device/h1497q4_$RUN_ID" <<'PY'
+"$py" - "$ROOT/run_logs/gaudi/device/h1497q4_$RUN_ID" "$PROFILE" <<'PY'
 import math, os, re, sys
 out = sys.argv[1]
-expected_libs = {'ctrl': '50f9cc154388bf669123b78ffecd1942', 'cand': '30e227f01cd94d34bea987b55aa87442'}
+profile = sys.argv[2]
+ctrl_lib = '50f9cc154388bf669123b78ffecd1942'
+ctrl_deq4 = '2ed50dcd3165f0bfd2b84d282cf87541'
+if profile == 'sp8':
+    expected_libs = {'ctrl': ctrl_lib, 'cand': '30e227f01cd94d34bea987b55aa87442'}
+    expected_deq4 = {'ctrl': ctrl_deq4, 'cand': ctrl_deq4}
+else:
+    # un4 lane: host libggml-gaudi.so unchanged from ctrl; differs ONLY in dequant_q4_0_f16_blk128 .o
+    expected_libs = {'ctrl': ctrl_lib, 'cand': ctrl_lib}
+    expected_deq4 = {'ctrl': ctrl_deq4, 'cand': '3ceae580610d55f2e5a319baa836a515'}
 kvs = {}
 for fn in sorted(os.listdir(out)) if os.path.isdir(out) else []:
     if not fn.endswith('.summary.txt'):
@@ -151,12 +165,13 @@ for fn in sorted(os.listdir(out)) if os.path.isdir(out) else []:
 bad = []
 for tag, (kv, txt) in sorted(kvs.items()):
     role = 'ctrl' if '_ctrl' in tag else 'cand'
-    ok = (kv.get('ARM_RC') == '0' and kv.get('KNOB_SP') == '(unset)' and kv.get('KNOB_Q4SP') == '(unset)'
+    ok = (kv.get('ARM_RC') == '0' and kv.get('KNOB_SP') == '(unset)' and (kv.get('KNOB_Q4SP') == '(unset)' or profile == 'un4')
           and kv.get('KNOB_Q4KXN') == '(unset)' and kv.get('KNOB_Q8KXN') == '(unset)'
           and kv.get('KNOB_HOST_STAGE') == '(unset)'
           and kv.get('KNOB_BATCH') == '1' and kv.get('FAULT_LINES') == '0'
           and kv.get('MOCK_LINES') == '0' and int(kv.get('HL225_LINES', '0')) > 0
-          and kv.get('LIB_SO_MD5') == expected_libs[role])
+          and kv.get('LIB_SO_MD5') == expected_libs[role]
+          and kv.get('DEQ4_OBJ_MD5') == expected_deq4[role])
     if not ok:
         bad.append(tag)
 print('SUMMARY_FILES=%d EXPECTED=24 BAD_ARMS=%d %s' % (len(kvs), len(bad), bad))
@@ -232,7 +247,7 @@ batt_ok = bool(bm_c and bm_a and bm_c.groups() == bm_a.groups() and bm_c.group(1
 print('BATTERY ctrl=[%s] cand=[%s] PASS=%d' % (b_c, b_a, 1 if batt_ok else 0))
 
 verdict = (len(kvs) == 24 and len(bad) == 0 and perf_ok and tg_ok and text_ok and trace_ok and ppl_ok and batt_ok)
-print('[Q4 FLAG VERDICT] %s' % ('PASS' if verdict else 'FAIL'))
+print('[Q4 FLAG VERDICT profile=%s] %s' % (profile, 'PASS' if verdict else 'FAIL'))
 PY
 
 REND=$(sshqn 'journalctl -k -b --no-pager | grep -c "Successfully finished resetting"' | tr -d '\r')
