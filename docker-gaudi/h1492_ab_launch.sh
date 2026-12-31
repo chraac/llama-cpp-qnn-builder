@@ -130,7 +130,7 @@ _script_dir="$ROOT/docker-gaudi"
 
 MODE="${1:-optin}"
 case "$MODE" in
-    trace|optin|full|ppl|summary|list|clean|shipgate) ;;
+    trace|optin|full|ppl|summary|list|clean|shipgate|shipbat) ;;
     *) echo "usage: $0 [trace|optin|full|ppl|summary|list|clean]" >&2; exit 2 ;;
 esac
 
@@ -1181,7 +1181,7 @@ case "$MODE" in
         run_stage off text text_off
         run_stage sp8 text text_sp8
         run_stage sp8u4 text text_sp8u4
-        local trc8=0 trcu=0
+        trc8=0; trcu=0
         run_text_compare off sp8 || trc8=$?
         run_text_compare off sp8u4 || trcu=$?
         if [ "$trc8" != 0 ] || [ "$trcu" != 0 ]; then
@@ -1217,6 +1217,35 @@ print('SHIPGATE_BAT_ALL_SAME=%d' % same)
 PY
         summarize || true
         say "SHIPGATE_DONE text_sp8_rc=$trc8 text_sp8u4_rc=$trcu" ;;
+    shipbat)
+        run_stage off battery battery_off_sb
+        run_stage sp8 battery battery_sp8_sb
+        run_stage sp8u4 battery battery_sp8u4_sb
+        py="$(find_py)" || { say "SHIPBAT: no python3/python"; exit 8; }
+        "$py" - "$OUT_LOCAL" <<'PY'
+import os, sys
+def kv(p):
+    d = {}
+    for line in open(p, encoding='utf-8', errors='replace'):
+        if '=' in line:
+            k, v = line.rstrip('\r\n').split('=', 1)
+            d[k] = v
+    return d
+out = sys.argv[1]
+bo = kv(os.path.join(out, 'battery_off_sb.summary.txt'))
+same = 1
+for r in ('sp8', 'sp8u4'):
+    br = kv(os.path.join(out, 'battery_%s_sb.summary.txt' % r))
+    ok = (bo.get('BATTERY_OK') == '1' and br.get('BATTERY_OK') == '1'
+          and bo.get('BATTERY_PASSED') == br.get('BATTERY_PASSED')
+          and bo.get('BATTERY_TOTAL') == br.get('BATTERY_TOTAL')
+          and bo.get('BATTERY_FAIL_SHA') == br.get('BATTERY_FAIL_SHA'))
+    print('SHIPBAT_BAT %s ok=%d line=%s pass/total=%s/%s fail_sha=%s strict_allpass=%s' % (r, 1 if ok else 0, br.get('BATTERY_LINE'), br.get('BATTERY_PASSED'), br.get('BATTERY_TOTAL'), br.get('BATTERY_FAIL_SHA'), br.get('BATTERY_STRICT_ALLPASS')))
+    if not ok:
+        same = 0
+print('SHIPBAT_ALL_SAME=%d off_line=%s off_pass/total=%s/%s off_strict=%s' % (same, bo.get('BATTERY_LINE'), bo.get('BATTERY_PASSED'), bo.get('BATTERY_TOTAL'), bo.get('BATTERY_STRICT_ALLPASS')))
+PY
+        say "SHIPBAT_DONE" ;;
     full)
         run_full ;;
     ppl)
