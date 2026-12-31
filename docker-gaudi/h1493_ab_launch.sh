@@ -298,10 +298,12 @@ else:
 # ---- battery
 def bat(role):
     d = read_kv(os.path.join(out, "battery_%s_r1.summary.txt" % role))
-    return d.get("BATTERY_LINE", "missing"), d.get("BATTERY_OK", "missing")
-bo_line, bo_ok = bat("off")
-bn_line, bn_ok = bat("on")
-battery_ok = 1 if (bo_ok == "1" and bn_ok == "1" and bo_line == "808/808" and bn_line == "808/808") else 0
+    ok = (d.get("BATTERY_OK") == "1" and d.get("BATTERY_PASSED") == "808"
+          and d.get("BATTERY_TOTAL") == "808")
+    return d.get("BATTERY_LINE", "missing"), d.get("BATTERY_OK", "missing"), ok
+bo_line, bo_ok, bo_good = bat("off")
+bn_line, bn_ok, bn_good = bat("on")
+battery_ok = 1 if (bo_good and bn_good) else 0
 print("BATTERY off=%s ok=%s on=%s ok=%s" % (bo_line, bo_ok, bn_line, bn_ok))
 print("BATTERY_STATUS=%s" % ("PASS" if battery_ok else "FAIL_OR_MISSING"))
 
@@ -635,7 +637,11 @@ run_stage() { # <role> <stage> <tag> [timeout_s]
             fmsg=""
         done
         if [ -n "$fmsg" ]; then say "FAULT_HIT tag=$tag sample: $fmsg"; exit 6; fi
-        case "$why" in *fault_lines*) exit 6 ;; esac
+        case "${fault:-0}" in
+            ''|*[!0-9]*) ;;
+            *) [ "$fault" != 0 ] && exit 6 ;;
+        esac
+        [ "$local_fault" != 0 ] && exit 6
         if [ "$rc" != 0 ]; then exit "$rc"; fi
         exit 8
     fi
@@ -770,6 +776,9 @@ case "$MODE" in
         fi
         run_stage off battery battery_off_r1
         run_stage on  battery battery_on_r1
+        # L10 mini-stage rides at the end of optin so the opt-in gate is
+        # self-contained (L10 hits > 0 is part of the pre-registered bar).
+        run_stage on  l10trace l10trace_on_r1
         summarize ;;
 
     l10trace)

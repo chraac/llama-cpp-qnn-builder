@@ -678,7 +678,7 @@ TREE_CTRL_ABS="$(cd "$TREE_CTRL" 2>/dev/null && pwd)" || { echo "gate: ctrl tree
 TREE_PROD_ABS="${TREE_PROD_ABS%/}"
 TREE_CTRL_ABS="${TREE_CTRL_ABS%/}"
 for t in "$TREE_PROD_ABS" "$TREE_CTRL_ABS"; do
-    for f in llama-bench llama-cli llama-perplexity test-backend-ops libggml-gaudi.so libscal.so libhl_logger.so kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin kernels/dequant_q8_0_f16_gaudi2.o; do
+    for f in llama-bench llama-cli llama-perplexity test-backend-ops libggml-gaudi.so libscal.so libhl_logger.so kernels/tpc_func_lut.bin kernels/tpc_func_lut32.bin kernels/dequant_q8_0_f16_gaudi2.o kernels/cast_f32_to_f16_gaudi2.o kernels/cast_f16_to_f32_gaudi2.o kernels/cast_f16_to_f32_u4_gaudi2.o; do
         [ -f "$t/$f" ] || { echo "gate: tree lacks $f: $t" >&2; exit 1; }
     done
 done

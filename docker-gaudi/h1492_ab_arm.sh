@@ -232,19 +232,17 @@ knob_val() { # <VAR=value token> -> value, or "(missing)"
 # the LAUNCH_TIMING=1 teardown lines. Last line wins (one backend per process
 # for llama-bench/llama-cli/llama-perplexity; test-backend-ops one backend).
 parse_l10() { # <log>
-    local line v2 cen r
+    local log=$1 line v2 cen r
     R_L10_HITS=""; R_L10_MISSES=""; R_L10_PCT=""; R_L10_STORED=""; R_L10_KEYS=""; R_L10_REFUSED=""
-    line="$(grep -a 'L10 pass cache FINAL:' "$1" 2>/dev/null | tail -1 | tr -d '\r')"
+    line="$(grep -a 'L10 pass cache FINAL:' "$log" 2>/dev/null | tail -1 | tr -d '\r')"
     if [ -n "$line" ]; then
         r="$(printf '%s' "$line" | sed -nE 's/.*FINAL: ([0-9]+) hits, ([0-9]+) misses \(([0-9.]+) % hit\), ([0-9]+) stored, ([0-9]+) keys.*/\1 \2 \3 \4 \5/p')"
         if [ -n "$r" ]; then
-            set -- $r
-            R_L10_HITS="${1:-}"; R_L10_MISSES="${2:-}"; R_L10_PCT="${3:-}"
-            R_L10_STORED="${4:-}"; R_L10_KEYS="${5:-}"
+            read -r R_L10_HITS R_L10_MISSES R_L10_PCT R_L10_STORED R_L10_KEYS <<< "$r"
         fi
     fi
-    v2="$(grep -a 'L10 pass cache v2:' "$1" 2>/dev/null | tail -1 | tr -d '\r')"
-    cen="$(grep -a 'L10 census:' "$1" 2>/dev/null | tail -1 | tr -d '\r')"
+    v2="$(grep -a 'L10 pass cache v2:' "$log" 2>/dev/null | tail -1 | tr -d '\r')"
+    cen="$(grep -a 'L10 census:' "$log" 2>/dev/null | tail -1 | tr -d '\r')"
     r=""
     if [ -n "$v2" ]; then
         r="$(printf '%s' "$v2" | sed -nE 's/.*refused: ([0-9]+) holds, ([0-9]+) repack-gen, ([0-9]+) xgen, ([0-9]+) caps, ([0-9]+) moe-ids, ([0-9]+) token-cache.*/\1 \2 \3 \4 \5 \6/p')"
@@ -570,9 +568,10 @@ case "$STAGE" in
         parse_common "$LOG"
         ENG="$(grep -ac 'Q8 strip ENGAGED' "$LOG" 2>/dev/null || true)"; ENG="$(printf '%s' "${ENG:-0}" | tr -d '\r')"
         # BATCH_TRACE line: "ggml-gaudi: batch op N: <kernel> parts P in .. out .. deps .. slots .."
-        # fields: $1=ggml-gaudi: $2=batch $3=op $4=N: $5=<kernel> $6=parts $7=P
+        # grep -o keeps the substring "batch op N: <kernel> parts P":
+        # fields $1=batch $2=op $3=N: $4=<kernel> $5=parts $6=P
         TRACE_LINE="$(grep -aoE 'batch op [0-9]+: ggml_cast_f16_to_f32(_u4)? parts [0-9]+' "$LOG" 2>/dev/null \
-            | awk '{ k=$5; p=$7+0; if (p > maxp) maxp=p; names[k]=1 } END { s=""; for (n in names) s = s (s==""?"":",") n; print maxp+0, (s==""?"none":s) }' | tr -d '\r')"
+            | awk '{ k=$4; p=$6+0; if (p > maxp) maxp=p; names[k]=1 } END { s=""; for (n in names) s = s (s==""?"":",") n; print maxp+0, (s==""?"none":s) }' | tr -d '\r')"
         PARTS_MAX="${TRACE_LINE%% *}"; KERN_SEEN="${TRACE_LINE#* }"
         PUB_MAX="$(grep -aoE 'published op [0-9]+ \([0-9]+ part\(s\)\)' "$LOG" 2>/dev/null \
             | sed -nE 's/.*\(([0-9]+) part\(s\)\).*/\1/p' | sort -n | tail -1 | tr -d '\r')"
