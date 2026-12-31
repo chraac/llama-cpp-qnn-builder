@@ -43,15 +43,24 @@
 # Stages:
 #   quick   trace8 on ctrl then cand (assert ctrl ENGAGED=0 & REFUSED32>0,
 #           cand ENGAGED>0 & REFUSED8>0 -> [H1491 TRACE GATE] PASS/FAIL), then
-#           pp8/pp16/pp32 ABBA: pair 1 ctrl,cand; pair 2 cand,ctrl (4 runs/cell)
-#   rest    pp4/pp24/pp64/tg64 ABBA (4 runs/cell); bench_1b on ctrl then cand;
-#           text on ctrl then cand (sha256 compare + non-empty guard; on
-#           mismatch print TEXT_MISMATCH_RUN_PPL_NEXT and exit 9 WITHOUT running
-#           ppl); battery on cand flagless
+#           bench_pp_low (ONE process = -p 8,16,32, 3 rows) ABBA: pair 1
+#           ctrl,cand; pair 2 cand,ctrl (4 multi-p processes; each arm 2 runs
+#           x -r 5 at pp8/pp16/pp32). Tags: pp_low_{ctrl,cand}_r{1,2}.
+#   rest    bench_pp_rest (ONE process = -p 4,24,64, 3 rows) ABBA (4 processes;
+#           tags pp_rest_*); bench_tg64 (explicit -p 0 -n 64) ABBA (4
+#           processes; tags tg64_*); bench_1b on ctrl then cand; text on ctrl
+#           then cand (sha256 compare + non-empty guard; on mismatch print
+#           TEXT_MISMATCH_RUN_PPL_NEXT and exit 9 WITHOUT running ppl);
+#           battery on cand flagless.
 #   full    quick then rest (pauses after quick; `rest` is the no-trace rerun)
 #   ppl     llama-perplexity 60x512 on ctrl then cand (run after a mismatch)
+#   clean   remove the two lanes' remote run_logs/gaudi/h1491ab/ and the local
+#           arms.tsv (only place arms.tsv is ever cleared; otherwise append)
 #   list    print the plan
-#   summary re-print the summary table from the fetched arms.tsv
+#   summary re-print the summary table from the fetched arms.tsv (aggregates
+#           by actual test column, keyed (tag, model, test) so the 3 rows of a
+#           grouped run and both ABBA pairs all survive; history of quick and
+#           rest is preserved across invocations)
 #
 # Lock: /tmp/gaudi_card.lock on the card host, acquired ONCE for the whole
 # run: lock-absent check + card idle (docker ps -q == 0, ps -eo comm= has no
@@ -80,8 +89,8 @@ _script_dir="$ROOT/docker-gaudi"
 
 MODE="${1:-quick}"
 case "$MODE" in
-    quick|rest|full|ppl|list|summary) ;;
-    *) echo "usage: $0 [quick|rest|full|ppl|list|summary]" >&2; exit 2 ;;
+    quick|rest|full|ppl|clean|list|summary) ;;
+    *) echo "usage: $0 [quick|rest|full|ppl|clean|list|summary]" >&2; exit 2 ;;
 esac
 
 HOST="${H1491_AB_HOST:-chraac@192.168.1.115}"
@@ -98,15 +107,17 @@ LOCK_POLL_S="${H1491_AB_LOCK_POLL_S:-10}"
 ARM_SRC="$_script_dir/h1491_ab_arm.sh"
 OUT_LOCAL="run_logs/gaudi/device/h1491ab"
 LOCK="/tmp/gaudi_card.lock"
-PT_QUICK=(bench_pp8 bench_pp16 bench_pp32)
-PT_REST=(bench_pp4 bench_pp24 bench_pp64 bench_tg64)
+PT_QUICK=(bench_pp_low)
+PT_REST=(bench_pp_rest bench_tg64)
 FAULT_RE='tpc_hbw_rresp_err|PMMU|completion STALLED|not completed|Compute error|Segmentation fault|device fault|exceeds LUT cache|MOCK launcher|alloc failed'
 
 if [ "$MODE" = list ]; then
-    echo "quick: trace8 gate (ctrl, cand); ABBA pp8 pp16 pp32 (4 runs/cell)"
-    echo "rest : ABBA pp4 pp24 pp64 tg64 (4 runs/cell); bench_1b ctrl,cand; text ctrl,cand (sha256); battery cand"
+    echo "quick: trace8 gate (ctrl, cand); bench_pp_low (-p 8,16,32, ONE process) ABBA x2 pairs = 4 processes (tags pp_low_{ctrl,cand}_r{1,2})"
+    echo "rest : bench_pp_rest (-p 4,24,64, ONE process) ABBA = 4 processes; bench_tg64 (-p 0 -n 64) ABBA = 4 processes;"
+    echo "       bench_1b ctrl,cand; text ctrl,cand (sha256); battery cand"
     echo "full : quick then rest"
     echo "ppl  : ppl ctrl,cand"
+    echo "clean: remove remote <lane>/run_logs/gaudi/h1491ab/ and local arms.tsv (otherwise arms.tsv is append-only)"
     exit 0
 fi
 
@@ -119,24 +130,36 @@ ts_num() { case "$1" in ''|*[!0-9.]*|*.*.*) return 1 ;; *) return 0 ;; esac; }
 
 # ------------------------------------------------------------ summary only
 summarize() {
-    local tsv="$OUT_LOCAL/arms.tsv" py="" c
+    local py="" c files=()
     for c in python3 python; do
         if "$c" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then py="$c"; break; fi
     done
     [ -n "$py" ] || { echo "STOP: no python3/python for the summary" >&2; return 1; }
-    [ -s "$tsv" ] || { echo "STOP: arms.tsv missing/empty: $tsv" >&2; return 1; }
-    "$py" - "$tsv" <<'PY' | tee -a "$LOG"
+    # Per-role snapshots (arms_ctrl.tsv, arms_cand.tsv) carry the full history
+    # of each lane; arms.tsv is the last-fetched lane file (same rows, deduped).
+    for c in "$OUT_LOCAL/arms_ctrl.tsv" "$OUT_LOCAL/arms_cand.tsv" "$OUT_LOCAL/arms.tsv"; do
+        [ -s "$c" ] && files+=("$c")
+    done
+    if [ "${#files[@]}" = 0 ]; then
+        echo "STOP: no arms.tsv / arms_<role>.tsv under $OUT_LOCAL" >&2
+        return 1
+    fi
+    "$py" - "${files[@]}" <<'PY' | tee -a "$LOG"
 import sys, collections
-path = sys.argv[1]
 rows = {}
-with open(path, encoding="utf-8", errors="replace") as f:
-    hdr = f.readline().rstrip("\r\n").split("\t")
-    for line in f:
-        p = line.rstrip("\r\n").split("\t")
-        if len(p) < len(hdr):
-            continue
-        r = dict(zip(hdr, p))
-        rows[r.get("tag", "")] = r   # last row per tag wins (reruns)
+for path in sys.argv[1:]:
+    with open(path, encoding="utf-8", errors="replace") as f:
+        hdr = f.readline().rstrip("\r\n").split("\t")
+        for line in f:
+            p = line.rstrip("\r\n").split("\t")
+            if len(p) < len(hdr):
+                continue
+            r = dict(zip(hdr, p))
+            # Key by (tag, model, test): a grouped multi-p run emits 3 rows
+            # that share one tag but have distinct test labels, and rows are
+            # appended across quick/rest/reruns (never cleared except `clean`).
+            # A rerun of the same tag overwrites its own rows only (last wins).
+            rows[(r.get("tag", ""), r.get("model", ""), r.get("test", ""))] = r
 cells = collections.defaultdict(lambda: {"ctrl": [], "cand": []})
 for r in rows.values():
     if not r.get("stage", "").startswith("bench_"):
@@ -150,7 +173,7 @@ for r in rows.values():
     cells[(r.get("model", "?"), r.get("test", "?"))][r["role"]].append(ts)
 order = {"pp4": 0, "pp8": 1, "pp16": 2, "pp24": 3, "pp32": 4, "pp64": 5, "tg64": 6, "tg16": 7}
 keys = sorted(cells.keys(), key=lambda k: (k[0], order.get(k[1], 99), k[1]))
-print("SUMMARY arms.tsv=%s cells=%d tags=%d" % (path, len(keys), len(rows)))
+print("SUMMARY arms files=%s cells=%d rowkeys=%d" % (",".join(sys.argv[1:]), len(keys), len(rows)))
 widest_ts = -1.0; widest_where = ""; widest_rel = 0.0
 min_margin = None; min_where = ""; min_abs = None; min_abs_where = ""
 for model, test in keys:
@@ -386,6 +409,15 @@ run_stage() { # <role> <stage> <tag> [timeout_s]
     esac
     say "ARM_START stage=$stage role=$role tag=$tag resets_before=$R0"
     run_arm "$role" "$stage" "$tag" "$to" || rc=$?
+    # Each lane has its OWN remote <lane>/run_logs/gaudi/h1491ab/arms.tsv (its
+    # full history), but run_device.sh fetches both lanes into the same local
+    # dir, so the second lane's arms.tsv would overwrite the first's. Snapshot
+    # the just-fetched file per role (rows filtered by the role column) for the
+    # summary; the per-role snapshots survive across quick/rest until `clean`.
+    if [ -f "$OUT_LOCAL/arms.tsv" ]; then
+        awk -F'\t' -v r="$role" 'NR==1 { print; next } $2 == r { print }' "$OUT_LOCAL/arms.tsv" > "$OUT_LOCAL/arms_${role}.tsv.tmp" \
+            && mv -f "$OUT_LOCAL/arms_${role}.tsv.tmp" "$OUT_LOCAL/arms_${role}.tsv"
+    fi
     # ---- reset count asserted fresh after EVERY stage; abort on any change
     r1="$(reset_count)"
     case "$r1" in
@@ -440,6 +472,21 @@ run_stage() { # <role> <stage> <tag> [timeout_s]
             if ! ts_num "$ts" || ! awk -v t="$ts" 'BEGIN{exit !(t>0)}'; then
                 say "GATE $tag FAIL: RESULT_TS='${ts:-missing}'"; exit 8
             fi ;;
+        bench_pp_low|bench_pp_rest)
+            # grouped multi-p: ONE process, 3 rows with real labels.
+            local want_tests t nres nmatch=0
+            if [ "$stage" = bench_pp_low ]; then want_tests="pp8 pp16 pp32"; else want_tests="pp4 pp24 pp64"; fi
+            nres=$(grep -ac '^RESULT sub=' "$sum" 2>/dev/null || true); nres=$(printf '%s' "${nres:-0}" | tr -d '\r')
+            if [ "$nres" != 3 ]; then say "GATE $tag FAIL: $stage RESULT lines $nres != 3"; exit 8; fi
+            for t in $want_tests; do
+                if grep -q "^RESULT sub=$t test=$t ts=[0-9]" "$sum" 2>/dev/null; then
+                    nmatch=$(( nmatch + 1 ))
+                else
+                    say "GATE $tag FAIL: $stage missing/invalid RESULT line for $t"
+                fi
+            done
+            if [ "$nmatch" != 3 ]; then exit 8; fi
+            if grep -q '^RESULT sub=.* ts=-' "$sum" 2>/dev/null; then say "GATE $tag FAIL: $stage empty ts row"; exit 8; fi ;;
         bench_1b)
             local nres; nres=$(grep -ac '^RESULT sub=' "$sum" 2>/dev/null || true); nres=$(printf '%s' "${nres:-0}" | tr -d '\r')
             if [ "$nres" != 4 ]; then say "GATE $tag FAIL: bench_1b RESULT lines $nres != 4"; exit 8; fi
@@ -566,6 +613,20 @@ run_ppl() {
     say "PPL_FINAL cand=$(sum_val "$OUT_LOCAL/ppl_cand.summary.txt" PPL_FINAL) line=$(sum_val "$OUT_LOCAL/ppl_cand.summary.txt" PPL_FINAL_LINE)"
 }
 
+# ------------------------------------------------------------ clean
+do_clean() {
+    local role abs
+    for role in ctrl cand; do
+        if [ "$role" = ctrl ]; then abs="$REMOTE_CTRL_ABS"; else abs="$REMOTE_CAND_ABS"; fi
+        sshqn "rm -rf '$abs/run_logs/gaudi/h1491ab' && mkdir -p '$abs/run_logs/gaudi/h1491ab'" >/dev/null 2>&1 \
+            || { say "STOP: clean failed role=$role ($abs)"; return 1; }
+        say "CLEAN role=$role removed $abs/run_logs/gaudi/h1491ab"
+    done
+    rm -f "$OUT_LOCAL/arms.tsv" "$OUT_LOCAL"/arms_*.tsv
+    say "CLEAN local removed $OUT_LOCAL/arms.tsv $OUT_LOCAL/arms_*.tsv"
+    return 0
+}
+
 # ------------------------------------------------------------ main
 say "START mode=$MODE host=$HOST ctrl=$TREE_CTRL_ABS@$PROJ_CTRL cand=$TREE_CAND_ABS@$PROJ_CAND"
 lock_acquire || exit 5
@@ -578,6 +639,11 @@ stage_assets ctrl || exit 1
 stage_assets cand || exit 1
 
 case "$MODE" in
+    clean)
+        do_clean || exit 1
+        say "DONE mode=clean"
+        lock_release
+        exit 0 ;;
     quick)
         trace_gate
         run_abba_cells "${PT_QUICK[@]}"

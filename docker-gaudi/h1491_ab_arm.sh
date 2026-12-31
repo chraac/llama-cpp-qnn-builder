@@ -13,6 +13,12 @@
 #                bench_tg64  27B Q8 llama-bench, ONE process:
 #                             -p L -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v
 #                bench_tg64   -p 0 -n 64 -r 5 -ngl 99 -nkvo 0 -lm dio -v
+#                bench_pp_low  ONE 27B Q8 process, grouped low floor cells:
+#                             -p 8,16,32 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v;
+#                             3 arms.tsv rows (real labels pp8 pp16 pp32)
+#                bench_pp_rest ONE 27B Q8 process, grouped rest cells:
+#                             -p 4,24,64 -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v;
+#                             3 arms.tsv rows (real labels pp4 pp24 pp64)
 #                bench_1b     1B Q8_0 guards: pp8, pp16, pp32
 #                             (-p L -n 0 -r 5 -ngl 99 -lm dio -v, NO -nkvo) and
 #                             tg16 (-p 0 -n 16 ...); 4 SEQUENTIAL llama-bench
@@ -60,9 +66,9 @@ case "$ROLE" in
 esac
 case "$STAGE" in
     bench_pp4|bench_pp8|bench_pp16|bench_pp24|bench_pp32|bench_pp64|bench_tg64|\
-    bench_1b|trace8|text|battery|ppl) ;;
+    bench_pp_low|bench_pp_rest|bench_1b|trace8|text|battery|ppl) ;;
     *)
-        echo "usage: $0 <ctrl|cand> <bench_pp4|bench_pp8|bench_pp16|bench_pp24|bench_pp32|bench_pp64|bench_tg64|bench_1b|trace8|text|battery|ppl>" >&2
+        echo "usage: $0 <ctrl|cand> <bench_pp4|bench_pp8|bench_pp16|bench_pp24|bench_pp32|bench_pp64|bench_tg64|bench_pp_low|bench_pp_rest|bench_1b|trace8|text|battery|ppl>" >&2
         exit 2 ;;
 esac
 
@@ -259,6 +265,72 @@ run_bench() { # <sub> <model_label> <model> <test> <log> <use_trace 0|1> <bench 
         "$(knob_val "$R_KQ8")" "$(knob_val "$R_KB")" "$(knob_val "$R_KT")" "$R_FAULT"
 }
 
+# Grouped multi-p bench: ONE llama-bench process for comma-separated -p values
+# (llama-bench loops params.n_prompt under one process; one 29 GB -lm dio
+# reload instead of one per p). The shared log is knob/fault-gated ONCE and
+# every expected pp row is extracted into its own arms.tsv row with its real
+# test label (pp8/pp16/pp32 or pp4/pp24/pp64); all rows carry the same tag
+# (the shared log) and the same gate values.
+run_bench_multi() { # <model_label> <model> <log> <tests-csv pp8,pp16,pp32> <bench args...>
+    local mlabel=$1 model=$2 log=$3 tests=$4
+    shift 4
+    local rc=0 t0 elapsed gf t row ts spr nfound=0 expect
+    local -a tst_arr=() ts_arr=() spr_arr=()
+    R_RC=0; R_ELAPSED=0; R_GATE=""
+    if [ ! -f "$model" ]; then
+        echo "model missing: $model" >&2
+        R_RC=3
+        return
+    fi
+    {
+        echo "=== h1491 ab $STAGE role=$ROLE tag=$TAG @ $(date -u +%FT%TZ) ==="
+        echo "model: $model"
+        echo "cmd: ./llama-bench -m $model $*"
+        for _e in "${BASE[@]}"; do echo "  env -u GGML_GAUDI_Q8_KXN $_e"; done
+        echo "--- BEGIN $TAG ---"
+    } > "$log" 2>&1
+    t0=$(date +%s)
+    timeout "${H1491_AB_BENCH_TIMEOUT_S:-1800}" env -u GGML_GAUDI_Q8_KXN "${BASE[@]}" \
+        ./llama-bench -m "$model" "$@" </dev/null >> "$log" 2>&1 || rc=$?
+    elapsed=$(( $(date +%s) - t0 ))
+    echo "--- END $TAG rc=$rc elapsed_s=$elapsed ---" >> "$log"
+    parse_common "$log"
+    gf="$(knob_fail)"
+    [ "$rc" = 0 ] || gf="$gf rc=$rc"
+    [ "$R_FAULT" = 0 ] || gf="$gf fault_lines=$R_FAULT"
+    expect=$(printf '%s' "$tests" | tr ',' ' ' | wc -w | tr -d ' ')
+    for t in $(printf '%s' "$tests" | tr ',' ' '); do
+        row="$(bench_row "$log" "$t")"
+        ts=""; spr=""
+        if [ -n "$row" ]; then ts="$(row_ts "$row")"; spr="$(row_spread "$row")"; fi
+        if ts_num "$ts"; then
+            nfound=$(( nfound + 1 ))
+        else
+            ts=""; spr=""; gf="$gf missing_row($t)"
+        fi
+        tst_arr+=("$t"); ts_arr+=("$ts"); spr_arr+=("$spr")
+    done
+    [ "$nfound" = "$expect" ] || gf="$gf rows_found=$nfound want=$expect"
+    if [ -n "${gf// /}" ] && [ "$rc" = 0 ]; then rc=8; fi
+    R_RC=$rc; R_ELAPSED=$elapsed; R_GATE="${gf# }"
+    say "ARM_RC=$rc"
+    say "KNOB_Q8KXN=$(knob_val "$R_KQ8")"
+    say "KNOB_BATCH=$(knob_val "$R_KB")"
+    say "KNOB_TIMING=$(knob_val "$R_KT")"
+    say "KNOB_PASS_CACHE=$(knob_val "$R_KPASS")"
+    say "KNOBS_LINE=$R_KLINE"
+    say "RESULT_COUNT=$nfound"
+    say "FAULT_LINES=$R_FAULT"
+    say "GATE_FAIL:${gf:- none}"
+    local i
+    for i in "${!tst_arr[@]}"; do
+        t="${tst_arr[$i]}"
+        say "RESULT sub=$t test=$t ts=${ts_arr[$i]:--} spread=${spr_arr[$i]:--} log=$log"
+        tsv_add "$TAG" "$ROLE" "$STAGE" "$mlabel" "$t" "${ts_arr[$i]}" "${spr_arr[$i]}" "$rc" \
+            "$(knob_val "$R_KQ8")" "$(knob_val "$R_KB")" "$(knob_val "$R_KT")" "$R_FAULT"
+    done
+}
+
 case "$STAGE" in
     bench_pp4|bench_pp8|bench_pp16|bench_pp24|bench_pp32|bench_pp64|bench_tg64)
         case "$STAGE" in
@@ -271,6 +343,18 @@ case "$STAGE" in
             bench_tg64) TEST=tg64; ARGS=(-p 0 -n 64 -r 5 -ngl 99 -nkvo 0 -lm dio -v) ;;
         esac
         run_bench "" 27bq8 "$M27" "$TEST" "$OUT/${TAG}.log" 0 "${ARGS[@]}"
+        exit "$R_RC"
+        ;;
+
+    bench_pp_low|bench_pp_rest)
+        # ONE process per stage: grouped comma-separated -p (3 rows, real labels).
+        if [ "$STAGE" = bench_pp_low ]; then
+            TESTS="pp8,pp16,pp32"; PARG="8,16,32"
+        else
+            TESTS="pp4,pp24,pp64"; PARG="4,24,64"
+        fi
+        run_bench_multi 27bq8 "$M27" "$OUT/${TAG}.log" "$TESTS" \
+            -p "$PARG" -n 0 -r 5 -ngl 99 -nkvo 0 -lm dio -v
         exit "$R_RC"
         ;;
 
