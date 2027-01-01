@@ -4,12 +4,15 @@
 # TEST_OPS optionally filters ops, e.g. TEST_OPS="ADD MUL_MAT";
 # TEST_MODE picks the test-backend-ops subcommand (default "test"; "perf" for
 # the §27.6 bandwidth claim — perf is a subcommand, not a flag).
+# TEST_PARAMS optionally sets the test-backend-ops -p parameter filter regex
+# (passed via run_device.sh --params or compose run -e, e.g. ^(?!.*n=1572864,).*$).
 
 echo "EXEC_MOUNT_POINT: $EXEC_MOUNT_POINT"
 echo "RUN_LOG_PATH: $RUN_LOG_PATH"
 echo "TEST_BACKEND: $TEST_BACKEND"
 echo "TEST_OPS: $TEST_OPS"
 echo "TEST_MODE: ${TEST_MODE:-test}"
+echo "TEST_PARAMS: ${TEST_PARAMS:-}"
 
 cd "$EXEC_MOUNT_POINT"
 
@@ -63,7 +66,11 @@ esac
 
 cp ./test-backend-ops /tmp/test-backend-ops
 chmod +x /tmp/test-backend-ops
-/tmp/test-backend-ops "$_mode" -b "$TEST_BACKEND" $_op_args >"$_log_file" 2>&1
+_param_args=()
+if [ -n "${TEST_PARAMS:-}" ]; then
+    _param_args=(-p "$TEST_PARAMS")
+fi
+/tmp/test-backend-ops "$_mode" -b "$TEST_BACKEND" $_op_args "${_param_args[@]}" >"$_log_file" 2>&1
 _status=$?
 
 tail -n 20 "$_log_file"

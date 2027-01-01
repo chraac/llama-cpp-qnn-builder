@@ -30,6 +30,7 @@
 #                           profiling build) needs no compose change.
 #   --backend <name>        TEST_BACKEND (default: GAUDI0)
 #   --ops "OP1 OP2"         TEST_OPS filter (default: ADD)
+#   --params <regex>        test-backend-ops -p parameter filter regex (default: $TEST_PARAMS or unset)
 #   --env VAR=VAL           extra env for the container (repeatable)
 #   --stub                  run against the CI stub through the remote hop —
 #                           validates the delivery mechanics pre-card (no
@@ -64,6 +65,7 @@ _pass="${GAUDI_DEVICE_PASS:-}"
 _remote_dir='~/gaudi-device'
 _backend='GAUDI0'
 _ops='ADD'
+_params="${TEST_PARAMS:-}"
 _shell=0
 _stub=0
 _profiling=0
@@ -92,6 +94,7 @@ while (("$#")); do
             shift 2 ;;
         --backend)    _backend="$2"; shift 2 ;;
         --ops)        _ops="$2"; shift 2 ;;
+        --params)     _params="$2"; shift 2 ;;
         --env)        _envs+=("$2"); shift 2 ;;
         --push-models) _models+=("$2"); shift 2 ;;
         --sync-check) _sync_check=1; shift ;;
@@ -308,6 +311,17 @@ if [ $_stub -eq 0 ]; then
     esac
 fi
 
+# test-backend-ops -p parameter filter regex passed via compose run -e so
+# docker-compose-run.yml needs no allowlist entry. Single-quoted on remote shell;
+# reject embedded single quotes explicitly rather than mis-splitting the regex.
+_params_cargs=""
+if [ -n "$_params" ]; then
+    case "$_params" in
+        *"'"*) echo "--params regex must not contain a single quote" >&2; exit 2 ;;
+    esac
+    _params_cargs="-e 'TEST_PARAMS=$_params'"
+fi
+
 if [ $_shell -eq 1 ]; then
     echo "--- device container shell (exit to end) ---"
     _compose_files="-f docker-compose-run.yml"
@@ -349,7 +363,7 @@ if [ -n "$_cmd" ]; then
     # to scp one back by hand).
     _status=0
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose $_compose_files \
-           --profile device run --rm -T gaudi-device bash -c 'cd /mnt/build_gaudi || exit 1; \
+           --profile device run --rm -T $_params_cargs gaudi-device bash -c 'cd /mnt/build_gaudi || exit 1; \
            _rev=\$(cat build_rev.txt 2>/dev/null || echo unknown); \
            mkdir -p \$RUN_LOG_PATH/gaudi; \
            _log=\$RUN_LOG_PATH/gaudi/${_cmd_log_name}.\$_rev.log; echo log file: \$_log; \
@@ -367,7 +381,7 @@ else
     # h280: same `set -e` capture fix as the `-- <cmd>` block above.
     _status=0
     $_ssh "cd $_remote_dir/docker-gaudi && env $_run_envs docker compose $_compose_files \
-           --profile device run --rm -T gaudi-device" \
+           --profile device run --rm -T $_params_cargs gaudi-device" \
         || _status=$?
 fi
 
