@@ -148,7 +148,7 @@ else
     TIMEOUT_GRACE_S=30
     HTTP_TIMEOUT_S=600
     PORT=""
-    MAX_TOKENS=32
+    MAX_TOKENS=64
 fi
 
 # ---- clean backend env: unset inherited knobs, then export the fixed set ----

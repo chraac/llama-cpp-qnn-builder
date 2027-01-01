@@ -264,14 +264,22 @@ def extract_chat_text(resp):
     if not isinstance(ch, dict):
         return None, "BAD_CHOICE"
     msg = ch.get("message")
-    if not isinstance(msg, dict) or not isinstance(msg.get("content"), str):
+    if not isinstance(msg, dict):
         return None, "NO_CONTENT"
-    content = msg["content"]
+    c = msg.get("content")
+    r = msg.get("reasoning_content")
+    if (c is not None and not isinstance(c, str)) or (r is not None and not isinstance(r, str)):
+        return None, "NO_CONTENT"
+    # Muse-Glimmer is a reasoning model: tokens first fill reasoning_content
+    # before content; concatenate in emission order for non-empty/text gates.
+    content = (r if isinstance(r, str) else "") + (c if isinstance(c, str) else "")
     ok, reason, sha = text_non_empty(content)
     if not ok:
         return None, reason
     return {
         "text": content,
+        "content": c if isinstance(c, str) else "",
+        "reasoning_content": r if isinstance(r, str) else "",
         "sha256": sha,
         "len": len(content),
         "finish_reason": ch.get("finish_reason"),
@@ -1275,6 +1283,20 @@ def _st_text_empty_rejected():
     assert sha256_text("") == EMPTY_SHA256
 
 
+
+
+def _st_reasoning_content():
+    r_only = {"choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": "", "reasoning_content": "We need to answer:"}}]}
+    info, err = extract_chat_text(r_only)
+    assert err is None and info is not None and info["text"] == "We need to answer:", (info, err)
+    both = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Final.", "reasoning_content": "Think "}}]}
+    info2, err2 = extract_chat_text(both)
+    assert err2 is None and info2["text"] == "Think Final.", (info2, err2)
+    empty_both = {"choices": [{"message": {"role": "assistant", "content": "", "reasoning_content": ""}}]}
+    info3, err3 = extract_chat_text(empty_both)
+    assert info3 is None and err3 == "EMPTY_TEXT", (info3, err3)
+
+
 def _st_timings_missing():
     info, errs = validate_timings(None, expect_spec=True)
     assert errs == ["MISSING_TIMINGS"], errs
@@ -1701,6 +1723,7 @@ def _st_runner_local_http():
 SELF_TESTS = [
     ("text_non_empty_sha", _st_text_non_empty),
     ("text_empty_rejected", _st_text_empty_rejected),
+    ("reasoning_content_combined", _st_reasoning_content),
     ("timings_missing_rejected", _st_timings_missing),
     ("spec_draft_n_zero_rejected", _st_spec_draft_n_zero),
     ("spec_accepted_zero_gate_fail", _st_spec_accepted_zero_gate_fail),
