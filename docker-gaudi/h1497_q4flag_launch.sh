@@ -165,7 +165,7 @@ for fn in sorted(os.listdir(out)) if os.path.isdir(out) else []:
 bad = []
 for tag, (kv, txt) in sorted(kvs.items()):
     role = 'ctrl' if '_ctrl' in tag else 'cand'
-    ok = (kv.get('ARM_RC') == '0' and kv.get('KNOB_SP') == '(unset)' and (kv.get('KNOB_Q4SP') == '(unset)' or profile == 'un4')
+    ok = (kv.get('ARM_RC') == '0' and kv.get('KNOB_SP') == '(unset)' and kv.get('KNOB_Q4SP') == ({'sp8': {'ctrl': 'missing', 'cand': '(unset)'}, 'un4': {'ctrl': 'missing', 'cand': 'missing'}}[profile][role])
           and kv.get('KNOB_Q4KXN') == '(unset)' and kv.get('KNOB_Q8KXN') == '(unset)'
           and kv.get('KNOB_HOST_STAGE') == '(unset)'
           and kv.get('KNOB_BATCH') == '1' and kv.get('FAULT_LINES') == '0'
