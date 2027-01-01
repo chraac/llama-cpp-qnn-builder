@@ -140,7 +140,7 @@ run_one() { # run_one <pass> <rows> <k> <arm>
 
     local perf_rows nrows
     perf_rows=$(grep -aE "$PERF_ROW_RE" "$LOG" \
-        | sed -E 's/^[[:space:]]+MUL_MAT\(type=f32,ne=\[[0-9]+,[0-9]+,1,1\].*: +([0-9]+) runs - +([0-9.]+) us\/run.*/\1 \3/')
+        | sed -E 's/^[[:space:]]+MUL_MAT\(type=f32,ne=\[[0-9]+,([0-9]+),1,1\].*: +([0-9]+) runs - +([0-9.]+) us\/run.*/\1 \3/')
     nrows=$(printf '%s\n' "$perf_rows" | grep -c . || true)
 
     local N us nseen=0
