@@ -58,7 +58,7 @@ h.DS["l1"] = dict(name="l1", ns="l1", rev="ba6381802a", subdir=str(RAW).replace(
 ds = h.Dataset("l1")
 
 out = ["# Latest `dev-gaudi-backend` (`0f546af404` base) vs `CONV_FUSED=1` Phase-5-format Tables 1–4", "",
-       "All 8 arms on one profiling build at `0f546af404` (`-DGGML_GAUDI_PROFILING=on`, `libggml-gaudi.so` md5 `PROF_MD5_PLACEHOLDER…`), `Qwen3.8-27B-q4.gguf`, `-p 0 -n 32 -r 1 -ngl 99 -nkvo 0 -lm dio -v`, `BATCH=1`, `PASS_CACHE` 1 on caches-on arms and 0 on twins. Traced arms (`OP_TRACE`, `PERF_LOGGER`, `PROFILE`) — device `pass`-row sums are not untraced product tg rates.", ""]
+       "All 8 arms on one profiling build at `0f546af404` (`-DGGML_GAUDI_PROFILING=on`, `libggml-gaudi.so` md5 recorded in `raw/summary.txt``), `Qwen3.8-27B-q4.gguf`, `-p 0 -n 32 -r 1 -ngl 99 -nkvo 0 -lm dio -v`, `BATCH=1`, `PASS_CACHE` 1 on caches-on arms and 0 on twins. Traced arms (`OP_TRACE`, `PERF_LOGGER`, `PROFILE`) — device `pass`-row sums are not untraced product tg rates.", ""]
 
 # Proofs
 def gidx(c):
@@ -110,8 +110,8 @@ out.extend(plines)
 out.append("")
 
 titles = {
-    "off": "Qwen3.8-27B Q4 (`off`: `CONV_UPDATE=0`, `CONV_SILU=0`), device KV (`-nkvo 0`)",
-    "fused": "Qwen3.8-27B Q4 (`fused`: `CONV_UPDATE=1`, `CONV_SILU=1`), device KV (`-nkvo 0`)",
+    "off": "Qwen3.8-27B Q4 (`off`: `CONV_FUSED=0`, `CONV_UPDATE=0`, `CONV_SILU=0`), device KV (`-nkvo 0`)",
+    "fused": "Qwen3.8-27B Q4 (`fused`: `CONV_FUSED=1`, `CONV_UPDATE=0`, `CONV_SILU=0`), device KV (`-nkvo 0`)",
 }
 for cfg in ("off", "fused"):
     ap = h.Arm(ds, f"{cfg}_p", f"{cfg}_p0")
