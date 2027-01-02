@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-ROW = re.compile(r"^\[SPMU\] sweep\s+(\d+)\s*\|[^|]*\|[^|]*\|\s*(-?\d+)\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+)")
+ROW = re.compile(r"^\[SPMU\] sweep\s+(\d+)\s*\|[^|]*\|[^|]*\|\s*(-?\d+)\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+)", re.M)
 MEM = [0, 4, 5, 11, 16, 17, 18]
 COMP = [7, 22, 23]
 
@@ -59,11 +59,13 @@ def main():
             wall_batch = [med([vals[i][2] for vals in rows.values()]) for i in range(4)] if len(next(iter(rows.values()))) == 4 else []
             mhz = cyc_launch / wall_med if wall_med > 0 else 0.0  # cycles per us -> MHz
             ev_rate = {ev: med([v[1] for v in vals]) for ev, vals in rows.items()}
+            ev_pl = {ev: med([v[0] for v in vals]) for ev, vals in rows.items()}
             mem_sum = sum(ev_rate[e] for e in MEM if e in ev_rate)
             comp_sum = sum(ev_rate[e] for e in COMP if e in ev_rate)
             res["shapes"][sh][body] = {
                 "wall_med_us": wall_med, "eml_cyc_per_launch": cyc_launch, "eml_per_us_mhz": mhz,
-                "ev_delta_per_cycle": ev_rate, "mem_family_sum": mem_sum, "comp_family_sum": comp_sum,
+                "ev_delta_per_cycle": ev_rate, "ev_per_launch": ev_pl, "mem_family_sum": mem_sum, "comp_family_sum": comp_sum,
+                "clock_note": "eml_cyc/launch == wall_med_us * mhz (within ~0.4%): the EML counter is a free-running ~225.9 MHz clock over the 100-launch window (elapsed time incl. inter-launch gaps, NOT busy-only core cycles). Event IDs unnamed; rate ratios can move opposite to per-launch counts (e.g. noepi) -> do not read as pipe/load meters.",
             }
             print(f"  {body:13s} wall_med={wall_med:8.3f}us batch_walls={[round(x, 2) for x in wall_batch]} "
                   f"eml_cyc/launch={cyc_launch:10.0f} eml_clock={mhz:.1f}MHz  mem_sum/cyc={mem_sum:.3f} comp(7+22+23)/cyc={comp_sum:.3f}")
