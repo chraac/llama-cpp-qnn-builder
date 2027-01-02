@@ -93,13 +93,18 @@ def main():
     if "gate: HARNESS_OK" not in ssum:
         print("summary.txt lacks gate: HARNESS_OK")
         harness_ok = False
-    for name in ("full", "floor"):
-        if name not in order:
-            print(f"control body {name} missing")
-            harness_ok = False
+    if "floor" not in order:
+        print("control body floor missing")
+        harness_ok = False
+    # reference body for percentages: `full` when the window times it, else `nomem_nocvt` (skeleton windows)
+    ref = "full" if "full" in order else ("nomem_nocvt" if "nomem_nocvt" in order else None)
+    if ref is None:
+        print("no reference body (full or nomem_nocvt)")
+        harness_ok = False
 
     shapes = sorted({sh for (sh, v) in grid})
-    variants = [v for v in order if v not in ("full", "floor")]
+    variants = [v for v in order if v not in ("full", "nomem_nocvt", "floor")]
+    print(f"REFERENCE {ref}")
     res = {"harness_ok": harness_ok, "shapes": shapes, "variants": variants, "cells": {}, "class_pass_counts": {}}
     print(f"HARNESS data_ok={harness_ok} shapes={shapes} variants={variants}")
 
@@ -116,14 +121,14 @@ def main():
                 "pos_runs": sum(1 for x in d_runs if x > 0)}
 
     for sh in shapes:
-        f_med = med(runs_of(sh, "full"))
+        f_med = med(runs_of(sh, ref))
         fl_med = med(runs_of(sh, "floor"))
         body_full = f_med - fl_med
-        print(f"SHAPE {sh} full medians={runs_of(sh, 'full')} med_of_med={f_med:.3f} floor_med={fl_med:.3f} "
+        print(f"SHAPE {sh} {ref} medians={runs_of(sh, ref)} med_of_med={f_med:.3f} floor_med={fl_med:.3f} "
               f"floor_share={100.0*fl_med/f_med:.1f}% body={body_full:.3f}")
         res["cells"][sh] = {"full_med": f_med, "floor_med": fl_med, "variants": {}, "derived": {}}
         for v in variants:
-            p = pair(sh, "full", v)
+            p = pair(sh, ref, v)
             pct = 100.0 * p["delta_us"] / f_med if f_med > 0 else 0.0
             body_drop_pct = (100.0 * p["delta_us"] / body_full) if body_full > 0 else None
             res["cells"][sh]["variants"][v] = {
@@ -215,6 +220,50 @@ def main():
         res["window4"] = {**w4, "rule_a_shapes": rule_a_shapes, "rule_b_shapes": rule_b_shapes, "verdict": w4verdict}
         print(f"WINDOW4 rule_A(intercept>=50% of skeleton) on {len(rule_a_shapes)}/{len(shapes)} {rule_a_shapes}; "
               f"rule_B(pair_extra<=50% of skeleton) on {len(rule_b_shapes)}/{len(shapes)} {rule_b_shapes}; VERDICT {w4verdict}")
+
+    # Window 5 (pre-registered): skeleton decomposition. Component cost = t(nomem_nocvt) - t(sk_X), medians minus nothing
+    # (floor cancels), normalised per 160-block item on the busiest TPC.
+    SKEL_COMP = [("mac", "sk_nomac"), ("shuffle", "sk_noshuf"), ("int16_fold", "sk_nofold"), ("f32_epi", "sk_noepi32")]
+    w5_shapes = [sh for sh in shapes if all((sh, v) in grid for v in ("nomem_nocvt", "sk_min", "sk_maconly", "floor") + tuple(v for _, v in SKEL_COMP))]
+    if w5_shapes:
+        def per_item(sh, us):
+            items = items_of.get(sh, 24)
+            return us / (-(-items // min(24, items)))
+        skel5, comp5, floor5, maconly5 = {}, {}, {}, {}
+        for sh in w5_shapes:
+            fl = med(runs_of(sh, "floor"))
+            skel5[sh] = per_item(sh, med(runs_of(sh, "nomem_nocvt")) - fl)
+            floor5[sh] = per_item(sh, med(runs_of(sh, "sk_min")) - fl)
+            maconly5[sh] = per_item(sh, med(runs_of(sh, "sk_maconly")) - med(runs_of(sh, "sk_min")))
+            for name, v in SKEL_COMP:
+                comp5[(sh, name)] = per_item(sh, med(runs_of(sh, "nomem_nocvt")) - med(runs_of(sh, v)))
+            print(f"SKEL5 {sh}: skeleton_per_item={skel5[sh]:.2f}us loop_floor(sk_min-floor)={floor5[sh]:.2f} "
+                  f"mac_only(maconly-min)={maconly5[sh]:.2f} | " + " ".join(f"{n}={comp5[(sh, n)]:+.2f} ({100.0 * comp5[(sh, n)] / skel5[sh]:.0f}%)" for n, _ in SKEL_COMP))
+        owners = [n for n, _ in SKEL_COMP if all(comp5[(sh, n)] >= 0.5 * skel5[sh] for sh in w5_shapes)]
+        r3 = all(floor5[sh] >= 0.5 * skel5[sh] for sh in w5_shapes)
+        ref_pair = [sh for sh in ("gate_up_5120x17408", "s23_5120x11776") if sh in w5_shapes]
+        r2, ratios = False, {}
+        if len(ref_pair) == 2:
+            a_, b_ = ref_pair
+            ratio_ref = skel5[b_] / skel5[a_]
+            for n, _ in SKEL_COMP:
+                ca = comp5[(a_, n)]
+                ratios[n] = (comp5[(b_, n)] / ca) if ca > 1.0 else None
+            ok = [r for r in ratios.values() if r is not None]
+            r2 = bool(ok) and all(0.8 * ratio_ref <= r <= 1.2 * ratio_ref for r in ok)
+            print(f"SKEL5_RATE gate_up->s23: skeleton ratio={ratio_ref:.2f} component ratios=" + " ".join(f"{n}={('%.2f' % r) if r else 'n/a'}" for n, r in ratios.items()))
+        if owners:
+            v5 = "SINGLE_OWNER_" + owners[0].upper()
+        elif r3:
+            v5 = "LOOP_FLOOR_DOMINATES"
+        elif r2:
+            v5 = "UNIFORM_RATE_FACTOR"
+        else:
+            v5 = "MIXED_REPORT_TABLE"
+        res["window5"] = {"shapes": w5_shapes, "skeleton_per_item": skel5, "loop_floor": floor5, "mac_only": maconly5,
+                          "components": {f"{sh}|{n}": c for (sh, n), c in comp5.items()}, "owners": owners,
+                          "r2_uniform": r2, "ratios": ratios, "r3_loop_floor": r3, "verdict": v5}
+        print(f"WINDOW5 owners(>=50% on all shapes)={owners} R2_uniform_rate={r2} R3_loop_floor={r3} VERDICT {v5}")
 
     # Pre-registered bar: >=20% of full AND >=3 us, positive in 3/3 runs, on a strict majority of shapes
     need = len(shapes) // 2 + 1
