@@ -5,9 +5,10 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 HOST="chraac@192.168.1.115"
 TREE=/h/code/cpp/ml/llama-cpp-qnn-builder/build_gaudi_p7_base
-VDIR=run_logs/gaudi/device/p7_q4xp_abl/variants
-TAG=p7q4abl
-OUT=run_logs/gaudi/device/p7_q4abl
+VARIANTS="${P7_VARIANTS:-full,nocvt,noshuf,nomac,nowld,noact,noepi,floor}"
+VDIR="${P7_VDIR:-run_logs/gaudi/device/p7_q4xp_abl/variants}"
+TAG="${P7_TAG:-p7q4abl}"
+OUT="${P7_OUT:-run_logs/gaudi/device/p7_q4abl}"
 mkdir -p "$OUT/raw" || exit 1
 LOG="$OUT/launch.log"
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG"; }
@@ -24,7 +25,8 @@ busy_state() {
 }
 
 [ -x "$TREE/test-gaudi-q4xp-abl-card" ] || [ -f "$TREE/test-gaudi-q4xp-abl-card" ] || { say "missing cell binary $TREE/test-gaudi-q4xp-abl-card"; exit 2; }
-for v in full nocvt noshuf nomac nowld noact noepi floor; do
+IFS=',' read -r -a VARLIST <<< "$VARIANTS"
+for v in "${VARLIST[@]}"; do
     src="$VDIR/q4xp_ab_${v}_gaudi2.o"
     [ -f "$src" ] || { say "missing variant $src"; exit 2; }
     cp "$src" "$TREE/kernels/q4xp_ab_${v}_gaudi2.o" || exit 2
@@ -44,7 +46,7 @@ while [ "$okp" -lt 3 ]; do
     if [ "$waited" -ge 1800 ]; then say "TIMEOUT waiting for card free"; exit 3; fi
 done
 
-TOKEN="p7q4abl-$(date +%s)-$$"
+TOKEN="${TAG}-$(date +%s)-$$"
 [ "$(sshq "mkdir /tmp/gaudi_card.lock 2>/dev/null && echo $TOKEN > /tmp/gaudi_card.lock/owner && echo got || echo held")" = "got" ] || { say "STOP: lock acquire failed"; exit 4; }
 release_lock() {
     sshq "o=\$(cat /tmp/gaudi_card.lock/owner 2>/dev/null || true); if [ \"\$o\" = '$TOKEN' ]; then rm -f /tmp/gaudi_card.lock/owner && rmdir /tmp/gaudi_card.lock; fi; test -e /tmp/gaudi_card.lock && echo lock_still_held || echo lock_absent" | tr -d '\r' | tail -1
@@ -62,7 +64,7 @@ rc=0
 bash docker-gaudi/run_device.sh --host "$HOST" --remote-dir '~/gaudi-device-phase6' \
     --sync-check --build-dir "$TREE" \
     --env COMPOSE_PROJECT_NAME=gaudi-p6cells \
-    -- bash ./p7_q4abl_card.sh "$TAG" > "$OUT/console.log" 2>&1 || rc=$?
+    -- bash ./p7_q4abl_card.sh "$TAG" "$VARIANTS" > "$OUT/console.log" 2>&1 || rc=$?
 r1=$(resets)
 
 # Pull raw per-run logs directly from isolated remote dir into $OUT/raw
@@ -78,6 +80,11 @@ say "WINDOW_END proc_rc=$rc r0=$r0 r1=$r1 post_release_busy='${st:-free}'"
 
 [ "$r0" != "ERR" ] && [ "$r0" = "$r1" ] || { say "STOP: reset count changed or unknown ($r0 -> $r1)"; exit 4; }
 [ -f "$OUT/raw/run_r1.log" ] && [ -f "$OUT/raw/run_r3.log" ] || { say "STOP: raw run logs missing locally"; exit 5; }
+# the cell must have timed exactly the requested bodies (a dropped list falls back to the default)
+if ! grep -aq "^variants=${VARIANTS}\r\?\$" "$OUT/raw/summary.txt"; then
+    say "STOP: wrong variant list on card: $(grep -a '^variants=' "$OUT/raw/summary.txt" | tr -d '\r') (wanted ${VARIANTS})"; exit 6
+fi
+grep -a '^RUN ' "$OUT/raw/summary.txt" | tee -a "$LOG"
 
 python -I docker-gaudi/tools/p7_q4abl_analyze.py --raw "$OUT/raw" --out "$OUT" | tee -a "$LOG"
 exit ${PIPESTATUS[0]}

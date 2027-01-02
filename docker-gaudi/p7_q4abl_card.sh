@@ -3,6 +3,11 @@
 # Runs the direct-launcher cell 3 fresh processes on pre-staged kernels/q4xp_ab_*_gaudi2.o.
 set -u
 TAG="${1:-p7q4abl}"
+# variant list arrives as argv[2]: run_device.sh forwards into the container only
+# the variables listed in docker-compose-run.yml, so an ad-hoc env name is dropped
+VARIANTS="${2:-${P7_VARIANTS:-full,nocvt,noshuf,nomac,nowld,noact,noepi,floor}}"
+IFS=',' read -r -a VARLIST <<< "$VARIANTS"
+NV=${#VARLIST[@]}
 TREE=/mnt/build_gaudi
 cd "$TREE" || exit 2
 REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n')"; [ -n "$REV" ] || REV=unknown
@@ -11,6 +16,7 @@ mkdir -p "$OUT" || exit 2
 SUM="$OUT/summary.txt"
 : > "$SUM"
 echo "rev=$REV start=$(date -u +%FT%TZ)" >> "$SUM"
+echo "variants=${VARIANTS}" >> "$SUM"
 
 UNSET_ARGS=(-u GGML_SCHED_DEBUG)
 for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\|GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
@@ -28,12 +34,13 @@ BASE_ENV=(
     "Q4ABL_RUNS=100"
     "Q4ABL_WARM=20"
     "Q4ABL_GRAPH_NODES=15"
+    "Q4ABL_VARIANTS=${VARIANTS}"
 )
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault|Compute error|host map failed|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|exceeds SRAM'
 ERR_RE='GGML_ASSERT|prepared pass submission failed'
 
-for v in full nocvt noshuf nomac nowld noact noepi floor; do
+for v in "${VARLIST[@]}"; do
     f="$TREE/kernels/q4xp_ab_${v}_gaudi2.o"
     [ -f "$f" ] || { echo "MISSING $f" >> "$SUM"; echo "gate: FAIL" >> "$SUM"; cat "$SUM"; exit 3; }
     echo "variant_obj md5=$(md5sum "$f" | awk '{print $1}') file=q4xp_ab_${v}_gaudi2.o" >> "$SUM"
@@ -56,7 +63,7 @@ for r in 1 2 3; do
     [ "$prc" = 0 ] || fail=1
     [ "$fault" = 0 ] && [ "$errs" = 0 ] && [ "$mock" = 0 ] || fail=1
     [ "$att" -gt 0 ] || fail=1
-    [ "$nres" -ge 32 ] || fail=1
+    [ "$nres" -ge $((4 * NV)) ] || fail=1
     [ "$skips" = 0 ] || fail=1
     echo "$cr" | grep -aq 'ok=1' || fail=1
 done
