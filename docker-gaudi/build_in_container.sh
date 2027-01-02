@@ -117,6 +117,9 @@ if [ "${GGML_GAUDI:-0}" -eq 1 ]; then
         if grep -qF '"silu_exact_f32|' "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
             BUILD_TARGETS="${BUILD_TARGETS} silu_exact_f32-elf sim-silu_exact_f32 test-gaudi-silu-exact-twin test-gaudi-silu-exact"
         fi
+        if grep -qF '"ssm_conv_silu_state_f32|' "${LOCAL_REPO_DIR}/ggml/src/ggml-gaudi/kernels/elf_manifest.cmake" 2>/dev/null; then
+            BUILD_TARGETS="${BUILD_TARGETS} ssm_conv_silu_state_f32-elf"
+        fi
         fi
     else
         echo "gaudi kernels disabled (GAUDI_KERNELS=${GAUDI_KERNELS:-1}, tpc-clang: $(command -v tpc-clang || echo missing))"
