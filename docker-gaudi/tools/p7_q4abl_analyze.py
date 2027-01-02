@@ -50,8 +50,9 @@ def main():
             raise SystemExit(f"missing {p}")
         t = p.read_text(encoding="utf-8", errors="replace")
         rows = ROW.findall(t)
-        if len(rows) < 8 or len(rows) % 4:
-            print(f"RUN {r} has {len(rows)} res rows (expected 4 shapes x variants)")
+        nv = len(set(m[1] for m in rows))
+        if len(rows) < 2 or len(rows) % nv:
+            print(f"RUN {r} has {len(rows)} res rows (not a full shapes x variants grid)")
             harness_ok = False
         data[r] = {}
         for m in rows:
@@ -125,6 +126,33 @@ def main():
             print(f"  >> {name:16s} = {a} - {b:13s}: {p['delta_us']:+8.3f}us ({pct:+6.2f}% of full) "
                   f"pos_runs={p['pos_runs']}/3 runs={p['runs']}")
 
+    # Window 3 (pre-registered): skeleton per 160-block item on the busiest TPC.
+    # items_on_busiest_tpc = ceil(items / min(24, items)); s23/s24/s26 are K=5120 probes.
+    items_of = {"gate_up_5120x17408": 34, "in_proj_5120x10240": 20, "qcur_5120x6144": 12, "down_17408x5120": 10,
+                "s23_5120x11776": 23, "s24_5120x12288": 24, "s26_5120x13312": 26}
+    blocks_of = {"down_17408x5120": 544}
+    skel = {}
+    for sh in shapes:
+        if (sh, "nomem_nocvt") not in grid or sh not in items_of:
+            continue
+        items = items_of[sh]
+        tpc = min(24, items)
+        busiest = -(-items // tpc)
+        per_item = (med(runs_of(sh, "nomem_nocvt")) - med(runs_of(sh, "floor"))) / busiest
+        per160 = per_item * 160.0 / blocks_of.get(sh, 160)
+        skel[sh] = {"items": items, "tpcs": tpc, "busiest_items": busiest, "idle_tpcs": 24 - tpc, "skeleton_per_160_blocks_us": per160}
+        print(f"SKELETON {sh}: items={items} tpcs={tpc} idle={24 - tpc} busiest_items={busiest} "
+              f"skeleton_per_160_blocks={per160:.2f}us nocvt_exposed={(100.0 * (med(runs_of(sh, 'nomem')) - med(runs_of(sh, 'nomem_nocvt'))) / res['cells'][sh]['full_med']):.1f}%")
+    if {"gate_up_5120x17408", "in_proj_5120x10240", "s24_5120x12288"} <= set(skel):
+        fast = skel["gate_up_5120x17408"]["skeleton_per_160_blocks_us"]
+        slow = skel["in_proj_5120x10240"]["skeleton_per_160_blocks_us"]
+        s24 = skel["s24_5120x12288"]["skeleton_per_160_blocks_us"]
+        mid = 0.5 * (fast + slow)
+        w3 = "LAUNCH_WIDE_IDLE_TPC_EFFECT" if s24 <= mid else "NOT_IDLE_TPC_TWO_ITEMS_PER_TPC"
+        res["window3"] = {"fast_ref": fast, "slow_ref": slow, "s24": s24, "midpoint": mid, "verdict": w3}
+        print(f"WINDOW3 fast_ref(gate_up)={fast:.2f} slow_ref(in_proj)={slow:.2f} midpoint={mid:.2f} s24={s24:.2f} VERDICT {w3}")
+    res["skeleton"] = skel
+
     # Pre-registered bar: >=20% of full AND >=3 us, positive in 3/3 runs, on a strict majority of shapes
     need = len(shapes) // 2 + 1
     for cls, (a, b) in BARED.items():
@@ -141,7 +169,9 @@ def main():
     actionable = sorted([c for c, n in res["class_pass_counts"].items() if n >= need])
     res["need_shapes"] = need
     res["actionable_classes"] = actionable
-    if "noscale" in actionable:
+    if not any(pair(shapes[0], a, b) is not None for a, b in BARED.values()):
+        decision = "DIAGNOSTIC_ONLY_NO_BARED_CLASS_PRESENT"
+    elif "noscale" in actionable:
         decision = "SCALE_CHAIN"
     elif "dequant_ceiling" in actionable:
         decision = "DEQUANT"

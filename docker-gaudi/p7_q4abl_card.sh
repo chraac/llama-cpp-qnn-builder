@@ -8,6 +8,10 @@ TAG="${1:-p7q4abl}"
 VARIANTS="${2:-${P7_VARIANTS:-full,nocvt,noshuf,nomac,nowld,noact,noepi,floor}}"
 IFS=',' read -r -a VARLIST <<< "$VARIANTS"
 NV=${#VARLIST[@]}
+# timed shape list travels as argv[3] for the same reason
+SHAPES="${3:-gate_up_5120x17408,in_proj_5120x10240,qcur_5120x6144,down_17408x5120}"
+IFS=',' read -r -a SHLIST <<< "$SHAPES"
+NS=${#SHLIST[@]}
 TREE=/mnt/build_gaudi
 cd "$TREE" || exit 2
 REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n')"; [ -n "$REV" ] || REV=unknown
@@ -17,6 +21,7 @@ SUM="$OUT/summary.txt"
 : > "$SUM"
 echo "rev=$REV start=$(date -u +%FT%TZ)" >> "$SUM"
 echo "variants=${VARIANTS}" >> "$SUM"
+echo "shapes=${SHAPES}" >> "$SUM"
 
 UNSET_ARGS=(-u GGML_SCHED_DEBUG)
 for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\|GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
@@ -35,6 +40,7 @@ BASE_ENV=(
     "Q4ABL_WARM=20"
     "Q4ABL_GRAPH_NODES=15"
     "Q4ABL_VARIANTS=${VARIANTS}"
+    "Q4ABL_SHAPES=${SHAPES}"
 )
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault|Compute error|host map failed|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|exceeds SRAM'
@@ -63,7 +69,7 @@ for r in 1 2 3; do
     [ "$prc" = 0 ] || fail=1
     [ "$fault" = 0 ] && [ "$errs" = 0 ] && [ "$mock" = 0 ] || fail=1
     [ "$att" -gt 0 ] || fail=1
-    [ "$nres" -ge $((4 * NV)) ] || fail=1
+    [ "$nres" -ge $((NS * NV)) ] || fail=1
     [ "$skips" = 0 ] || fail=1
     echo "$cr" | grep -aq 'ok=1' || fail=1
 done

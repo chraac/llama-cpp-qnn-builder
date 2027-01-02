@@ -25,6 +25,7 @@ busy_state() {
 }
 
 [ -x "$TREE/test-gaudi-q4xp-abl-card" ] || [ -f "$TREE/test-gaudi-q4xp-abl-card" ] || { say "missing cell binary $TREE/test-gaudi-q4xp-abl-card"; exit 2; }
+SHAPES="${P7_SHAPES:-gate_up_5120x17408,in_proj_5120x10240,qcur_5120x6144,down_17408x5120}"
 IFS=',' read -r -a VARLIST <<< "$VARIANTS"
 for v in "${VARLIST[@]}"; do
     src="$VDIR/q4xp_ab_${v}_gaudi2.o"
@@ -64,7 +65,7 @@ rc=0
 bash docker-gaudi/run_device.sh --host "$HOST" --remote-dir '~/gaudi-device-phase6' \
     --sync-check --build-dir "$TREE" \
     --env COMPOSE_PROJECT_NAME=gaudi-p6cells \
-    -- bash ./p7_q4abl_card.sh "$TAG" "$VARIANTS" > "$OUT/console.log" 2>&1 || rc=$?
+    -- bash ./p7_q4abl_card.sh "$TAG" "$VARIANTS" "$SHAPES" > "$OUT/console.log" 2>&1 || rc=$?
 r1=$(resets)
 
 # Pull raw per-run logs directly from isolated remote dir into $OUT/raw
@@ -85,6 +86,9 @@ if ! grep -aq "^variants=${VARIANTS}\r\?\$" "$OUT/raw/summary.txt"; then
     say "STOP: wrong variant list on card: $(grep -a '^variants=' "$OUT/raw/summary.txt" | tr -d '\r') (wanted ${VARIANTS})"; exit 6
 fi
 grep -a '^RUN ' "$OUT/raw/summary.txt" | tee -a "$LOG"
+if ! grep -aF "shapes=${SHAPES} count=" "$OUT/raw/run_r1.log" >/dev/null; then
+    say "STOP: shape list not confirmed in run_r1.log: $(grep -a 'Q4ABL] shapes=' "$OUT/raw/run_r1.log" | head -1 | tr -d '\r')"; exit 6
+fi
 
 python -I docker-gaudi/tools/p7_q4abl_analyze.py --raw "$OUT/raw" --out "$OUT" | tee -a "$LOG"
 exit ${PIPESTATUS[0]}
