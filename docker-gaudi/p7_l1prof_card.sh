@@ -10,7 +10,7 @@ OUT="${RUN_LOG_PATH:-/mnt/run_logs}/gaudi/${TAG}"
 mkdir -p "$OUT" || exit 1
 MODEL="models/Qwen3.8-27B-q4.gguf"; [ -f "$MODEL" ] || MODEL="/mnt/models/Qwen3.8-27B-q4.gguf"
 [ -f "$MODEL" ] || { echo "missing model" > "$OUT/summary.txt"; echo "gate: HARNESS_FAIL" >> "$OUT/summary.txt"; exit 2; }
-grep -aq 'PERF_LOGGER' "$TREE/libggml-gaudi.so" || { echo "lib lacks PERF_LOGGER" > "$OUT/summary.txt"; echo "gate: HARNESS_FAIL" >> "$OUT/summary.txt"; exit 2; }
+grep -aq 't0_us' "$TREE/libggml-gaudi.so" && grep -aq 'Gaudi Timings:' "$TREE/libggml-gaudi.so" || { echo "lib lacks profiling spans (t0_us/Gaudi Timings)" > "$OUT/summary.txt"; echo "gate: HARNESS_FAIL" >> "$OUT/summary.txt"; exit 2; }
 
 echo "rev=$REV start=$(date -u +%FT%TZ)" > "$OUT/summary.txt"
 echo "libggml-gaudi.so md5=$(md5sum libggml-gaudi.so | cut -d' ' -f1) llama-bench md5=$(md5sum llama-bench | cut -d' ' -f1)" >> "$OUT/summary.txt"
