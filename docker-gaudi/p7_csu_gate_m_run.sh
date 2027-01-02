@@ -19,7 +19,9 @@ busy_state() {
 }
 
 [ -f "$TREE/llama-bench" ] && [ -f "$TREE/llama-perplexity" ] || { say "missing binaries"; exit 2; }
+sed -i 's/\r$//' docker-gaudi/p7_csu_gate_m_card.sh
 cp docker-gaudi/p7_csu_gate_m_card.sh "$TREE/p7_csu_gate_m_card.sh"
+grep -q $'\r' "$TREE/p7_csu_gate_m_card.sh" && { echo "CRLF in staged card script" >&2; exit 2; }
 chmod +x "$TREE/p7_csu_gate_m_card.sh" "$TREE/llama-bench" "$TREE/llama-perplexity"
 printf 'ba6381802a\n' > "$TREE/build_rev.txt"
 
