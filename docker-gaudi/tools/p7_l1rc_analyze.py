@@ -10,8 +10,12 @@ CUM = re.compile(r"\[(\d+)\]([0-9]+\.[0-9]+),")
 FINAL = re.compile(r"Final estimate:\s*PPL\s*=\s*([0-9.]+)\s*\+/-\s*([0-9.]+)")
 
 
+NUM_RE = r"([-+]?(?:[0-9.]+|nan|inf)|-nan)"
+
+
 def num(s):
-    return float(s.replace("−", "-"))
+    v = float(s.replace("−", "-"))
+    return v if math.isfinite(v) else None
 
 
 def parse_cum(t):
@@ -32,12 +36,12 @@ def parse_cum(t):
 
 
 def kv_pm(t, label):
-    m = re.search(re.escape(label) + r"\s*:\s*([-0-9.]+)\s*±\s*([-0-9.]+)", t)
+    m = re.search(re.escape(label) + r"\s*:\s*" + NUM_RE + r"\s*±\s*" + NUM_RE, t)
     return (num(m.group(1)), num(m.group(2))) if m else None
 
 
 def kv_plain(t, label):
-    m = re.search(re.escape(label) + r"\s*:\s*([-0-9.]+)", t)
+    m = re.search(re.escape(label) + r"\s*:\s*" + NUM_RE, t)
     return num(m.group(1)) if m else None
 
 
@@ -58,7 +62,7 @@ def parse_arm(t, kind):
         out["same_top_p"] = kv_pm(t, "Same top p")
         # per-chunk paired log-ratio column: chunk rows have 5 x value ± err blocks; extract log-ratio (2nd block)
         per = []
-        for m in re.finditer(r"(?:^|\n|\s)(\d{1,2})\s+([0-9.]+)\s*±\s*([0-9.]+)\s+(-?[0-9.]+)\s*±\s*([0-9.]+)\s+([0-9.]+)\s*±\s*([0-9.]+)", t):
+        for m in re.finditer(r"(?:^|\n|\s)(\d{1,2})\s+([-0-9.]+)\s*±\s*([-0-9.]+)\s+(-?(?:[0-9.]+|nan))\s*±\s*(-?(?:[0-9.]+|nan))\s+([-0-9.]+)\s*±\s*([-0-9.]+)", t):
             per.append((int(m.group(1)), num(m.group(4)), num(m.group(5))))
         out["per_chunk_lnratio"] = per[-16:] if len(per) >= 16 else per
     return out
@@ -83,9 +87,9 @@ def analyze(raw, out_dir):
     for arm in ("up", "silu", "both"):
         a = res["arms"][arm]
         r = a.get("ratio")
-        res[f"{arm}_ratio_delta_pct"] = ((r[0] - 1.0) * 100.0, r[1] * 100.0) if r else None
+        res[f"{arm}_ratio_delta_pct"] = ((r[0] - 1.0) * 100.0, (r[1] * 100.0) if r[1] is not None else None) if (r and r[0] is not None) else None
         # per-chunk log-ratio % positive fraction and median
-        pcs = [p[1] * 100.0 for p in a.get("per_chunk_lnratio", [])]
+        pcs = [p[1] * 100.0 for p in a.get("per_chunk_lnratio", []) if p[1] is not None]
         res[f"{arm}_per_chunk_lnratio_pct"] = pcs
         res[f"{arm}_chunks_pos"] = sum(1 for x in pcs if x > 0) if pcs else None
         res[f"{arm}_chunks_n"] = len(pcs)
