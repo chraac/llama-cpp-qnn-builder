@@ -127,7 +127,9 @@ def main():
                   f"pos_runs={p['pos_runs']}/3 runs={p['runs']}")
 
     # Window 3 (pre-registered): skeleton per 160-block item on the busiest TPC.
-    # items_on_busiest_tpc = ceil(items / min(24, items)); s23/s24/s26 are K=5120 probes.
+    # items_on_busiest_tpc = ceil(items / min(24, items)) — the launcher chunks by ceil-quotient
+    # (gaudi-launch-hlthunk.cpp:1322) and skips empty tails (:1723), so gate_up is 17 TPCs x 2 items
+    # + 7 idle and s26 is 13 x 2 + 11 idle; s23/s24/s26 are K=5120 probes.
     items_of = {"gate_up_5120x17408": 34, "in_proj_5120x10240": 20, "qcur_5120x6144": 12, "down_17408x5120": 10,
                 "s23_5120x11776": 23, "s24_5120x12288": 24, "s26_5120x13312": 26}
     blocks_of = {"down_17408x5120": 544}
@@ -148,7 +150,7 @@ def main():
         slow = skel["in_proj_5120x10240"]["skeleton_per_160_blocks_us"]
         s24 = skel["s24_5120x12288"]["skeleton_per_160_blocks_us"]
         mid = 0.5 * (fast + slow)
-        w3 = "LAUNCH_WIDE_IDLE_TPC_EFFECT" if s24 <= mid else "NOT_IDLE_TPC_TWO_ITEMS_PER_TPC"
+        w3 = "LAUNCH_WIDE_NOT_TWO_ITEMS" if s24 <= mid else "TWO_ITEMS_PER_TPC"
         res["window3"] = {"fast_ref": fast, "slow_ref": slow, "s24": s24, "midpoint": mid, "verdict": w3}
         print(f"WINDOW3 fast_ref(gate_up)={fast:.2f} slow_ref(in_proj)={slow:.2f} midpoint={mid:.2f} s24={s24:.2f} VERDICT {w3}")
     res["skeleton"] = skel
