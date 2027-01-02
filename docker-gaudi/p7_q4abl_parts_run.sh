@@ -89,5 +89,5 @@ say "WINDOW_END proc_rc=$rc r0=$r0 r1=$r1 post_release_busy='${st:-free}'"
 [ "$r0" != "ERR" ] && [ "$r0" = "$r1" ] || { say "STOP: reset count changed or unknown ($r0 -> $r1)"; exit 4; }
 [ -f "$OUT/raw/summary.txt" ] || { say "STOP: summary missing locally (proc_rc=$rc)"; exit 5; }
 
-python -I docker-gaudi/tools/p7_q4abl_parts_analyze.py --raw "$OUT/raw" --out "$OUT" | tee -a "$LOG"
+python -I "${P7_ANALYZER:-docker-gaudi/tools/p7_q4abl_parts_analyze.py}" --raw "$OUT/raw" --out "$OUT" | tee -a "$LOG"
 exit ${PIPESTATUS[0]}
