@@ -13,6 +13,7 @@ SHAPES="${3:-gate_up_5120x17408,in_proj_5120x10240,qcur_5120x6144,down_17408x512
 IFS=',' read -r -a SHLIST <<< "$SHAPES"
 NS=${#SHLIST[@]}
 PAIR="${4:-0}"
+STREAMS="${5:-0}"
 TREE=/mnt/build_gaudi
 cd "$TREE" || exit 2
 REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n')"; [ -n "$REV" ] || REV=unknown
@@ -24,6 +25,7 @@ echo "rev=$REV start=$(date -u +%FT%TZ)" >> "$SUM"
 echo "variants=${VARIANTS}" >> "$SUM"
 echo "shapes=${SHAPES}" >> "$SUM"
 echo "pair=${PAIR}" >> "$SUM"
+echo "streams=${STREAMS}" >> "$SUM"
 
 UNSET_ARGS=(-u GGML_SCHED_DEBUG)
 for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\|GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
@@ -44,6 +46,7 @@ BASE_ENV=(
     "Q4ABL_VARIANTS=${VARIANTS}"
     "Q4ABL_SHAPES=${SHAPES}"
     "Q4ABL_PAIR=${PAIR}"
+    "Q4ABL_STREAMS=${STREAMS}"
 )
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault|Compute error|host map failed|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|exceeds SRAM'
