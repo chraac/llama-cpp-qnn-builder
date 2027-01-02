@@ -15,7 +15,7 @@
 #   probe1   preflight -> control server (18 fixed prompts, max_tokens 32,
 #            temperature 0, stream false, cache_prompt false, --parallel 1)
 #            -> TERM teardown -> reaped+port closed -> spec server
-#            (draft-dflash2, n_max=${PILOT_PROBE1_NMAX:-1}) -> TERM teardown
+#            (draft-dflash2, n_max=${PILOT_PROBE1_NMAX:-15}) -> TERM teardown
 #            -> PROBE1_* verdict lines (value gate, acceptance, speed)
 #   probe2   preflight -> sequential arms (default ABCCBA:
 #            A:control,B15a:spec:15,B7a:spec:7,B7b:spec:7,B15b:spec:15,A2:control;
@@ -488,7 +488,7 @@ run_smoke() {
 
 run_probe1() {
     preflight || return $?
-    local nmax="${PILOT_PROBE1_NMAX:-1}"
+    local nmax="${PILOT_PROBE1_NMAX:-15}"
     local rc=0 vrc=0
 
     run_arm control control 0 || rc=$?
