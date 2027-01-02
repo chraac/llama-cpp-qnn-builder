@@ -26,6 +26,7 @@ busy_state() {
 
 [ -x "$TREE/test-gaudi-q4xp-abl-card" ] || [ -f "$TREE/test-gaudi-q4xp-abl-card" ] || { say "missing cell binary $TREE/test-gaudi-q4xp-abl-card"; exit 2; }
 SHAPES="${P7_SHAPES:-gate_up_5120x17408,in_proj_5120x10240,qcur_5120x6144,down_17408x5120}"
+PAIR="${P7_PAIR:-0}"
 IFS=',' read -r -a VARLIST <<< "$VARIANTS"
 for v in "${VARLIST[@]}"; do
     src="$VDIR/q4xp_ab_${v}_gaudi2.o"
@@ -65,7 +66,7 @@ rc=0
 bash docker-gaudi/run_device.sh --host "$HOST" --remote-dir '~/gaudi-device-phase6' \
     --sync-check --build-dir "$TREE" \
     --env COMPOSE_PROJECT_NAME=gaudi-p6cells \
-    -- bash ./p7_q4abl_card.sh "$TAG" "$VARIANTS" "$SHAPES" > "$OUT/console.log" 2>&1 || rc=$?
+    -- bash ./p7_q4abl_card.sh "$TAG" "$VARIANTS" "$SHAPES" "$PAIR" > "$OUT/console.log" 2>&1 || rc=$?
 r1=$(resets)
 
 # Pull raw per-run logs directly from isolated remote dir into $OUT/raw

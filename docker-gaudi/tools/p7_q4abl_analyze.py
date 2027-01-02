@@ -23,6 +23,8 @@ DERIVED = [
     ("dequant_ceiling", "nomem", "nomem_nocvt"),
     ("skeleton", "nomem_nocvt", "floor"),
 ]
+PAIR = re.compile(r"\[P7 Q4ABL\] pair shape=(\S+) v=(\S+) med_us=([0-9.]+)")
+TRIP = {"nn_b8": 8, "nn_b4": 4, "nn_b2": 2, "nomem_nocvt": 1}   # block-loop bound = B / divisor
 BARED = {"noscale": ("full", "noscale"), "nomem": ("full", "nomem"), "dequant_ceiling": ("nomem", "nomem_nocvt")}
 
 
@@ -69,6 +71,19 @@ def main():
             if gb != 0:
                 print(f"GUARD BAD r{r} {sh} {v}: {gb}")
                 harness_ok = False
+    pdata = {}    # run -> {(shape, v): pair median}
+    pair_on = False
+    for r in (1, 2, 3):
+        t = (raw / f"run_r{r}.log").read_text(encoding="utf-8", errors="replace")
+        prows = PAIR.findall(t)
+        pdata[r] = {(m[0], m[1]): float(m[2]) for m in prows if m[2] != "NA"}
+        if prows and any(m[2] == "NA" for m in prows):
+            print(f"RUN {r} has pair rows with med_us=NA (paired launch not taken)")
+            harness_ok = False
+        pair_on = pair_on or bool(prows)
+    if pair_on and any(set(pdata[r].keys()) != set(pdata[1].keys()) or len(pdata[r]) != len(PAIR.findall((raw / f"run_r{r}.log").read_text(encoding="utf-8", errors="replace"))) for r in (2, 3)):
+        print("pair grid differs between runs")
+        harness_ok = False
     grid = set(data[1].keys())
     for r in (2, 3):
         if set(data[r].keys()) != grid:
@@ -135,7 +150,7 @@ def main():
     blocks_of = {"down_17408x5120": 544}
     skel = {}
     for sh in shapes:
-        if (sh, "nomem_nocvt") not in grid or sh not in items_of:
+        if (sh, "nomem_nocvt") not in grid or (sh, "nomem") not in grid or sh not in items_of:
             continue
         items = items_of[sh]
         tpc = min(24, items)
@@ -154,6 +169,52 @@ def main():
         res["window3"] = {"fast_ref": fast, "slow_ref": slow, "s24": s24, "midpoint": mid, "verdict": w3}
         print(f"WINDOW3 fast_ref(gate_up)={fast:.2f} slow_ref(in_proj)={slow:.2f} midpoint={mid:.2f} s24={s24:.2f} VERDICT {w3}")
     res["skeleton"] = skel
+
+    # Window 4 (pre-registered): per-launch warm-up vs work.
+    need4 = len(shapes) // 2 + 1
+    w4 = {"trip": {}, "pair": {}}
+    rule_a_shapes, rule_b_shapes = [], []
+    for sh in shapes:
+        nb = 544 if sh == "down_17408x5120" else 160
+        fl = med(runs_of(sh, "floor"))
+        pts = [(nb // TRIP[v], med(runs_of(sh, v)) - fl) for v in ("nn_b8", "nn_b4", "nn_b2", "nomem_nocvt") if (sh, v) in grid]
+        if len(pts) == 4:
+            xs = [float(b) for b, _ in pts]
+            ys = [float(y) for _, y in pts]
+            n = float(len(xs))
+            mx, my = sum(xs) / n, sum(ys) / n
+            sxx = sum((x - mx) ** 2 for x in xs)
+            slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+            icept = my - slope * mx
+            ss_res = sum((y - (icept + slope * x)) ** 2 for x, y in zip(xs, ys))
+            ss_tot = sum((y - my) ** 2 for y in ys)
+            r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+            skel = ys[-1]
+            a_rule = skel > 0 and icept >= 0.5 * skel
+            if a_rule:
+                rule_a_shapes.append(sh)
+            w4["trip"][sh] = {"points": {str(int(b)): round(y, 3) for b, y in pts}, "intercept_us": icept, "slope_us_per_block": slope, "r2": r2,
+                              "intercept_share_of_skeleton": (icept / skel) if skel > 0 else None, "rule_a": a_rule}
+            print(f"TRIP {sh}: t(blocks)-floor={w4['trip'][sh]['points']} fit intercept={icept:.2f}us slope={slope * 1000:.1f}ns/block r2={r2:.4f} "
+                  f"intercept/skeleton={(100.0 * icept / skel) if skel > 0 else 0:.0f}% RULE_A={a_rule}")
+        if (sh, "nomem_nocvt") in pdata[1]:
+            single = med(runs_of(sh, "nomem_nocvt"))
+            paired = med([pdata[r][(sh, "nomem_nocvt")] for r in (1, 2, 3)])
+            extra = paired - single
+            b_rule = (single - fl) > 0 and extra <= 0.5 * (single - fl)
+            if b_rule:
+                rule_b_shapes.append(sh)
+            w4["pair"][sh] = {"single": single, "pair": paired, "pair_extra_us": extra, "rule_b": b_rule}
+            print(f"PAIR {sh}: single={single:.3f} pair(two launches)={paired:.3f} pair_extra={extra:+.3f}us "
+                  f"(second launch costs {100.0 * extra / (single - fl) if single > fl else 0:.0f}% of one single-launch skeleton) RULE_B={b_rule}")
+    if w4["trip"] or w4["pair"]:
+        if len(rule_a_shapes) >= need4 or len(rule_b_shapes) >= need4:
+            w4verdict = "PER_LAUNCH_WARM_UP"
+        else:
+            w4verdict = "WORK_NOT_WARM_UP"
+        res["window4"] = {**w4, "rule_a_shapes": rule_a_shapes, "rule_b_shapes": rule_b_shapes, "verdict": w4verdict}
+        print(f"WINDOW4 rule_A(intercept>=50% of skeleton) on {len(rule_a_shapes)}/{len(shapes)} {rule_a_shapes}; "
+              f"rule_B(pair_extra<=50% of skeleton) on {len(rule_b_shapes)}/{len(shapes)} {rule_b_shapes}; VERDICT {w4verdict}")
 
     # Pre-registered bar: >=20% of full AND >=3 us, positive in 3/3 runs, on a strict majority of shapes
     need = len(shapes) // 2 + 1

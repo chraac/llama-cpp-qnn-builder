@@ -12,6 +12,7 @@ NV=${#VARLIST[@]}
 SHAPES="${3:-gate_up_5120x17408,in_proj_5120x10240,qcur_5120x6144,down_17408x5120}"
 IFS=',' read -r -a SHLIST <<< "$SHAPES"
 NS=${#SHLIST[@]}
+PAIR="${4:-0}"
 TREE=/mnt/build_gaudi
 cd "$TREE" || exit 2
 REV="$(head -n 1 build_rev.txt 2>/dev/null | tr -d '\r\n')"; [ -n "$REV" ] || REV=unknown
@@ -22,6 +23,7 @@ SUM="$OUT/summary.txt"
 echo "rev=$REV start=$(date -u +%FT%TZ)" >> "$SUM"
 echo "variants=${VARIANTS}" >> "$SUM"
 echo "shapes=${SHAPES}" >> "$SUM"
+echo "pair=${PAIR}" >> "$SUM"
 
 UNSET_ARGS=(-u GGML_SCHED_DEBUG)
 for _k in $(env | sed -n 's/^\(GGML_GAUDI_[A-Za-z0-9_]*\|GAUDI_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
@@ -41,6 +43,7 @@ BASE_ENV=(
     "Q4ABL_GRAPH_NODES=15"
     "Q4ABL_VARIANTS=${VARIANTS}"
     "Q4ABL_SHAPES=${SHAPES}"
+    "Q4ABL_PAIR=${PAIR}"
 )
 
 FAULT_RE='tpc_hbw_rresp_err|not completed in|Going to reset|reset device|AXI HBW|RAZWI|agu_resp_intr|submit_at: ioctl failed|PCIE_ADDR_DEC_ERR|qm_sw_err|ARC_AXI|tpc_illegal_instruction|PMMU page fault|Compute error|host map failed|kernel ELF not found|Segmentation fault|SIGSEGV|ggml_abort|exceeds LUT cache|exceeds SRAM'
@@ -63,14 +66,19 @@ for r in 1 2 3; do
     att=$(grep -ac 'hlthunk launcher: card "HL225"' "$lg" || true)
     nres=$(grep -ac '^\[P7 Q4ABL\] res ' "$lg" || true)
     skips=$(grep -ac '\[P7 Q4ABL\] SKIP' "$lg" || true)
+    npair=$(grep -ac '^\[P7 Q4ABL\] pair ' "$lg" || true)
     cr=$(grep -a 'CELL_RESULT' "$lg" | tail -1)
-    echo "RUN r=$r proc_rc=$prc fault=$fault errs=$errs mock=$mock attest=$att nres=$nres skips=$skips | $cr" >> "$SUM"
+    echo "RUN r=$r proc_rc=$prc fault=$fault errs=$errs mock=$mock attest=$att nres=$nres skips=$skips pair_rows=${npair:-0} | $cr" >> "$SUM"
     grep -a '^\[P7 Q4ABL\] res ' "$lg" >> "$SUM" || true
     [ "$prc" = 0 ] || fail=1
     [ "$fault" = 0 ] && [ "$errs" = 0 ] && [ "$mock" = 0 ] || fail=1
     [ "$att" -gt 0 ] || fail=1
     [ "$nres" -ge $((NS * NV)) ] || fail=1
     [ "$skips" = 0 ] || fail=1
+    if [ "$PAIR" != 0 ]; then
+        [ "$npair" -ge $((NS * NV)) ] || fail=1
+        [ "$(grep -ac 'med_us=NA' "$lg" || true)" = 0 ] || fail=1
+    fi
     echo "$cr" | grep -aq 'ok=1' || fail=1
 done
 echo "gate: $([ "$fail" = 0 ] && echo HARNESS_OK || echo HARNESS_FAIL)" >> "$SUM"
